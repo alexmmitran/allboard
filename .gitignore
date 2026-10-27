@@ -1,0 +1,13 @@
+# rezultate construite (se refac cu mvp/build_mvp.py și scripts/pachet_spacesheep.py)
+dist/
+
+# date reale și fișiere create de server la rulare: nu intră niciodată în git
+allboard-date.json
+cadru-date.json
+backup/
+.cadru-sesiuni.json
+.cadru-bin/
+
+# sistem
+.DS_Store
+__pycache__/

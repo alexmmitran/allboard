@@ -1,0 +1,13 @@
+Allboard pentru SpaceSheep
+
+Instalare de la zero
+1. Fă un folder nou, de exemplu Documente/Allboard, și pune în el cele 3 fișiere:
+   Allboard.html, allboard_server.py, Pornește Allboard.command.
+2. Prima dată: click dreapta pe „Pornește Allboard” → Deschide (Open) → Deschide.
+   Data viitoare merge cu dublu-click.
+3. Se deschide Chrome cu Allboard. Alege „Începe de la zero”.
+4. Lasă fereastra Terminal deschisă cât lucrezi. Închide-o ca să oprești Allboard.
+
+Dacă pe laptop mai rulează o versiune veche, Allboard o oprește singură la pornire.
+Datele stau în allboard-date.json, în același folder, cu o copie zilnică în backup/.
+Logo-ul și culoarea SpaceSheep: Setări → Brand.

@@ -1,0 +1,158 @@
+# Allboard
+
+Allboard e software pentru firme mici de servicii care își trimit echipele la clienți. Începe cu studiourile creative, iar al doilea tip de business e firmele de evenimente. Totul e într-un singur flux: lead → ofertă → contract → proiect → producție → livrare → factură și plăți către colaboratori.
+
+- **Fondator:** Alex, Managing Partner la SpaceSheep Studio (video și audio, Timișoara și București). Alex nu e programator, așa că explică-i deciziile pe înțelesul lui, în română.
+- **Unde e acum produsul:**
+  - un MVP funcțional pentru strângerea unei runde pre-seed;
+  - o versiune locală pe care SpaceSheep o folosește zilnic, ca prim client.
+- **Limba:** interfața, textele și mesajele sunt în română, cu diacritice corecte: ș și ț cu virgulă, nu cu sedilă.
+- **Numele vechi:** produsul s-a numit înainte altfel. Numele vechi nu trebuie să apară nicăieri; folosește doar „Allboard”.
+
+## Structura
+
+```
+app/                      aplicația livrată la SpaceSheep (sursa de adevăr)
+  Allboard.html           toată aplicația: HTML + CSS + JS vanilla, un singur fișier, fără dependențe
+  allboard_server.py      server local, doar biblioteca standard Python 3
+  Pornește Allboard.command   lansator macOS (dublu-click)
+  CITEȘTE-MĂ.txt          instrucțiuni de instalare pentru SpaceSheep
+mvp/                      MVP-ul pentru investitori = app + strat demo
+  build_mvp.py            construiește dist/allboard-mvp*.html din app/Allboard.html
+  demo_lumen_body.js      DEMO=true, datele firmei demo Lumen Studio (creativ)
+  demo_part2.js           firma demo Pulse Events (evenimente), portalViewJS, previzualizarea portalului de clienți, DEMO_A
+  mvp_*.css               stiluri doar pentru demo (temă dark prin data-theme, bara demo)
+tests/smoke.py            test end-to-end cu Playwright (server, aplicație, MVP)
+scripts/pachet_spacesheep.py  face dist/Allboard-SpaceSheep.zip pentru laptopul studioului
+studiu/formular_studiu_LinkedIn.gs  Google Apps Script care creează formularul de studiu de piață
+dist/                     rezultate construite (ignorat de git)
+```
+
+## Comenzi
+
+- **Pornește aplicația local:** `python3 app/allboard_server.py`. Se deschide la http://127.0.0.1:8787, iar portalul echipei e la :8788. Datele merg în `app/allboard-date.json`, care e ignorat de git.
+- **Testează:** `python3 tests/smoke.py`.
+  - Cere Playwright: `pip install playwright && python3 -m playwright install chromium`.
+  - Pornește serverul pe 18787/18788, într-un folder temporar, deci nu atinge Allboard-ul real al lui Alex.
+  - Rulează-l după orice modificare.
+- **Construiește MVP-ul:** `python3 mvp/build_mvp.py`.
+- **Fă pachetul pentru SpaceSheep:** `python3 scripts/pachet_spacesheep.py`.
+
+## Arhitectura aplicației (app/Allboard.html)
+
+### Starea și randarea
+
+- **Stare globală:**
+  - `D`: toate datele firmei, salvate ca un singur JSON;
+  - `UI`: starea interfeței, care nu se salvează;
+  - `A`: acțiunile.
+- **Acțiunile:** butoanele au `data-a="nume-actiune"` plus `data-*`, iar un singur listener apelează `A[nume](dataset, buton)`. Acțiunile pe module sunt în `FIN_A`, `GEAR_A` și `VERT_A`, unite în `A` prin `Object.assign`.
+- **Randarea:**
+  - `render()` redesenează ecranul curent din `VIEWS` (azi, crm, proiecte, calendar, contracte, email, echipa, echipamente, financiar, setari);
+  - `go(view)` schimbă ecranul;
+  - șabloanele sunt template strings, iar orice text de la utilizator trece prin `esc()`.
+- **Salvarea:** după fiecare modificare, `save()` salvează cu debounce. Sunt trei moduri, alese în `boot()`:
+  1. server: `/api/data`, modul folosit la SpaceSheep;
+  2. File System Access API, într-un folder ales în Chrome;
+  3. doar în memorie.
+- **Schema datelor:**
+  - `freshData()` dă structura goală;
+  - `migrate(d)` aduce orice fișier vechi la zi.
+  - **Orice câmp nou primește o migrare în `migrate()`.** SpaceSheep are date reale, care nu au voie să se strice.
+
+### Module
+
+- **CRM:** `deals`, cu completare din ANAF după CUI (`anafLookup`, prin serverul local).
+- **Proiecte:** proiecte, abonamente lunare (`retainers`) și etape (`PHASES`).
+- **Calendar:** programări în `events`, pe orașe și oameni.
+- **Contracte:** template-uri cu câmpuri proprii (`customFields`).
+- **Email:** template-uri și automatizări (`rules`).
+- **Echipă:** colaboratori pe PFA, tarife și portalul echipei.
+- **Echipamente:** `gear` și `gearBookings`, cu rezervare per proiect, stări rezervat/predat/returnat, conflicte în `gearAlerts()` și import CSV.
+- **Financiar:**
+  - facturi, încasări, plăți către colaboratori, cheltuieli;
+  - deconturile pe colaborator vin din `statement()`.
+  - SpaceSheep nu e plătitoare de TVA (`studio.platitorTva=false`).
+- **Setări:** datele firmei, brand (logo, culoare), tipul de business.
+- **Azi:** alertele din `getAlerts()` și KPI-urile.
+
+### Tipuri de business (verticale)
+
+- **Configurare:** `VERTICALS` definește tipurile, iar `VOCAB` și `W(cheie)` dau cuvântul potrivit pentru tipul curent: proiect/eveniment, filmare/programare etc. Funcții ajutătoare: `vert()` și `isEv()`.
+- **La schimbarea tipului:**
+  - `applyVertical()` schimbă etapele, tipurile de programări și grupurile de variabile;
+  - `setVertical(v)` adaugă preseturile lipsă și nu șterge nimic.
+- **Când adaugi text în interfață:** dacă depinde de tipul de business, folosește `W()`, nu un cuvânt fix.
+
+### Serverul (allboard_server.py)
+
+- **Admin, pe 127.0.0.1:8787:**
+  - răspunde doar pentru Host 127.0.0.1 sau localhost și respinge orice vine prin tunel;
+  - API-ul cere antetul `X-Cadru: 1`.
+- **Portalul, pe :8788:**
+  - login per colaborator, cu sesiuni în `.cadru-sesiuni.json`;
+  - `portal_view(d, pid)` filtrează datele, ca fiecare colaborator să vadă doar ce îl privește. **Asta e granița de securitate.** Orice câmp nou din `D` nu ajunge în portal decât dacă e adăugat explicit aici.
+- **Link public pentru echipă:** opțional, prin tunel Cloudflare (`cloudflared`, descărcat în `.cadru-bin/`).
+- **La pornire:** oprește singur versiunile vechi ale serverului rămase deschise.
+- **Teste:** porturile se pot schimba prin `ALLBOARD_ADMIN_PORT` și `ALLBOARD_PORTAL_PORT`, folosite doar de teste.
+- **`BUILD`:** se schimbă la fiecare versiune livrată, ca serverul nou să-l oprească pe cel vechi.
+
+### Nume interne vechi (nu le redenumi fără migrare)
+
+Câteva nume interne au rămas de la numele intern „cadru”:
+- `app:'cadru'` în fișierul de date;
+- antetul `X-Cadru`;
+- `.cadru-sesiuni.json` și `.cadru-bin/`;
+- `LEGACY_FILES` și `LEGACY_DATA` (`cadru-date.json`).
+
+Utilizatorul nu le vede, dar datele și sesiunile existente depind de ele. Dacă le schimbi, adaugă compatibilitate cu vechile valori.
+
+## MVP-ul pentru investitori
+
+- **Cum se construiește:**
+  - `build_mvp.py` ia `app/Allboard.html` și face înlocuiri exacte de text prin `rep(a, b, cnt)`, care verifică numărul de apariții.
+  - Codul demo se pune la începutul scriptului: `DEMO=true`, date fictive, nimic salvat, ANAF simulat, documentele deschise într-un modal.
+  - **Dacă modifici în app o linie pe care o caută `build_mvp.py`, build-ul se oprește cu `AssertionError`.** Atunci actualizează înlocuirea respectivă.
+- **Firmele demo:**
+  - Lumen Studio, cu `demoSeed()`;
+  - Pulse Events, cu `demoSeedEvents()`.
+  - Panoul demo de pe ecranul Azi are pașii ghidați din `A['demo-go']`.
+- **Portalul echipei în demo:** `portalViewJS` din `demo_part2.js` e copia în JS a lui `portal_view` din server. Când schimbi una, schimb-o și pe cealaltă.
+- **Portalul pentru clienți:**
+  - e o funcție viitoare, deci există **doar în demo** (`CP`, `openClientPortal`, `cpRender`, `D.clientReqs`): programări, cereri și feedback, ca alternativă la WhatsApp;
+  - nu exista încă în `app/`.
+- **Publicarea:** `dist/allboard-mvp.html` (fără `<html>`/`<head>`) e varianta publicată ca artifact Claude la linkul pentru investitori. Publicarea se face din conversația Claude a lui Alex, nu de aici. `dist/allboard-mvp-preview.html` e aceeași pagină, de deschis local.
+
+## Ce urmează (din roadmap)
+
+- **Beta privat, lunile 1–6:**
+  - versiune în cloud;
+  - RO e-Factura integrată de la început (acum aplicația doar amintește termenul de 5 zile lucrătoare);
+  - semnătură electronică;
+  - 5–10 echipe gratuit.
+  - Până la cloud, beta-ul rulează local, la fiecare tester, din motive de siguranță a datelor.
+- **Lansare, lunile 7–12:** marketing și editor de automatizări.
+- **Mai târziu:** portalul pentru clienți.
+- **Pachete:**
+  - trei pachete, cu prețul per echipă, nu per utilizator;
+  - pachetul Echipă, 59 €/lună, e standardul;
+  - pachetul Agenție costă 119 €/lună.
+- **Tipuri de business următoare:**
+  - mai întâi studiourile creative (CAEN 5911, 7311, 8230);
+  - apoi arhitectură (7111), curățenie (8121), traduceri (7430).
+
+## Ce nu e aici
+
+Pitch deck-ul, planul de afaceri, structura de pitch și publicarea MVP-ului sunt artifacte în contul Claude al lui Alex. Se lucrează pe ele în conversația Claude, nu în acest repo.
+
+## Reguli de lucru
+
+- Păstrează aplicația într-un singur fișier, fără biblioteci externe și fără pas de build. SpaceSheep o rulează cu dublu-click.
+- **Verifică orice ecran schimbat:**
+  - pe telefon (390 px lățime, fără scroll orizontal);
+  - în modul dark.
+- Nu atinge `allboard-date.json`, `backup/` sau alte date reale. Pentru teste există `tests/smoke.py`, care lucrează într-un folder temporar.
+- **Când livrezi o versiune la SpaceSheep:**
+  1. schimbă `BUILD` în server;
+  2. rulează testele;
+  3. fă pachetul cu `scripts/pachet_spacesheep.py`.
