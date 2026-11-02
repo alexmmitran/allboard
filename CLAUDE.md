@@ -25,7 +25,10 @@ mvp/                      MVP-ul pentru investitori = app + strat demo
 tests/smoke.py            test end-to-end cu Playwright (server, aplicație, MVP)
 scripts/pachet_spacesheep.py  face dist/Allboard-SpaceSheep.zip pentru laptopul studioului
 studiu/formular_studiu_LinkedIn.gs  Google Apps Script care creează formularul de studiu de piață
-docs/                     specificații pentru funcții decise, dar neconstruite încă (de ex. integrare-meta-lead-ads.md)
+docs/                     specificații pentru funcții decise, dar neconstruite încă:
+  integrare-meta-lead-ads.md  formularele Meta Lead Ads direct în CRM (doar în versiunea cloud)
+  site-prezentare.md      instrucțiunile pentru site-ul public (5 pagini), din designul din site/design/
+site/design/              designul aprobat al site-ului public (fișiere .dc.html exportate de pe canvas; referință, nu se modifică)
 dist/                     rezultate construite (ignorat de git)
 ```
 

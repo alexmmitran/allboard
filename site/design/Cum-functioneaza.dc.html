@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<title>Allboard · Cum funcționează</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&amp;family=DM+Sans:wght@400;500;600&amp;family=DM+Mono:wght@500&amp;display=swap">
+<style>
+body{margin:0;background:#FFFFFF}
+a{color:#2F5BEA}a:hover{color:#0E1B2C}
+</style>
+</helmet>
+<div style="font-family: 'DM Sans', system-ui, sans-serif; color: #0E1B2C; background: #FFFFFF; display: flex; flex-direction: column">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; max-width: 1200px; width: 100%; box-sizing: border-box; margin: 0 auto; padding: 20px 24px">
+<a href="Main.dc.html" aria-label="Allboard, pagina principală" style="display: flex; align-items: center; gap: 10px; text-decoration: none; color: #0E1B2C">
+<svg width="34" height="34" viewBox="0 0 64 64" aria-hidden="true"><circle cx="18" cy="16" r="7" fill="#0E1B2C"></circle><circle cx="32" cy="16" r="7" fill="#FF6A3D"></circle><circle cx="46" cy="16" r="7" fill="#0E1B2C"></circle><rect x="5" y="27" width="54" height="32" rx="9" fill="#2F5BEA"></rect><rect x="14" y="37" width="36" height="3.5" rx="1.75" fill="#FFFFFF" fill-opacity="0.78"></rect><rect x="14" y="46" width="22" height="3.5" rx="1.75" fill="#FFFFFF" fill-opacity="0.78"></rect></svg>
+<span style="font-family: Outfit, sans-serif; font-weight: 700; font-size: 26px; letter-spacing: -0.04em">allboard</span>
+</a>
+<nav aria-label="Principal" style="display: flex; flex-wrap: wrap; align-items: center; gap: 24px; font-size: 15px">
+<a href="Cum-functioneaza.dc.html" aria-current="page" style="color: #0E1B2C; font-weight: 600; text-decoration: none; border-bottom: 2px solid #2F5BEA; padding-bottom: 2px">Cum funcționează</a>
+<a href="Pentru-cine.dc.html" style="color: #4A5872; text-decoration: none">Pentru cine e</a>
+<a href="Preturi.dc.html" style="color: #4A5872; text-decoration: none">Prețuri</a>
+<a href="Beta.dc.html" style="background: #2F5BEA; color: #FFFFFF; text-decoration: none; font-weight: 600; padding: 12px 18px; border-radius: 10px">Intră în beta</a>
+</nav>
+</header>
+
+<section style="max-width: 1200px; width: 100%; box-sizing: border-box; margin: 0 auto; padding: 64px 24px 72px; display: flex; flex-direction: column; gap: 28px">
+<p style="margin: 0; font-family: 'DM Mono', monospace; font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; color: #2F5BEA">Cum funcționează</p>
+<h1 style="margin: 0; font-family: Outfit, sans-serif; font-weight: 700; font-size: clamp(40px, 5.2vw, 64px); line-height: 1.04; letter-spacing: -0.03em; max-width: 900px">Un singur flux, de la primul mesaj la bani încasați.</h1>
+<p style="margin: 0; font-size: 19px; line-height: 1.55; color: #4A5872; max-width: 680px">Ce scrii o dată ajunge singur mai departe. Clientul din CRM intră în contract, contractul pornește proiectul, proiectul umple calendarul, iar ce se livrează ajunge în factură și în decontul echipei.</p>
+<nav aria-label="Pașii" style="display: flex; flex-wrap: wrap; gap: 8px; padding-top: 8px">
+<a href="#lead" style="background: #EEF2F8; color: #0E1B2C; text-decoration: none; font-size: 15px; font-weight: 600; padding: 10px 16px; border-radius: 999px">01 Lead</a>
+<a href="#oferta" style="background: #EEF2F8; color: #0E1B2C; text-decoration: none; font-size: 15px; font-weight: 600; padding: 10px 16px; border-radius: 999px">02 Ofertă</a>
+<a href="#contract" style="background: #EEF2F8; color: #0E1B2C; text-decoration: none; font-size: 15px; font-weight: 600; padding: 10px 16px; border-radius: 999px">03 Contract</a>
+<a href="#proiect" style="background: #EEF2F8; color: #0E1B2C; text-decoration: none; font-size: 15px; font-weight: 600; padding: 10px 16px; border-radius: 999px">04 Proiect</a>
+<a href="#productie" style="background: #EEF2F8; color: #0E1B2C; text-decoration: none; font-size: 15px; font-weight: 600; padding: 10px 16px; border-radius: 999px">05 Producție</a>
+<a href="#livrare" style="background: #EEF2F8; color: #0E1B2C; text-decoration: none; font-size: 15px; font-weight: 600; padding: 10px 16px; border-radius: 999px">06 Livrare</a>
+<a href="#bani" style="background: #FFF1EC; color: #0E1B2C; text-decoration: none; font-size: 15px; font-weight: 600; padding: 10px 16px; border-radius: 999px">07 Bani</a>
+</nav>
+</section>
+
+<section id="lead" style="border-top: 1px solid #E1E6EF">
+<div style="max-width: 1200px; box-sizing: border-box; margin: 0 auto; padding: 72px 24px; display: flex; flex-wrap: wrap; gap: 48px; align-items: center">
+<div style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+<p style="margin: 0; font-family: 'DM Mono', monospace; font-size: 14px; color: #2F5BEA">01 · Lead</p>
+<h2 style="margin: 0; font-family: Outfit, sans-serif; font-weight: 700; font-size: clamp(28px, 3.2vw, 40px); line-height: 1.1; letter-spacing: -0.02em">Scrii CUI-ul. Restul vine de la ANAF.</h2>
+<p style="margin: 0; font-size: 17px; line-height: 1.6; color: #4A5872">Numele firmei, sediul și numărul de la registrul comerțului se completează singure. Fiecare client trece prin etape clare, ca să vezi oricând ce e deschis și ce s-a răcit.</p>
+<p style="margin: 0; font-family: 'DM Mono', monospace; font-size: 13px; color: #5A6B85">Lead nou → Ofertă trimisă → Negociere → Contract semnat</p>
+</div>
+<div style="flex: 1 1 420px; min-width: 0; background: #F7F9FC; border: 1px solid #D9E0EA; border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 12px">
+<p style="margin: 0; font-family: Outfit, sans-serif; font-weight: 600; font-size: 18px">Client nou</p>
+<div style="display: flex; gap: 8px; align-items: center; background: #FFFFFF; border: 1px solid #C3CCDB; border-radius: 10px; padding: 12px 14px"><span style="font-size: 13px; color: #5A6B85; flex: 0 0 64px">CUI</span><span style="font-family: 'DM Mono', monospace; font-size: 15px">RO 12345678</span><span style="margin-left: auto; font-size: 12px; font-weight: 600; color: #1D3FB8; background: #DCE5FF; padding: 4px 8px; border-radius: 6px">găsit la ANAF</span></div>
+<div style="display: flex; gap: 8px; background: #FFFFFF; border: 1px solid #E1E6EF; border-radius: 10px; padding: 12px 14px"><span style="font-size: 13px; color: #5A6B85; flex: 0 0 64px">Firma</span><span style="font-size: 15px; font-weight: 600">Hotel Carpatia SRL</span></div>
+<div style="display: flex; gap: 8px; background: #FFFFFF; border: 1px solid #E1E6EF; border-radius: 10px; padding: 12px 14px"><span style="font-size: 13px; color: #5A6B85; flex: 0 0 64px">Sediu</span><span style="font-size: 15px">Str. Exemplu 10, Brașov</span></div>
+<div style="display: flex; gap: 8px; background: #FFFFFF; border: 1px solid #E1E6EF; border-radius: 10px; padding: 12px 14px"><span style="font-size: 13px; color: #5A6B85; flex: 0 0 64px">Reg. com.</span><span style="font-family: 'DM Mono', monospace; font-size: 15px">J08/0000/2019</span></div>
+</div>
+</div>
+</section>
+
+<section id="oferta" style="background: #EEF2F8">
+<div style="max-width: 1200px; box-sizing: border-box; margin: 0 auto; padding: 72px 24px; display: flex; flex-wrap: wrap; flex-direction: row-reverse; gap: 48px; align-items: center">
+<div style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+<p style="margin: 0; font-family: 'DM Mono', monospace; font-size: 14px; color: #2F5BEA">02 · Ofertă</p>
+<h2 style="margin: 0; font-family: Outfit, sans-serif; font-weight: 700; font-size: clamp(28px, 3.2vw, 40px); line-height: 1.1; letter-spacing: -0.02em">Nicio ofertă nu mai rămâne fără răspuns.</h2>
+<p style="margin: 0; font-size: 17px; line-height: 1.6; color: #4A5872">Trimiți emailul din template-ul tău, cu datele clientului deja puse. Când o ofertă stă prea mult fără răspuns, apare în Azi, cu follow-up-ul pregătit.</p>
+</div>
+<div style="flex: 1 1 420px; min-width: 0; background: #FFFFFF; border: 1px solid #D9E0EA; border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 14px">
+<p style="margin: 0; font-size: 13px; color: #5A6B85">Template · Ofertă</p>
+<p style="margin: 0; font-family: Outfit, sans-serif; font-weight: 600; font-size: 18px">Oferta pentru <span style="background: #DCE5FF; color: #1D3FB8; padding: 2px 6px; border-radius: 6px">Hotel Carpatia</span></p>
+<p style="margin: 0; font-size: 15px; line-height: 1.6; color: #4A5872">Bună, <span style="background: #DCE5FF; color: #1D3FB8; padding: 2px 6px; border-radius: 6px">Ana</span>, îți trimit oferta pentru clipul de prezentare, cu filmare în <span style="background: #DCE5FF; color: #1D3FB8; padding: 2px 6px; border-radius: 6px">Brașov</span>…</p>
+<div style="border-top: 1px solid #E1E6EF; padding-top: 14px; display: flex; gap: 10px; align-items: flex-start"><span style="flex: 0 0 8px; height: 8px; border-radius: 4px; background: #FF6A3D; margin-top: 6px"></span><p style="margin: 0; font-size: 14px; line-height: 1.5"><b>Fără răspuns de 5 zile.</b> Follow-up pregătit, trimiți cu un click.</p></div>
+</div>
+</div>
+</section>
+
+<section id="contract">
+<div style="max-width: 1200px; box-sizing: border-box; margin: 0 auto; padding: 72px 24px; display: flex; flex-wrap: wrap; gap: 48px; align-items: center">
+<div style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+<p style="margin: 0; font-family: 'DM Mono', monospace; font-size: 14px; color: #2F5BEA">03 · Contract</p>
+<h2 style="margin: 0; font-family: Outfit, sans-serif; font-weight: 700; font-size: clamp(28px, 3.2vw, 40px); line-height: 1.1; letter-spacing: -0.02em">Contractul tău, completat în câteva secunde.</h2>
+<p style="margin: 0; font-size: 17px; line-height: 1.6; color: #4A5872">Folosești template-urile tale, cu câmpurile de care ai nevoie: avans, număr de revizii, locație, număr de invitați. Allboard pune datele clientului și numărul contractului. Tu verifici, trimiți și îl marchezi semnat.</p>
+</div>
+<div style="flex: 1 1 420px; min-width: 0; background: #FFFFFF; border: 1px solid #D9E0EA; border-radius: 18px; box-shadow: 0 16px 40px rgba(14, 27, 44, 0.08); padding: 28px; display: flex; flex-direction: column; gap: 10px">
+<p style="margin: 0; font-family: 'DM Mono', monospace; font-size: 13px; color: #5A6B85">Contract nr. LS-C-0024</p>
+<p style="margin: 0; font-family: Outfit, sans-serif; font-weight: 700; font-size: 20px">Contract de prestări servicii video</p>
+<p style="margin: 0; font-size: 14px; line-height: 1.6; color: #4A5872">Între <b style="color: #0E1B2C">Lumen Studio SRL</b> și <b style="color: #0E1B2C">Hotel Carpatia SRL</b>, cu sediul în Brașov, J08/0000/2019, reprezentată de Ana Pop…</p>
+<span style="height: 8px; width: 100%; border-radius: 4px; background: #EEF2F8"></span>
+<span style="height: 8px; width: 86%; border-radius: 4px; background: #EEF2F8"></span>
+<span style="height: 8px; width: 64%; border-radius: 4px; background: #EEF2F8"></span>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; padding-top: 8px">
+<span style="font-size: 13px; font-weight: 600; background: #EEF2F8; padding: 6px 10px; border-radius: 8px">Avans 50%</span>
+<span style="font-size: 13px; font-weight: 600; background: #EEF2F8; padding: 6px 10px; border-radius: 8px">2 runde de revizii</span>
+<span style="font-size: 13px; font-weight: 600; background: #DCE5FF; color: #1D3FB8; padding: 6px 10px; border-radius: 8px">Semnat</span>
+</div>
+</div>
+</div>
+</section>
+
+<section id="proiect" style="background: #2F5BEA; color: #FFFFFF">
+<div style="max-width: 1200px; box-sizing: border-box; margin: 0 auto; padding: 72px 24px; display: flex; flex-wrap: wrap; flex-direction: row-reverse; gap: 48px; align-items: center">
+<div style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+<p style="margin: 0; font-family: 'DM Mono', monospace; font-size: 14px; color: #D6E0FF">04 · Proiect</p>
+<h2 style="margin: 0; font-family: Outfit, sans-serif; font-weight: 700; font-size: clamp(28px, 3.2vw, 40px); line-height: 1.1; letter-spacing: -0.02em">Clientul semnează. Proiectul se creează singur.</h2>
+<p style="margin: 0; font-size: 17px; line-height: 1.6; color: #E3E9FF">Livrabilele vin din ofertă, echipa e alocată după cât de ocupat e fiecare, iar kickoff-ul intră în primul interval liber. Pentru clienții pe abonament lunar, fiecare lună își face singură lista de livrabile.</p>
+</div>
+<ul style="flex: 1 1 420px; min-width: 0; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px">
+<li style="background: rgba(255, 255, 255, 0.12); border-radius: 12px; padding: 14px 18px; font-size: 17px; display: flex; gap: 12px; align-items: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>Proiect LS-024 creat, cu 3 livrabile</li>
+<li style="background: rgba(255, 255, 255, 0.12); border-radius: 12px; padding: 14px 18px; font-size: 17px; display: flex; gap: 12px; align-items: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>Radu și Ioana alocați pe filmare și montaj</li>
+<li style="background: rgba(255, 255, 255, 0.12); border-radius: 12px; padding: 14px 18px; font-size: 17px; display: flex; gap: 12px; align-items: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>Kickoff joi, la 10:00, în calendarul tuturor</li>
+<li style="background: rgba(255, 255, 255, 0.12); border-radius: 12px; padding: 14px 18px; font-size: 17px; display: flex; gap: 12px; align-items: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>Email de bun venit trimis Anei</li>
+</ul>
+</div>
+</section>
+
+<section id="productie">
+<div style="max-width: 1200px; box-sizing: border-box; margin: 0 auto; padding: 72px 24px; display: flex; flex-wrap: wrap; gap: 48px; align-items: center">
+<div style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+<p style="margin: 0; font-family: 'DM Mono', monospace; font-size: 14px; color: #2F5BEA">05 · Producție</p>
+<h2 style="margin: 0; font-family: Outfit, sans-serif; font-weight: 700; font-size: clamp(28px, 3.2vw, 40px); line-height: 1.1; letter-spacing: -0.02em">Știi cine e unde, cu ce echipament.</h2>
+<p style="margin: 0; font-size: 17px; line-height: 1.6; color: #4A5872">Un calendar comun pentru toată echipa, pe orașe și pe oameni. Fiecare programare are tipul și tariful ei. Echipamentele se rezervă pe proiect, iar dacă o cameră e cerută în două locuri în aceeași zi, afli dinainte, nu la filmare.</p>
+</div>
+<div style="flex: 1 1 420px; min-width: 0; background: #F7F9FC; border: 1px solid #D9E0EA; border-radius: 18px; padding: 20px; display: flex; flex-direction: column; gap: 10px; overflow-x: auto">
+<div style="display: grid; grid-template-columns: 72px repeat(4, minmax(80px, 1fr)); gap: 6px; font-size: 13px; min-width: 420px">
+<span></span><span style="color: #5A6B85; font-weight: 600">Joi</span><span style="color: #5A6B85; font-weight: 600">Vineri</span><span style="color: #5A6B85; font-weight: 600">Sâmbătă</span><span style="color: #5A6B85; font-weight: 600">Duminică</span>
+<span style="color: #5A6B85; padding: 10px 0">Radu</span><span style="background: #2F5BEA; color: #FFFFFF; border-radius: 8px; padding: 10px 8px; font-weight: 600">Filmare</span><span></span><span style="background: #2F5BEA; color: #FFFFFF; border-radius: 8px; padding: 10px 8px; font-weight: 600">Filmare</span><span></span>
+<span style="color: #5A6B85; padding: 10px 0">Ioana</span><span style="background: #DCE5FF; color: #1D3FB8; border-radius: 8px; padding: 10px 8px; font-weight: 600">Kickoff</span><span style="background: #DCE5FF; color: #1D3FB8; border-radius: 8px; padding: 10px 8px; font-weight: 600">Montaj</span><span></span><span></span>
+<span style="color: #5A6B85; padding: 10px 0">Mihai</span><span></span><span></span><span style="background: #2F5BEA; color: #FFFFFF; border-radius: 8px; padding: 10px 8px; font-weight: 600">Filmare</span><span></span>
+</div>
+<div style="background: #FFFFFF; border: 1px solid #E1E6EF; border-radius: 10px; padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; min-width: 0"><span style="flex: 0 0 8px; height: 8px; border-radius: 4px; background: #FF6A3D; margin-top: 6px"></span><p style="margin: 0; font-size: 14px; line-height: 1.5"><b>Camera FX6 e cerută în două proiecte sâmbătă.</b> Alege alt echipament sau mută o filmare.</p></div>
+</div>
+</div>
+</section>
+
+<section id="livrare" style="background: #EEF2F8">
+<div style="max-width: 1200px; box-sizing: border-box; margin: 0 auto; padding: 72px 24px; display: flex; flex-wrap: wrap; flex-direction: row-reverse; gap: 48px; align-items: center">
+<div style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+<p style="margin: 0; font-family: 'DM Mono', monospace; font-size: 14px; color: #2F5BEA">06 · Livrare</p>
+<h2 style="margin: 0; font-family: Outfit, sans-serif; font-weight: 700; font-size: clamp(28px, 3.2vw, 40px); line-height: 1.1; letter-spacing: -0.02em">Echipa își vede treaba de pe telefon.</h2>
+<p style="margin: 0; font-size: 17px; line-height: 1.6; color: #4A5872">Fiecare colaborator intră în portalul echipei cu contul lui și vede doar ce îl privește: programul, livrabilele, reviziile cerute și suma lui pe luna asta. Când bifează un livrabil ca gata, îl vezi imediat în proiect.</p>
+</div>
+<div style="flex: 0 1 340px; min-width: 0; margin: 0 auto; background: #0E1B2C; border-radius: 32px; padding: 12px">
+<div style="background: #FFFFFF; border-radius: 22px; padding: 20px; display: flex; flex-direction: column; gap: 12px">
+<p style="margin: 0; font-size: 13px; color: #5A6B85">Portalul echipei · Radu</p>
+<p style="margin: 0; font-family: Outfit, sans-serif; font-weight: 600; font-size: 20px">Săptămâna ta</p>
+<div style="border: 1px solid #E1E6EF; border-radius: 10px; padding: 10px 12px"><p style="margin: 0; font-size: 14px; font-weight: 600">Joi · Filmare Hotel Carpatia</p><p style="margin: 2px 0 0; font-size: 13px; color: #5A6B85">Brașov, 09:00, 6 ore</p></div>
+<div style="border: 1px solid #E1E6EF; border-radius: 10px; padding: 10px 12px"><p style="margin: 0; font-size: 14px; font-weight: 600">Clip prezentare · revizia 1</p><p style="margin: 2px 0 0; font-size: 13px; color: #5A6B85">Termen luni</p></div>
+<div style="background: #EEF2F8; border-radius: 10px; padding: 12px; display: flex; justify-content: space-between; align-items: baseline"><span style="font-size: 13px; color: #4A5872">Decont octombrie</span><b style="font-family: Outfit, sans-serif; font-size: 20px">4.850 lei</b></div>
+</div>
+</div>
+</div>
+</section>
+
+<section id="bani">
+<div style="max-width: 1200px; box-sizing: border-box; margin: 0 auto; padding: 72px 24px; display: flex; flex-wrap: wrap; gap: 48px; align-items: center">
+<div style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+<p style="margin: 0; font-family: 'DM Mono', monospace; font-size: 14px; color: #B5401A">07 · Bani</p>
+<h2 style="margin: 0; font-family: Outfit, sans-serif; font-weight: 700; font-size: clamp(28px, 3.2vw, 40px); line-height: 1.1; letter-spacing: -0.02em">Facturi, încasări și deconturi, fără Excel.</h2>
+<p style="margin: 0; font-size: 17px; line-height: 1.6; color: #4A5872">Facturezi din proiect, vezi ce s-a încasat și ce întârzie. Decontul fiecărui colaborator se calculează din ce a livrat: ore de filmare, video livrate sau evenimente. La final de lună vezi cât a rămas firmei, după plăți și cheltuieli.</p>
+<p style="margin: 0; font-size: 16px; line-height: 1.5; color: #0E1B2C; background: #FFF1EC; border-radius: 12px; padding: 14px 16px"><b>RO e-Factura.</b> Din 1 iunie 2026 și PFA-urile facturează firmele prin sistem. În Allboard, facturile vor pleca direct în RO e-Factura.</p>
+</div>
+<div style="flex: 1 1 420px; min-width: 0; background: #F7F9FC; border: 1px solid #D9E0EA; border-radius: 18px; padding: 24px; display: flex; flex-direction: column; gap: 10px">
+<p style="margin: 0; font-family: Outfit, sans-serif; font-weight: 600; font-size: 18px">Octombrie</p>
+<div style="display: flex; justify-content: space-between; gap: 12px; background: #FFFFFF; border: 1px solid #E1E6EF; border-radius: 10px; padding: 12px 14px; font-size: 15px"><span>Facturat</span><b style="font-family: 'DM Mono', monospace">42.300 lei</b></div>
+<div style="display: flex; justify-content: space-between; gap: 12px; background: #FFFFFF; border: 1px solid #E1E6EF; border-radius: 10px; padding: 12px 14px; font-size: 15px"><span>Încasat</span><b style="font-family: 'DM Mono', monospace">36.800 lei</b></div>
+<div style="display: flex; justify-content: space-between; gap: 12px; background: #FFFFFF; border: 1px solid #E1E6EF; border-radius: 10px; padding: 12px 14px; font-size: 15px"><span>Plăți colaboratori</span><b style="font-family: 'DM Mono', monospace">14.950 lei</b></div>
+<div style="display: flex; justify-content: space-between; gap: 12px; background: #FFFFFF; border: 1px solid #E1E6EF; border-radius: 10px; padding: 12px 14px; font-size: 15px"><span>Cheltuieli</span><b style="font-family: 'DM Mono', monospace">6.200 lei</b></div>
+<div style="display: flex; justify-content: space-between; gap: 12px; background: #0E1B2C; color: #FFFFFF; border-radius: 10px; padding: 14px; font-size: 15px"><span>Rămâne firmei</span><b style="font-family: 'DM Mono', monospace">15.650 lei</b></div>
+</div>
+</div>
+</section>
+
+<section style="background: #0E1B2C; color: #FFFFFF">
+<div style="max-width: 1200px; box-sizing: border-box; margin: 0 auto; padding: 88px 24px; display: flex; flex-direction: column; gap: 36px">
+<div style="display: flex; flex-direction: column; gap: 12px; max-width: 760px">
+<p style="margin: 0; font-family: 'DM Mono', monospace; font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; color: #8FA8FF">În fiecare dimineață</p>
+<h2 style="margin: 0; font-family: Outfit, sans-serif; font-weight: 700; font-size: clamp(30px, 3.6vw, 44px); line-height: 1.1; letter-spacing: -0.02em">Un singur ecran îți spune ce are nevoie de tine azi.</h2>
+<p style="margin: 0; font-size: 17px; line-height: 1.6; color: #C9D2E0">Regulile de mai jos lucrează în fundal. Le pornești sau le oprești din Setări.</p>
+</div>
+<ul style="margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px">
+<li style="background: #17263B; border-radius: 14px; padding: 18px 20px; font-size: 16px; line-height: 1.5"><b>Contract semnat</b> <span style="color: #A9B6CC">→ proiect, echipă și kickoff</span></li>
+<li style="background: #17263B; border-radius: 14px; padding: 18px 20px; font-size: 16px; line-height: 1.5"><b>Ofertă fără răspuns</b> <span style="color: #A9B6CC">→ follow-up pregătit</span></li>
+<li style="background: #17263B; border-radius: 14px; padding: 18px 20px; font-size: 16px; line-height: 1.5"><b>Livrabil bifat gata</b> <span style="color: #A9B6CC">→ intră în decontul colaboratorului</span></li>
+<li style="background: #17263B; border-radius: 14px; padding: 18px 20px; font-size: 16px; line-height: 1.5"><b>Echipament cerut de două ori</b> <span style="color: #A9B6CC">→ alertă înainte de filmare</span></li>
+<li style="background: #17263B; border-radius: 14px; padding: 18px 20px; font-size: 16px; line-height: 1.5"><b>Factură scadentă</b> <span style="color: #A9B6CC">→ apare în Azi</span></li>
+<li style="background: #17263B; border-radius: 14px; padding: 18px 20px; font-size: 16px; line-height: 1.5"><b>Termen de livrare aproape</b> <span style="color: #A9B6CC">→ apare în Azi</span></li>
+</ul>
+</div>
+</section>
+
+<section style="max-width: 1200px; width: 100%; box-sizing: border-box; margin: 0 auto; padding: 88px 24px; display: flex; flex-wrap: wrap; gap: 24px; align-items: center; justify-content: space-between">
+<h2 style="margin: 0; flex: 1 1 520px; font-family: Outfit, sans-serif; font-weight: 700; font-size: clamp(30px, 3.6vw, 44px); line-height: 1.1; letter-spacing: -0.02em">Vrei să-l vezi cu proiectele tale?</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 12px">
+<a href="Beta.dc.html" style="background: #2F5BEA; color: #FFFFFF; text-decoration: none; font-weight: 600; font-size: 16px; padding: 16px 24px; border-radius: 12px">Intră gratuit în beta</a>
+<a href="[link demo]" style="background: #EEF2F8; color: #0E1B2C; text-decoration: none; font-weight: 600; font-size: 16px; padding: 16px 24px; border-radius: 12px">Încearcă demo-ul</a>
+</div>
+</section>
+
+<footer style="border-top: 1px solid #E1E6EF">
+<div style="max-width: 1200px; box-sizing: border-box; margin: 0 auto; padding: 32px 24px 40px; display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: center; justify-content: space-between; font-size: 14px; color: #5A6B85">
+<span style="font-family: Outfit, sans-serif; font-weight: 700; font-size: 20px; letter-spacing: -0.04em; color: #0E1B2C">allboard <span style="font-family: 'DM Sans', sans-serif; font-weight: 500; font-size: 14px; letter-spacing: 0; color: #5A6B85">· Everyone on board.</span></span>
+<span>[Allboard SRL] · [CUI] · <a href="mailto:[email]">[email]</a></span>
+<span><a href="[politica de confidențialitate]">Confidențialitate</a> · <a href="[termeni]">Termeni</a></span>
+</div>
+</footer>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":5200}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
