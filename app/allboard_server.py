@@ -33,7 +33,7 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
-BUILD = "2026-11-04"
+BUILD = "2026-11-04-2"
 # porturile pot fi schimbate doar pentru teste (tests/smoke.py), ca să nu atingă Allboard-ul pornit pe laptop
 ADMIN_PORT = int(os.environ.get("ALLBOARD_ADMIN_PORT", "8787"))
 PORTAL_PORT = int(os.environ.get("ALLBOARD_PORTAL_PORT", "8788"))
