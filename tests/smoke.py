@@ -448,6 +448,204 @@ def test_booking(pw):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ---------------------------------------------------------------- automatizări personalizabile
+def test_automations(pw):
+    tmp, srv = start_server()
+    try:
+        for _ in range(50):
+            if status(f"http://127.0.0.1:{ADMIN}/api/ping", {"X-Cadru": "1"}) == 200:
+                break
+            time.sleep(0.1)
+        b = pw.chromium.launch()
+        ctx = b.new_context(viewport={"width": 1400, "height": 900})
+        ctx.add_init_script("window.open=()=>({document:{write(){},close(){}},focus(){},print(){}});")
+        pg = ctx.new_page()
+        errs = []
+        watch(pg, errs, "automatizări")
+        pg.goto(f"http://127.0.0.1:{ADMIN}/")
+        pg.click("[data-a=server-fresh]")
+        pg.wait_for_selector("#app:not([hidden])")
+
+        # un fișier vechi, fără câmpurile noi, rămâne cu comportamentul de până acum
+        old = pg.evaluate("""()=>{const o=JSON.parse(JSON.stringify(D));delete o.ruleCfg;delete o.customRules;o.rules={a2:false};
+          const P=x=>Object.assign({id:'p',code:'X',name:'V',client:'C',team:[],deliverables:[],rev:{used:0,max:2}},x);
+          o.projects=[P({phase:'livrat',deliveredAt:'2025-01-02'}),P({phase:'montaj'})];
+          const m=migrate(o);return{cfg:m.ruleCfg,custom:m.customRules,rules:m.rules,pa:m.projects[0].phaseAt,pb:m.projects[1].phaseAt}}""")
+        check(old["cfg"]["a1"] == {"kickoff": True, "kickoffDays": 2, "tpl": ""} and old["cfg"]["a2"]["days"] == 3 and old["cfg"]["a3"]["days"] == 2, "migrare: pragurile implicite sunt cele de dinainte")
+        check(old["custom"] == [] and old["rules"]["a2"] is False and old["rules"]["a1"] is True, "migrare: butoanele pornit/oprit se păstrează, fără reguli proprii")
+        check(old["pa"] == "2025-01-02" and old["pb"] == "", "migrare: data intrării în fază vine din data livrării sau rămâne goală")
+
+        alerts = "getAlerts().map(a=>a.title).join(' | ')"
+        pg.evaluate("""()=>{const t=today(),X=(id,company,stage,n)=>({id,company,contact:'Ana',email:id+'@x.ro',stage,stageAt:addDays(t,n),deliverables:[],timeline:[],type:'proiect'});
+          D.deals=[X('d1','Alfa','oferta',-3),X('d2','Beta','oferta',-2),X('d3','Gama','negociere',-5),X('d4','Delta','lead',-1)];
+          const E=(id,title,dealId,n,type='filmare')=>({id,title,type,date:addDays(t,n),start:'10:00',end:'12:00',people:[],loc:'Online',projectId:'',retainerId:'',dealId,notes:''});
+          D.events=[E('e1','Filmare doi','d1',2),E('e2','Filmare trei','d2',3)];go('azi')}""")
+        txt = pg.evaluate(alerts)
+        check("Alfa: ofertă" in txt and "Beta: ofertă" not in txt, "implicit: follow-up după 3 zile, nu după 2")
+        check("Filmare doi" in txt and "Filmare trei" not in txt, "implicit: confirmarea vine cu 2 zile înainte, nu cu 3")
+        check(pg.evaluate("getAlerts().find(a=>a.title.startsWith('Alfa')).tpl") == "e1", "implicit: follow-up-ul folosește template-ul e1")
+
+        # pragurile se schimbă din ecran, fără să redeseneze ecranul
+        pg.evaluate("UI.setTab='auto';go('setari')")
+        check(pg.locator(".rule .switch").count() == 5 and pg.locator("[data-rcfg]").count() == 8, "Setări → Automatizări arată cele 5 reguli, cu 8 câmpuri reglabile")
+        pg.fill("#rc-a2-days", "2")
+        pg.press("#rc-a2-days", "Tab")
+        check("Beta: ofertă" in pg.evaluate(alerts), "pragul de follow-up schimbat la 2 zile aduce oferta nouă pe Azi")
+        check("stă 2 zile" in pg.inner_text("#rds-a2"), "descrierea regulii arată pragul nou")
+        check(pg.evaluate("D.tplEmails.find(t=>t.id==='e1').when") == "La 2 zile după ofertă", "textul „când” al template-ului urmează pragul")
+        pg.fill("#rc-a2-days", "999")
+        pg.press("#rc-a2-days", "Tab")
+        check(pg.input_value("#rc-a2-days") == "60", "un prag prea mare se oprește la limită")
+        pg.fill("#rc-a2-days", "3")
+        pg.press("#rc-a2-days", "Tab")
+        check(pg.evaluate("D.tplEmails.find(t=>t.id==='e1').when") == "La 3 zile după ofertă", "pragul implicit readuce textul inițial")
+        pg.fill("#rc-a3-days", "3")
+        pg.press("#rc-a3-days", "Tab")
+        check("Filmare trei" in pg.evaluate(alerts), "confirmarea poate veni cu 3 zile înainte")
+        pg.fill("#rc-a3-days", "2")
+        pg.press("#rc-a3-days", "Tab")
+
+        pg.select_option("#rc-a2-tpl", "e5")
+        check(pg.evaluate("getAlerts().find(a=>a.title.startsWith('Alfa')).tpl") == "e5", "follow-up-ul folosește template-ul ales")
+        pg.select_option("#rc-a2-tpl", "e1")
+        check(pg.evaluate("D.ruleCfg.a2.tpl") == "", "alegerea template-ului implicit nu rămâne salvată separat")
+        pg.select_option("#rc-a3-tpl", "e4")
+        pg.evaluate("A['confirm-event']({id:'e1'})")
+        check(pg.evaluate("UI.modal.tpl") == "e4", "confirmarea deschide template-ul ales")
+        pg.evaluate("closeModal()")
+        pg.select_option("#rc-a3-tpl", "e3")
+
+        # kickoff-ul: peste câte zile și dacă se programează
+        pg.fill("#rc-a1-kickoffDays", "5")
+        pg.press("#rc-a1-kickoffDays", "Tab")
+        pg.evaluate("setStage(deal('d4'),'castigat')")
+        r = pg.evaluate("(()=>{const k=D.events.find(e=>e.title==='Kickoff: Delta');return{k:!!k,ok:!!k&&k.date>=addWorkdays(today(),5),p:!!deal('d4').projectId}})()")
+        check(r["k"] and r["ok"] and r["p"], "kickoff-ul se programează după numărul de zile ales")
+        pg.evaluate("UI.setTab='auto';go('setari')")
+        pg.uncheck("#rc-a1-kickoff")
+        check(pg.is_disabled("#rc-a1-kickoffDays"), "fără kickoff, câmpul de zile se dezactivează")
+        pg.evaluate("setStage(deal('d3'),'castigat')")
+        r = pg.evaluate("({k:D.events.some(e=>e.title==='Kickoff: Gama'),p:!!deal('d3').projectId})")
+        check(r["p"] and not r["k"], "cu kickoff-ul oprit, proiectul se creează fără programare")
+        pg.evaluate("UI.setTab='auto';go('setari')")
+        pg.check("#rc-a1-kickoff")
+        pg.fill("#rc-a1-kickoffDays", "2")
+        pg.press("#rc-a1-kickoffDays", "Tab")
+        pg.click("[data-a=rule][data-id=a2]")
+        check("Alfa: ofertă" not in pg.evaluate(alerts), "butonul de oprire merge în continuare")
+        pg.click("[data-a=rule][data-id=a2]")
+
+        # regulă proprie din formular: un client ajunge într-o etapă → email pregătit
+        pg.evaluate("""()=>{const t=today(),X=(id,company,stage,n)=>({id,company,contact:'Ana',email:id+'@x.ro',stage,stageAt:addDays(t,n),deliverables:[],timeline:[],type:'proiect'});
+          D.deals.push(X('d5','Omega','negociere',-4),X('d6','Sigma','lead',-1));render()}""")
+        pg.click("[data-a=crule-new]")
+        pg.fill("#rf-name", "<img src=x onerror=window.__x=1>Mulțumire")
+        pg.select_option("#rf-target", "negociere")
+        pg.select_option("#rf-tpl", "e4")
+        check("„Negociere”" in pg.inner_text("#rule-prev") and "Livrare materiale" in pg.inner_text("#rule-prev"), "formularul arată regula în cuvinte, pe măsură ce o completezi")
+        pg.click("[data-a=crule-save]")
+        rid = pg.evaluate("D.customRules[0].id")
+        check(pg.evaluate("D.customRules.length") == 1, "regula proprie se salvează")
+        check(pg.locator(".rule img").count() == 0 and pg.evaluate("window.__x") is None, "numele regulii e afișat ca text, nu ca HTML")
+        check("Omega" not in pg.evaluate(alerts), "regula nu se aplică pentru ce era deja în etapă")
+        pg.evaluate("setStage(deal('d6'),'negociere')")
+        check("Sigma" in pg.evaluate(alerts), "clientul ajuns în etapă apare pe Azi")
+        check(pg.locator(".toast [data-a=crule-go]").count() == 1, "apare și o notificare cu emailul pregătit")
+        pg.evaluate("go('azi')")
+        pg.locator(".alert", has_text="Sigma").locator("[data-a=crule-go]").click()
+        check(pg.evaluate("UI.modal.kind+':'+UI.modal.tpl+':'+UI.modal.dealId") == "email:e4:d6", "butonul deschide emailul, cu template-ul regulii și clientul corect")
+        pg.fill("#em-from", "studio@gmail.test")
+        pg.click("[data-a=send-email]")
+        check("Sigma" not in pg.evaluate(alerts), "după trimitere, regula dispare de pe Azi")
+        pg.evaluate("setStage(deal('d6'),'lead');setStage(deal('d6'),'negociere')")
+        check("Sigma" not in pg.evaluate(alerts), "în aceeași zi nu se repetă")
+        pg.evaluate("deal('d6').stage='lead';deal('d6').stageAt=addDays(today(),-1);setStage(deal('d6'),'negociere');const r=D.customRules[0];r.done={['d6|'+addDays(today(),-9)]:'x'}")
+        check("Sigma" in pg.evaluate(alerts), "dacă revine în etapă în altă zi, regula se aplică din nou")
+
+        # amintire după o fază, la N zile, cu „Gata”
+        pg.evaluate("""()=>{const t=today();const p=createProject({name:'Video',client:'Alfa',dealId:'d1',phase:'montaj'});D.customRules=[{id:'rp',name:'Testimonial',on:true,since:addDays(t,-30),done:{},when:'phase',target:'livrat',days:7,action:'note',tpl:'',text:'Cere un testimonial'}];
+          UI._p=p.id;setPhase(p,'livrat')}""")
+        check(pg.evaluate("proj(UI._p).phaseAt===today()"), "faza nouă își ține minte data")
+        check("Testimonial" not in pg.evaluate(alerts), "amintirea nu apare înainte de termen")
+        pg.evaluate("proj(UI._p).phaseAt=addDays(today(),-7);go('azi')")
+        row = pg.locator(".alert", has_text="Testimonial")
+        check(row.count() == 1 and "Cere un testimonial" in row.inner_text(), "amintirea apare pe Azi, cu textul ales")
+        row.locator("[data-a=crule-done]").click()
+        check("Testimonial" not in pg.evaluate(alerts), "„Gata” scoate amintirea de pe Azi")
+        pg.evaluate("const pp=createProject({name:'R',client:'B',phase:'preproductie'});UI._q=pp.id;A['rev-add']({id:pp.id})")
+        check(pg.evaluate("proj(UI._q).phase==='revizii'&&proj(UI._q).phaseAt===today()"), "o rundă de revizii setează și data fazei")
+
+        # programări: înainte și după, cu sau fără client, fără cereri neconfirmate
+        pg.evaluate("""()=>{const t=today(),E=(id,title,dealId,n,type,x)=>Object.assign({id,title,type,date:addDays(t,n),start:'10:00',end:'12:00',people:[],loc:'Online',projectId:'',retainerId:'',dealId,notes:''},x||{});
+          D.events.push(E('m1','Fără client','',1,'intalnire'),E('m2','Cu client','d1',1,'intalnire'),E('f1','Trecută','d1',-1,'filmare'),E('m3','Departe','d1',5,'intalnire'));
+          const R=(id,when,target,days,action)=>({id,name:id,on:true,since:addDays(t,-30),done:{},when,target,days,action,tpl:action==='email'?'e4':'',text:''});
+          D.customRules=[R('mail-inainte','ev-before','intalnire',1,'email'),R('nota-inainte','ev-before','intalnire',1,'note'),R('dupa','ev-after','filmare',1,'email')]}""")
+        keys = pg.evaluate("Object.fromEntries(D.customRules.map(r=>[r.id,ruleDue(r).map(x=>x.e.id)]))")
+        check(keys["mail-inainte"] == ["m2"], "emailul înainte de programare cere un client legat de ea")
+        check(sorted(keys["nota-inainte"]) == ["m1", "m2"], "amintirea apare și fără client, doar în fereastra aleasă")
+        check("f1" in keys["dupa"], "regula „după o programare” găsește programarea trecută")
+        pg.evaluate("D.events.find(e=>e.id==='f1').booking={state:'asteptare',seen:true}")
+        check("f1" not in pg.evaluate("ruleDue(D.customRules[2]).map(x=>x.e.id)"), "cererile de rezervare neconfirmate nu declanșează reguli")
+        pg.evaluate("D.events.find(e=>e.id==='f1').booking=null")
+
+        # template-ul folosit de o regulă nu se poate șterge
+        pg.evaluate("""()=>{D.tplEmails.push({id:'te1',name:'Al meu',when:'',subject:'S',body:'B'});D.customRules=[{id:'rt',name:'Cu al meu',on:true,since:today(),done:{},when:'stage',target:'lead',days:0,action:'email',tpl:'te1',text:''}];UI.tplE='te1';UI.setTab='tple';go('setari')}""")
+        check(pg.locator("[data-a=tple-del]").count() == 0 and "Cu al meu" in pg.inner_text("#main"), "un template folosit de o regulă nu se poate șterge")
+        pg.evaluate("D.customRules=[];render()")
+        check(pg.locator("[data-a=tple-del]").count() == 1, "fără regulă, template-ul se poate șterge")
+
+        # editare, ștergere, salvare pe disc și la repornire
+        pg.evaluate("""()=>{D.customRules=[{id:'re',name:'De editat',on:true,since:addDays(today(),-9),done:{},when:'stage',target:'oferta',days:0,action:'email',tpl:'e1',text:''}];UI.setTab='auto';go('setari')}""")
+        pg.click("[data-a=crule-edit]")
+        pg.select_option("#rf-when", "ev-after")
+        check(pg.input_value("#rf-target") == "filmare", "schimbarea tipului de „când” schimbă lista de opțiuni")
+        pg.select_option("#rf-action", "note")
+        pg.fill("#rf-text", "Sună clientul")
+        pg.fill("#rf-days", "2")
+        pg.click("[data-a=crule-save]")
+        r = pg.evaluate("D.customRules[0]")
+        check(r["when"] == "ev-after" and r["days"] == 2 and r["text"] == "Sună clientul" and r["since"] == pg.evaluate("today()"), "editarea salvează regula și o aplică de azi înainte")
+        pg.click("[data-a=crule][data-id=re]")
+        check(pg.evaluate("D.customRules[0].on") is False, "regula proprie se poate opri")
+        pg.fill("#rc-a2-days", "4")
+        pg.press("#rc-a2-days", "Tab")
+        time.sleep(1.2)
+        pg.evaluate("saveNow()")
+        time.sleep(0.4)
+        with open(os.path.join(tmp, "allboard-date.json"), encoding="utf-8") as fh:
+            disk = json.load(fh)
+        check(disk["ruleCfg"]["a2"]["days"] == 4 and disk["customRules"][0]["id"] == "re", "pragurile și regulile se salvează în fișierul de date")
+        pg.reload()
+        pg.wait_for_selector("#app:not([hidden])")
+        check(pg.evaluate("D.ruleCfg.a2.days===4&&D.customRules.length===1&&D.customRules[0].on===false"), "la repornire, automatizările rămân cum le-ai lăsat")
+        pg.evaluate("UI.setTab='auto';go('setari')")
+        pg.click("[data-a=crule-edit]")
+        pg.click("[data-a=crule-del]")
+        check(pg.evaluate("D.customRules.length") == 1, "ștergerea cere confirmare")
+        pg.click("[data-a=crule-del]")
+        check(pg.evaluate("D.customRules.length") == 0, "regula proprie se poate șterge")
+        check(not errs, "automatizările merg fără erori în pagină" + ("" if not errs else ": " + " | ".join(errs[:5])))
+
+        # telefon și mod dark: fără scroll orizontal, în Setări și în formular
+        for scheme in ("light", "dark"):
+            mctx = b.new_context(viewport={"width": 390, "height": 844}, color_scheme=scheme)
+            m = mctx.new_page()
+            m.goto(f"http://127.0.0.1:{ADMIN}/")
+            m.wait_for_selector("#app:not([hidden])")
+            m.evaluate("UI.setTab='auto';go('setari');A['crule-new']()")
+            ok1 = m.evaluate("document.documentElement.scrollWidth") <= 390
+            ok2 = m.evaluate("(()=>{const x=document.querySelector('.modal');return x.scrollWidth<=x.clientWidth&&x.getBoundingClientRect().right<=390})()")
+            m.evaluate("closeModal()")
+            ok3 = m.evaluate("document.documentElement.scrollWidth") <= 390
+            check(ok1 and ok2 and ok3, f"telefon, {scheme}: automatizările încap în 390 px")
+            mctx.close()
+        b.close()
+    finally:
+        srv.terminate()
+        srv.wait(timeout=5)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def test_mvp(pw):
     r = subprocess.run([sys.executable, os.path.join(ROOT, "mvp", "build_mvp.py")], capture_output=True, text=True)
     check(r.returncode == 0, "MVP-ul se construiește" + ("" if r.returncode == 0 else ": " + r.stderr[-400:]))
@@ -477,6 +675,9 @@ def test_mvp(pw):
         pg.evaluate(f"go('{v}')")
     pg.evaluate("UI.setTab='rezervari';go('setari')")
     check(pg.locator(".bk-type").count() == 2 and pg.locator(".ppl input:checked").count() > 0, "MVP: setările paginii de rezervări se deschid, cu echipa demo")
+    pg.evaluate("UI.setTab='auto';go('setari');A['crule-new']()")
+    check(pg.locator(".rule .switch").count() == 5 and pg.locator("#rf-when").count() == 1, "MVP: automatizările se pot personaliza și în demo")
+    pg.evaluate("closeModal()")
     check(not errs, "MVP: toți pașii demo fără erori" + ("" if not errs else ": " + " | ".join(errs[:5])))
 
     m = b.new_page(viewport={"width": 390, "height": 844})
@@ -490,6 +691,7 @@ if __name__ == "__main__":
     with sync_playwright() as pw:
         test_server_and_app(pw)
         test_booking(pw)
+        test_automations(pw)
         test_mvp(pw)
     print()
     print("Totul e în regulă." if not fails else f"{len(fails)} verificări au eșuat.")

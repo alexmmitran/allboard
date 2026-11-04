@@ -398,6 +398,12 @@ select.mini{font-size:12px;padding:3px 6px;width:auto;max-width:220px;border-rad
 .rule:first-child{border-top:0;padding-top:0}
 .rule .nm{font:600 15px var(--f-display)}
 .rule .ds{font-size:14px;color:var(--muted)}
+.rule-sw{display:flex;gap:8px;align-items:center}
+.rule-cfg{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:end;margin-top:6px}
+.rule-cfg .field{flex:1 1 240px;max-width:360px}
+.rule-cfg .field.num{flex:0 1 190px}
+.rule-cfg .toggle-line{flex:1 1 100%}
+.rule.off .rule-cfg{opacity:.6}
 .switch{position:relative;width:42px;height:24px;border-radius:12px;background:var(--line-strong);border:0;cursor:pointer;flex:none}
 .switch::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .15s;box-shadow:0 1px 2px rgba(0,0,0,.2)}
 .switch[aria-checked="true"]{background:var(--ship)}
@@ -871,12 +877,18 @@ function bookingDefaults(v){const V=VOCAB[v]||VOCAB.creativ;return{enabled:false
  days:DOWL.map((_,i)=>({on:i<5,start:'10:00',end:'18:00'})),
  types:[{id:'call',name:V.bookCall,et:'intalnire',dur:30,online:true,people:null,need:1,auto:true,on:true},
   {id:'sesiune',name:V.bookShoot,et:'filmare',dur:240,online:false,people:null,need:1,auto:false,on:true}]}}
+const RULE_DEFAULTS={a1:{kickoff:true,kickoffDays:2,tpl:''},a2:{days:3,tpl:''},a3:{days:2,tpl:''},a4:{},a5:{tpl:''}};
+const zile=n=>n===1?'o zi':n<20?`${n} zile`:`${n} de zile`;
 const RULES=[
- {id:'a1',name:'Contract semnat → proiect nou',ds:'Când un client ajunge în „Contract semnat”, creează proiectul cu livrabilele din fișa clientului, atribuie echipa și programează kickoff-ul în primul interval liber, peste 2 zile lucrătoare.'},
- {id:'a2',name:'Follow-up la ofertă',ds:'Când o ofertă stă 3 zile fără niciun email trimis, apare pe pagina Azi, cu emailul de follow-up pregătit.'},
- {id:'a3',name:'Confirmare zi de filmare',ds:'Cu 48 de ore înainte de o filmare legată de un client, apare pe pagina Azi cu emailul de confirmare pregătit.'},
- {id:'a4',name:'Revizii peste limită',ds:'Când se deschide o rundă de revizii peste cele incluse, primești un avertisment ca s-o facturezi separat.'},
- {id:'a5',name:'Livrare și email',ds:'Când un proiect trece în „Livrat”, îți pregătește emailul de livrare către client.'}
+ {id:'a1',name:()=>'Contract semnat → proiect nou',ds:c=>`Când un client ajunge în „Contract semnat”, creează proiectul cu livrabilele din fișa clientului${c.kickoff?`, atribuie echipa și programează kickoff-ul în primul interval liber, peste ${zile(c.kickoffDays)} lucrătoare`:' și atribuie echipa'}.`,
+  fields:[{k:'kickoff',type:'check',label:'Programează kickoff-ul automat'},{k:'kickoffDays',type:'num',label:'Kickoff peste (zile lucrătoare)',min:1,max:30},{k:'tpl',type:'tpl',label:'Email de bun venit'}]},
+ {id:'a2',name:()=>'Follow-up la ofertă',ds:c=>`Când o ofertă stă ${zile(c.days)} fără niciun email trimis, apare pe pagina Azi, cu emailul de follow-up pregătit.`,
+  fields:[{k:'days',type:'num',label:'După câte zile',min:1,max:60},{k:'tpl',type:'tpl',label:'Email de follow-up'}]},
+ {id:'a3',name:()=>W('confirmTitle'),ds:c=>`Cu ${zile(c.days)} înainte de ziua ${W('shootGen')}, dacă programarea e legată de un client, apare pe pagina Azi cu emailul de confirmare pregătit.`,
+  fields:[{k:'days',type:'num',label:'Cu câte zile înainte',min:1,max:30},{k:'tpl',type:'tpl',label:'Email de confirmare'}]},
+ {id:'a4',name:()=>'Revizii peste limită',ds:()=>'Când se deschide o rundă de revizii peste cele incluse, primești un avertisment ca s-o facturezi separat. Limita de runde se setează în fiecare proiect.',fields:[]},
+ {id:'a5',name:()=>'Livrare și email',ds:()=>'Când un proiect trece în „Livrat”, îți pregătește emailul de livrare către client.',
+  fields:[{k:'tpl',type:'tpl',label:'Email de livrare'}]}
 ];
 function freshData(){
  return{app:'cadru',v:APP_VERSION,created:new Date().toISOString(),me:'alex',vertical:'creativ',verticalChosen:false,
@@ -891,7 +903,7 @@ function freshData(){
   tplContracts:JSON.parse(JSON.stringify(DEFAULT_TPL_C)),tplEmails:JSON.parse(JSON.stringify(DEFAULT_TPL_E)),
   invoices:[],payouts:[],expenses:[],gear:[],gearBookings:[],customFields:[],brand:{logo:'',logoDark:'',accent:'',font:'allboard'},
   booking:null,bookingSeen:[],
-  rules:{a1:true,a2:true,a3:true,a4:true,a5:true},seq:{project:1,contract:1,retainer:1,invoice:1}};
+  rules:{a1:true,a2:true,a3:true,a4:true,a5:true},ruleCfg:JSON.parse(JSON.stringify(RULE_DEFAULTS)),customRules:[],seq:{project:1,contract:1,retainer:1,invoice:1}};
 }
 function migrate(d){
  const f=freshData();
@@ -899,6 +911,11 @@ function migrate(d){
  for(const k of Object.keys(f)) if(d[k]===undefined) d[k]=f[k];
  d.studio=Object.assign({},f.studio,d.studio);
  d.rules=Object.assign({},f.rules,d.rules);
+ /* automatizări personalizabile: fără valori salvate, regulile merg exact ca înainte */
+ d.ruleCfg=d.ruleCfg||{};Object.keys(RULE_DEFAULTS).forEach(k=>{d.ruleCfg[k]=Object.assign({},RULE_DEFAULTS[k],d.ruleCfg[k])});
+ if(!Array.isArray(d.customRules))d.customRules=[];
+ d.customRules.forEach(r=>{if(!r.done)r.done={}});
+ (d.projects||[]).forEach(p=>{if(p.phaseAt===undefined)p.phaseAt=(p.phase==='livrat'&&p.deliveredAt)||''});
  d.seq=Object.assign({},f.seq,d.seq);
  /* v2: datele firmei clientului (CUI, sediu) în contracte */
  if(!(d.tplContracts||[]).some(t=>t.id==='tc5')){const i=d.tplContracts.findIndex(t=>t.id==='tc1');d.tplContracts.splice(i+1,0,JSON.parse(JSON.stringify(TPL_ABN)))}
@@ -1366,6 +1383,11 @@ function toast(title,lines,label,ms=5000,acts){
 }
 
 /* ---------- logică de business ---------- */
+const ruleCfg=id=>Object.assign({},RULE_DEFAULTS[id],(D.ruleCfg||{})[id]);
+const ruleDefTpl=id=>id==='a1'?'e5':id==='a2'?'e1':id==='a5'?'e4':isEv()&&D.tplEmails.some(t=>t.id==='e7')?'e7':'e3';
+const ruleTpl=id=>{const c=ruleCfg(id).tpl;return c&&D.tplEmails.some(t=>t.id===c)?c:ruleDefTpl(id)};
+const tplName=id=>(D.tplEmails.find(t=>t.id===id)||{}).name||'';
+const ruleMailLabel=(id,std)=>ruleTpl(id)===ruleDefTpl(id)?std:`Scrie emailul „${tplName(ruleTpl(id))}”`;
 function addTimeline(d,text,kind){d.timeline=d.timeline||[];d.timeline.unshift({at:new Date().toISOString(),text,kind:kind||''})}
 function setStage(d,stage){
  if(!d||d.stage===stage)return;
@@ -1374,6 +1396,7 @@ function setStage(d,stage){
  UI.flash=d.id;
  if(stage==='castigat'&&D.rules.a1&&!d.projectId&&!d.retainerId)runA1(d);
  else toast(`${d.company} → ${stageName(stage)}`);
+ ruleNotify('stage',d);
  save();render();
 }
 function findSlot(people,fromDate,dur,startMin=600,endMin=1080,days=14){
@@ -1385,7 +1408,7 @@ function findSlot(people,fromDate,dur,startMin=600,endMin=1080,days=14){
 function nextProjectCode(){const y=new Date().getFullYear();return`${D.studio.prefixProiect||'SS'}-${y}-${pad(D.seq.project).padStart(3,'0')}`}
 function nextContractNo(){const y=new Date().getFullYear();return`${D.studio.prefixContract||'SS-C'}-${y}-${pad(D.seq.contract).padStart(3,'0')}`}
 function createProject(o){
- const p=Object.assign({id:uid(),code:nextProjectCode(),name:'',client:'',dealId:'',phase:'preproductie',team:[],due:'',deliverables:[],rev:{used:0,max:parseInt(D.studio.revizii)||2},budget:0,loc:D.locations[0]||'',notes:'',created:new Date().toISOString()},o);
+ const p=Object.assign({id:uid(),code:nextProjectCode(),name:'',client:'',dealId:'',phase:'preproductie',phaseAt:today(),team:[],due:'',deliverables:[],rev:{used:0,max:parseInt(D.studio.revizii)||2},budget:0,loc:D.locations[0]||'',notes:'',created:new Date().toISOString()},o);
  D.seq.project++;D.projects.unshift(p);return p;
 }
 function runA1(d){
@@ -1399,25 +1422,105 @@ function runA1(d){
  if(abn){r=createRetainer(d,{name,team,loc,isNew:true});d.retainerId=r.id}
  else{p=createProject({name,client:d.company,dealId:d.id,team,due:d.deadline||'',deliverables:(d.deliverables||[]).map(t=>({t,d:false,editor:defEditor(team),vtype:guessVtype(t)})),budget:d.value||0,loc,isNew:true});d.projectId=p.id}
  const code=abn?r.code:p.code;
- const slot=findSlot(team,addWorkdays(today(),2),60);
+ const rc=ruleCfg('a1');const slot=rc.kickoff?findSlot(team,addWorkdays(today(),rc.kickoffDays),60):null;
  let kick='';
  if(slot){const e={id:uid(),title:`Kickoff: ${d.company}`,type:'intalnire',date:slot.date,start:slot.start,end:slot.end,people:team,loc:'Online',projectId:abn?'':p.id,retainerId:abn?r.id:'',dealId:d.id,notes:'Programat automat după semnarea contractului.',isNew:true};D.events.push(e);kick=`${fmtDay(slot.date)}, ${slot.start}`}
  addTimeline(d,`${abn?'Abonamentul':'Proiectul'} ${code} creat automat${kick?`, kickoff ${kick.toLowerCase()}`:''}`,'auto');
  const what=abn?[`Abonamentul ${code}: ${fmtMoney(r.fee)} pe lună, din ${fmtLong(r.start)}`,`${r.items.reduce((a,i)=>a+i.qty,0)} livrabile pe lună, urmărite lună de lună`]:[`Proiectul ${code} creat cu ${p.deliverables.length} livrabile`];
- toast(abn?'Contract semnat → abonament nou':'Contract semnat → proiect nou',[...what,`Echipă: ${team.map(firstName).join(' și ')}`,kick?`Kickoff propus: ${kick}`:'Nu am găsit un interval liber pentru kickoff în următoarele 2 săptămâni'],'Automatizare',9000,
-  [{label:abn?'Deschide abonamentul':'Deschide proiectul',a:abn?'retainer':'project',id:abn?r.id:p.id},...(d.email?[{label:'Scrie emailul de bun venit',a:'email-deal',id:d.id,tpl:'e5'}]:[])]);
+ toast(abn?'Contract semnat → abonament nou':'Contract semnat → proiect nou',[...what,`Echipă: ${team.map(firstName).join(' și ')}`,...(rc.kickoff?[kick?`Kickoff propus: ${kick}`:'Nu am găsit un interval liber pentru kickoff în următoarele 2 săptămâni']:[])],'Automatizare',9000,
+  [{label:abn?'Deschide abonamentul':'Deschide proiectul',a:abn?'retainer':'project',id:abn?r.id:p.id},...(d.email?[{label:ruleMailLabel('a1','Scrie emailul de bun venit'),a:'email-deal',id:d.id,tpl:ruleTpl('a1')}]:[])]);
 }
 function setPhase(p,phase){
- if(p.phase===phase)return;p.phase=phase;
+ if(p.phase===phase)return;p.phase=phase;p.phaseAt=today();
  if(phase==='livrat'){
   p.deliveredAt=today();
   p.deliverables.forEach(x=>{if(!x.d){x.d=true;x.doneAt=today()}});
   const d=p.dealId&&deal(p.dealId);
-  if(D.rules.a5&&d)toast(`${p.code} livrat`,['Emailul de livrare e pregătit'],'Automatizare',9000,[{label:'Scrie emailul de livrare',a:'email-deal',id:d.id,tpl:'e4'}]);
+  if(D.rules.a5&&d)toast(`${p.code} livrat`,['Emailul de livrare e pregătit'],'Automatizare',9000,[{label:ruleMailLabel('a5','Scrie emailul de livrare'),a:'email-deal',id:d.id,tpl:ruleTpl('a5')}]);
   else toast(`${p.code} marcat ca livrat`);
   if(d)addTimeline(d,`Proiectul ${p.code} a fost livrat`);
  }else toast(`${p.code} → ${PHASES[phaseIdx(phase)].name}`);
+ ruleNotify('phase',p);
  save();
+}
+/* regulile făcute de utilizator: „când X → pregătește emailul Y” sau „→ amintire pe Azi”.
+   Se evaluează din starea datelor, ca a2 și a3, deci apar pe Azi și dacă aplicația a fost închisă în momentul respectiv.
+   r.since oprește aplicarea retroactivă; r.done ține minte ce e rezolvat, per client/proiect/programare și dată. */
+const RULE_WHEN=[['stage','Un client ajunge într-o etapă'],['phase','Un proiect ajunge într-o fază'],['ev-before','Înainte de o programare'],['ev-after','După o programare']];
+const ruleTargets=w=>w==='stage'?STAGES.map(s=>[s.id,s.name]):w==='phase'?PHASES.map(p=>[p.id,p.name]):Object.entries(ET).map(([k,t])=>[k,t.name]);
+const ruleTargetDef=w=>w==='stage'?'oferta':w==='phase'?'livrat':'filmare';
+const ruleTargetName=f=>(ruleTargets(f.when).find(x=>x[0]===f.target)||[0,f.target])[1];
+function ruleSentence(f){
+ const n=Math.max(0,parseInt(f.days)||0),tg=ruleTargetName(f);
+ const when=f.when==='stage'?`${n?`La ${zile(n)} după ce`:'Când'} un client ajunge în „${tg}”`
+  :f.when==='phase'?`${n?`La ${zile(n)} după ce`:'Când'} un proiect ajunge în „${tg}”`
+  :f.when==='ev-before'?(n?`Cu ${zile(n)} înainte de o programare de tip „${tg}”`:`În ziua unei programări de tip „${tg}”`)
+  :(n?`La ${zile(n)} după o programare de tip „${tg}”`:`În ziua unei programări de tip „${tg}”`);
+ return`${when}, ${f.action==='email'?`apare pe pagina Azi cu emailul „${tplName(f.tpl)}” pregătit`:`apare pe pagina Azi o amintire${(f.text||'').trim()?`: „${f.text.trim()}”`:''}`}.`;
+}
+function ruleMatches(r){
+ const t=today(),n=+r.days||0,out=[];
+ const ok=at=>at<=t&&at>=(r.since||t);
+ if(r.when==='stage')D.deals.filter(d=>d.stage===r.target&&d.stageAt&&ok(addDays(d.stageAt,n))).forEach(d=>out.push({key:`${d.id}|${d.stageAt}`,d,who:d.company,text:`În „${stageName(d.stage)}” din ${fmtDate(d.stageAt)}`,open:['deal',d.id]}));
+ if(r.when==='phase')D.projects.filter(p=>p.phase===r.target&&p.phaseAt&&ok(addDays(p.phaseAt,n))).forEach(p=>out.push({key:`${p.id}|${p.phaseAt}`,p,d:p.dealId?deal(p.dealId):null,who:p.client||p.name,text:`${p.name} · în „${PHASES[phaseIdx(p.phase)].name}” din ${fmtDate(p.phaseAt)}`,open:['project',p.id]}));
+ if(r.when==='ev-before'||r.when==='ev-after')D.events.filter(e=>e.type===r.target&&!bkPending(e)&&!(e.booking&&!e.booking.seen)&&(r.when==='ev-before'?e.date>=t&&addDays(e.date,-n)<=t:ok(addDays(e.date,n)))).forEach(e=>{
+  const d=dealOf(e);out.push({key:`${e.id}|${e.date}`,e,d,who:d?d.company:e.title,text:`${e.title} · ${fmtDate(e.date)}, ${e.start}–${e.end}`,open:['event',e.id]})});
+ return out;
+}
+const ruleDue=r=>ruleMatches(r).filter(x=>!(r.done||{})[x.key]&&(r.action!=='email'||x.d));
+const customRuleAlerts=()=>(D.customRules||[]).filter(r=>r.on).flatMap(r=>ruleDue(r).map(x=>({sev:'info',title:`${r.name}: ${x.who}`,text:r.action==='email'?x.text:((r.text||'').trim()||x.text),btn:r.action==='email'?'Scrie emailul':'Deschide',a:'crule-go',id:r.id,key:x.key,btn2:'Gata',a2:'crule-done'})));
+function ruleNotify(kind,obj){(D.customRules||[]).filter(r=>r.on&&r.when===kind&&!(+r.days)).forEach(r=>{
+ const x=ruleDue(r).find(m=>(kind==='stage'?m.d:m.p)===obj);if(!x)return;
+ toast(r.name,[r.action==='email'?`Emailul „${tplName(r.tpl)}” e pregătit`:((r.text||'').trim()||'Apare și pe pagina Azi')],'Automatizare',9000,[{label:r.action==='email'?'Scrie emailul':'Deschide',a:'crule-go',id:r.id,key:x.key}])})}
+function ruleWhenSync(id){const c=ruleCfg(id),set=(tid,re,txt)=>{const t=D.tplEmails.find(x=>x.id===tid);if(t&&re.test(t.when||''))t.when=txt};
+ if(id==='a2')set('e1',/^La .+ după ofertă$/,`La ${zile(c.days)} după ofertă`);
+ if(id==='a3'){const z=c.days===2?'48 de ore':zile(c.days);set('e3',/^Cu .+ înainte de filmare$/,`Cu ${z} înainte de filmare`);set('e7',/^Cu .+ înainte de eveniment$/,`Cu ${z} înainte de eveniment`)}}
+function tplUsedBy(id){return[...RULES.filter(r=>ruleCfg(r.id).tpl===id).map(r=>r.name()),...(D.customRules||[]).filter(r=>r.action==='email'&&r.tpl===id).map(r=>r.name)]}
+const tplOptions=sel=>D.tplEmails.map(t=>`<option value="${esc(t.id)}" ${t.id===sel?'selected':''}>${esc(t.name)}</option>`).join('');
+function ruleFieldHTML(r,f,c){
+ const id=`rc-${r.id}-${f.k}`;
+ if(f.type==='check')return`<label class="toggle-line"><input type="checkbox" id="${id}" data-rcfg="${r.id}" data-k="${f.k}" ${c[f.k]?'checked':''}>${f.label}</label>`;
+ if(f.type==='num')return`<div class="field num"><label for="${id}">${f.label}</label><input type="number" id="${id}" data-rcfg="${r.id}" data-k="${f.k}" value="${esc(c[f.k])}" min="${f.min}" max="${f.max}" ${r.id==='a1'&&!c.kickoff?'disabled':''}></div>`;
+ return`<div class="field"><label for="${id}">${f.label}</label><select id="${id}" data-rcfg="${r.id}" data-k="${f.k}">${tplOptions(ruleTpl(r.id))}</select></div>`;
+}
+function rulesSettings(){
+ const fixed=RULES.map(r=>{const c=ruleCfg(r.id),on=!!D.rules[r.id];return`<div class="rule ${on?'':'off'}"><div><div class="nm">${r.name()}</div><div class="ds" id="rds-${r.id}">${r.ds(c)}</div></div><button class="switch" role="switch" aria-checked="${on}" aria-label="${on?'Oprește':'Pornește'} ${esc(r.name())}" data-a="rule" data-id="${r.id}"></button>${r.fields.length?`<div class="rule-cfg">${r.fields.map(f=>ruleFieldHTML(r,f,c)).join('')}</div>`:''}</div>`}).join('');
+ const mine=(D.customRules||[]).map(r=>`<div class="rule ${r.on?'':'off'}"><div><div class="nm">${esc(r.name)}</div><div class="ds">${esc(ruleSentence(r))}</div></div><div class="rule-sw"><button class="icon-btn" data-a="crule-edit" data-id="${r.id}" aria-label="Editează ${esc(r.name)}">${ic('edit')}</button><button class="switch" role="switch" aria-checked="${!!r.on}" aria-label="${r.on?'Oprește':'Pornește'} ${esc(r.name)}" data-a="crule" data-id="${r.id}"></button></div></div>`).join('');
+ return`<section class="panel"><h2>Automatizări</h2><p class="muted small">Rulează local, cât timp ai Allboard deschis. Emailurile nu pleacă singure: Allboard le pregătește, iar tu le trimiți din Gmail.</p>
+  <div>${fixed}</div></section>
+ <section class="panel"><div class="panel-h"><h2>Automatizările tale</h2><button class="btn sm" data-a="crule-new">${ic('plus')}Automatizare nouă</button></div>
+  ${mine?`<div>${mine}</div>`:'<p class="muted small">Nu ai încă nicio automatizare proprie. De exemplu: la 7 zile după ce un proiect ajunge în „Livrat”, apare pe pagina Azi cu emailul prin care ceri feedback.</p>'}</section>`;
+}
+function ruleBlank(){return{name:'',when:'stage',target:ruleTargetDef('stage'),days:0,action:'email',tpl:D.tplEmails[0]?D.tplEmails[0].id:'',text:''}}
+function mRule(m){
+ const f=m.form,w=f.when;
+ const daysL=w==='ev-before'?'Cu câte zile înainte (0 = în aceeași zi)':w==='ev-after'?'La câte zile după (0 = în aceeași zi)':'După câte zile (0 = imediat)';
+ const tgL=w==='stage'?'Etapa':w==='phase'?'Faza':'Tipul programării';
+ return`<div class="modal-h"><div><p class="eyebrow">Automatizare</p><h2>${m.id?'Editează automatizarea':'Automatizare nouă'}</h2></div><button class="icon-btn" data-a="close-modal" aria-label="Închide">${ic('x')}</button></div>
+ <div class="modal-b"><div class="form-grid">
+  <div class="field full"><label for="rf-name">Nume</label><input type="text" id="rf-name" data-rf="name" value="${esc(f.name)}" placeholder="ex. Cere feedback după livrare"></div>
+  <div class="field"><label for="rf-when">Când</label><select id="rf-when" data-rf="when">${RULE_WHEN.map(([v,n])=>`<option value="${v}" ${v===w?'selected':''}>${n}</option>`).join('')}</select></div>
+  <div class="field"><label for="rf-target">${tgL}</label><select id="rf-target" data-rf="target">${ruleTargets(w).map(([v,n])=>`<option value="${esc(v)}" ${v===f.target?'selected':''}>${esc(n)}</option>`).join('')}</select></div>
+  <div class="field"><label for="rf-days">${daysL}</label><input type="number" id="rf-days" data-rf="days" value="${esc(f.days)}" min="0" max="365"></div>
+  <div class="field"><label for="rf-action">Atunci</label><select id="rf-action" data-rf="action"><option value="email" ${f.action==='email'?'selected':''}>Pregătește un email</option><option value="note" ${f.action!=='email'?'selected':''}>Amintire pe pagina Azi</option></select></div>
+  ${f.action==='email'?`<div class="field full"><label for="rf-tpl">Template de email</label><select id="rf-tpl" data-rf="tpl">${tplOptions(f.tpl)}</select></div>`:`<div class="field full"><label for="rf-text">Ce să-ți amintească</label><input type="text" id="rf-text" data-rf="text" value="${esc(f.text)}" placeholder="ex. Sună clientul pentru feedback"></div>`}
+  <p class="full small" id="rule-prev" style="margin:0">${esc(ruleSentence(f))}</p>
+  <p class="full note" style="margin:0">Se aplică de azi înainte, nu și pentru ce s-a întâmplat deja.${f.action==='email'?` Emailul nu pleacă singur: îl trimiți tu din Gmail.${w!=='stage'?' Apare doar dacă '+(w==='phase'?'proiectul':'programarea')+' e '+(w==='phase'?'legat':'legată')+' de un client.':''}`:''}</p>
+ </div></div>
+ <div class="modal-f">${m.id?`<button class="btn danger ${m.armed?'armed':''}" data-a="crule-del">${m.armed?'Confirmă ștergerea':'Șterge'}</button>`:'<span></span>'}<div class="actions"><button class="btn ghost" data-a="close-modal">Anulează</button><button class="btn primary" data-a="crule-save">Salvează</button></div></div>`;
+}
+function ruleFormChange(t){
+ if(t.dataset.rcfg){const id=t.dataset.rcfg,k=t.dataset.k;D.ruleCfg=D.ruleCfg||{};const c=D.ruleCfg[id]=ruleCfg(id),rule=RULES.find(x=>x.id===id);
+  if(k==='kickoff'){c.kickoff=t.checked;const n=$('#rc-a1-kickoffDays');if(n)n.disabled=!t.checked}
+  else if(k==='tpl')c.tpl=t.value===ruleDefTpl(id)?'':t.value;
+  else{const f=rule.fields.find(x=>x.k===k),v=parseInt(t.value);c[k]=isNaN(v)?RULE_DEFAULTS[id][k]:Math.min(f.max,Math.max(f.min,v));t.value=c[k];ruleWhenSync(id)}
+  const ds=$('#rds-'+id);if(ds)ds.textContent=rule.ds(c);save();return true}
+ if(t.dataset.rf&&UI.modal&&UI.modal.kind==='rule'){const m=UI.modal,k=t.dataset.rf;m.form[k]=t.value;
+  if(k==='when')m.form.target=ruleTargetDef(t.value);
+  if(k==='when'||k==='action'){const sc=$('#modal .modal-b')?.scrollTop||0,id=t.id;m.noFocus=true;renderModal();const mb=$('#modal .modal-b');if(mb)mb.scrollTop=sc;const again=document.getElementById(id);if(again)again.focus()}
+  else{const pv=$('#rule-prev');if(pv)pv.textContent=ruleSentence(m.form)}
+  return true}
+ return false;
 }
 function conflictsFor(f,ignoreId){const out=[];f.people.forEach(p=>D.events.forEach(e=>{if(e.id!==ignoreId&&e.people.includes(p)&&overlaps(f,e))out.push({p,e})}));return out}
 function getAlerts(){
@@ -1425,10 +1528,10 @@ function getAlerts(){
  if(D.rules.a2)D.deals.filter(d=>d.stage==='oferta'&&d.stageAt).forEach(d=>{
   const mails=D.emails.filter(m=>m.dealId===d.id).map(m=>isoLocal(m.at)).sort();const last=mails.pop();
   const ref=last&&last>=d.stageAt?last:d.stageAt;const n=diffDays(ref,t);
-  if(n>=3)out.push({sev:'warn',title:`${d.company}: ofertă fără răspuns de ${diffDays(d.stageAt,t)} zile`,text:`${dealMoney(d)} · ultimul contact ${fmtDate(ref)}`,btn:'Trimite follow-up',a:'email-deal',id:d.id,tpl:'e1'});
+  if(n>=ruleCfg('a2').days)out.push({sev:'warn',title:`${d.company}: ofertă fără răspuns de ${diffDays(d.stageAt,t)} zile`,text:`${dealMoney(d)} · ultimul contact ${fmtDate(ref)}`,btn:'Trimite follow-up',a:'email-deal',id:d.id,tpl:ruleTpl('a2')});
  });
  D.contracts.filter(c=>c.status==='trimis').forEach(c=>{const d=deal(c.dealId);const n=diffDays(c.sentAt||c.date,t);if(n>=3)out.push({sev:'warn',title:`Contractul ${c.number} e nesemnat de ${n} zile`,text:d?`${d.company} · ${d.contact||''}`:'',btn:'Deschide',a:'open-contract',id:c.id})});
- if(D.rules.a3)D.events.filter(e=>e.type==='filmare'&&!bkPending(e)&&!(e.booking&&!e.booking.seen)&&!e.confirmSent&&e.date>=t&&diffDays(t,e.date)<=2).forEach(e=>{const d=dealOf(e);if(d)out.push({sev:'info',title:`${W('Shoot')} ${dueLabel(e.date)}: ${e.title}`,text:`${e.start}–${e.end} · ${e.loc} · confirmarea către ${d.contact||d.company} nu e trimisă`,btn:'Trimite confirmarea',a:'confirm-event',id:e.id})});
+ if(D.rules.a3)D.events.filter(e=>e.type==='filmare'&&!bkPending(e)&&!(e.booking&&!e.booking.seen)&&!e.confirmSent&&e.date>=t&&diffDays(t,e.date)<=ruleCfg('a3').days).forEach(e=>{const d=dealOf(e);if(d)out.push({sev:'info',title:`${W('Shoot')} ${dueLabel(e.date)}: ${e.title}`,text:`${e.start}–${e.end} · ${e.loc} · confirmarea către ${d.contact||d.company} nu e trimisă`,btn:'Trimite confirmarea',a:'confirm-event',id:e.id})});
  D.projects.filter(p=>p.phase!=='livrat'&&p.due).forEach(p=>{const n=diffDays(t,p.due);if(n<0)out.push({sev:'crit',title:`${p.name}: termen depășit cu ${-n} zile`,text:`${p.client} · ${PHASES[phaseIdx(p.phase)].name}`,btn:'Deschide',a:'project',id:p.id});else if(n<=7)out.push({sev:'info',title:`${p.name}: ${isEv()?'evenimentul e':'livrare'} ${dueLabel(p.due)}`,text:`${p.client} · ${PHASES[phaseIdx(p.phase)].name}`,btn:'Deschide',a:'project',id:p.id})});
  if(D.rules.a4)D.projects.filter(p=>p.phase!=='livrat'&&p.rev.used>p.rev.max).forEach(p=>out.push({sev:'warn',title:`${p.client}: ${p.rev.used} runde de revizii din ${p.rev.max} incluse`,text:'Rundele suplimentare se facturează separat',btn:'Deschide',a:'project',id:p.id}));
  const cm=curMonth(),daysLeft=diffDays(t,lastDayOfMonth(cm));
@@ -1449,6 +1552,7 @@ function getAlerts(){
  }
  const ws=weekStart(t);D.team.forEach(m=>{const h=hoursFor(m.id,ws);if(m.cap&&h>=0.85*m.cap)out.push({sev:'crit',title:`${m.name} are ${fmtH(h)} programate din ${m.cap} h săptămâna asta`,text:'Verifică înainte să programezi altceva',btn:'Vezi echipa',a:'go',view:'echipa'})});
  out.push(...bookingAlerts());
+ out.push(...customRuleAlerts());
  out.push(...gearAlerts());
  const o={crit:0,warn:1,info:2};return out.sort((a,b)=>o[a.sev]-o[b.sev]);
 }
@@ -1579,7 +1683,7 @@ function renderNav(){
  const s=D.studio;$('#studioBox').innerHTML=`<b>${esc(s.nume)}</b><span>${esc(D.locations.join(' · '))} · ${D.team.length} oameni</span>`;
 }
 function eventRow(e,showDay){const t=ET[e.type];return`<div class="row clickable" data-a="event" data-id="${e.id}"><span class="t">${showDay?`${DOW[dow(e.date)]} `:''}${e.start}</span><div class="grow"><div class="ti">${esc(e.title)}</div><div class="meta">${e.start}–${e.end} · ${esc(e.loc)}</div></div><span class="chip ${t.c}">${t.name}</span>${avs(e.people,'sm')}</div>`}
-function alertRows(alerts){return alerts.map(a=>`<div class="alert ${a.sev}"><span class="bar"></span><div><div class="ti">${esc(a.title)}</div><div class="meta">${esc(a.text)}</div></div><div class="alert-acts"><button class="btn sm" data-a="${a.a}" data-id="${a.id||''}" data-view="${a.view||''}" data-tpl="${a.tpl||''}" data-month="${a.month||''}">${a.btn}</button>${a.btn2?`<button class="btn ghost sm" data-a="${a.a2}" data-id="${a.id||''}">${a.btn2}</button>`:''}</div></div>`).join('')}
+function alertRows(alerts){return alerts.map(a=>`<div class="alert ${a.sev}"><span class="bar"></span><div><div class="ti">${esc(a.title)}</div><div class="meta">${esc(a.text)}</div></div><div class="alert-acts"><button class="btn sm" data-a="${a.a}" data-id="${a.id||''}" data-view="${a.view||''}" data-tpl="${a.tpl||''}" data-month="${a.month||''}" data-key="${esc(a.key||'')}">${a.btn}</button>${a.btn2?`<button class="btn ghost sm" data-a="${a.a2}" data-id="${a.id||''}" data-key="${esc(a.key||'')}">${a.btn2}</button>`:''}</div></div>`).join('')}
 
 function vAzi(){
  const t=today(),ws=weekStart(t);
@@ -1646,7 +1750,7 @@ function vCrm(){
  <div class="board-wrap"><div class="board">${STAGES.map(s=>{const ds=list.filter(d=>d.stage===s.id);return`
   <section class="col ${s.id==='pierdut'?'lost':''}" data-stage="${s.id}" aria-label="${s.name}">
    <div class="col-h"><div class="top"><b>${s.name}</b><span class="cnt">${ds.length}</span></div><span class="money muted">${fmtMoney(ds.reduce((a,d)=>a+dealValue(d),0))}</span></div>
-   ${ds.map(d=>{const late=d.stage==='oferta'&&d.stageAt&&diffDays(d.stageAt,today())>=3;return`<article class="card ${UI.flash===d.id?'flash':''}" draggable="true" tabindex="0" data-a="deal" data-id="${d.id}" data-deal="${d.id}">
+   ${ds.map(d=>{const late=d.stage==='oferta'&&d.stageAt&&diffDays(d.stageAt,today())>=ruleCfg('a2').days;return`<article class="card ${UI.flash===d.id?'flash':''}" draggable="true" tabindex="0" data-a="deal" data-id="${d.id}" data-deal="${d.id}">
     <div class="co">${esc(d.company)}</div>${d.service?`<div class="svc">${esc(d.service)}</div>`:''}
     <div class="ft"><span class="money">${dealMoney(d)}</span><span class="actions" style="gap:4px">${isAbn(d)?'<span class="chip meet plain">Lunar</span>':''}${d.city?`<span class="chip plain line">${esc(d.city)}</span>`:''}</span></div>
     <div class="nx ${late?'late':''}">${d.contact?esc(d.contact)+' · ':''}${late?`ofertă de ${diffDays(d.stageAt,today())} zile`:d.stageAt?`în etapă din ${fmtDate(d.stageAt)}`:''}</div></article>`}).join('')}
@@ -1884,7 +1988,7 @@ function vSetari(){
     <div class="field"><label for="te-when">Când se folosește</label><input type="text" id="te-when" data-te="when" value="${esc(t.when||'')}"></div>
     <div class="field full"><label for="te-subj">Subiect</label><input type="text" id="te-subj" data-te="subject" value="${esc(t.subject)}"></div>
     <div class="field full"><label for="te-body">Mesaj</label><textarea class="tall" id="te-body" data-te="body">${esc(t.body)}</textarea></div>
-   </div>${['e1','e2','e3','e4','e5','e6'].includes(t.id)?'<p class="note">Template folosit de automatizări. Îl poți edita, dar nu șterge.</p>':`<div class="actions"><button class="btn danger" data-a="tple-del" data-id="${t.id}">Șterge template-ul</button></div>`}</section>`:''}</div>`;
+   </div>${['e1','e2','e3','e4','e5','e6'].includes(t.id)?'<p class="note">Template folosit de automatizări. Îl poți edita, dar nu șterge.</p>':tplUsedBy(t.id).length?`<p class="note">Folosit de automatizarea „${esc(tplUsedBy(t.id)[0])}”. Alege alt template în Setări → Automatizări ca să-l poți șterge.</p>`:`<div class="actions"><button class="btn danger" data-a="tple-del" data-id="${t.id}">Șterge template-ul</button></div>`}</section>`:''}</div>`;
  }
  if(tab==='plati'){
   body=`<section class="panel"><div class="panel-h"><h2>${W('ratesItemH')}</h2><button class="btn sm" data-a="rate-new">${ic('plus')}Tip nou</button></div>
@@ -1908,8 +2012,7 @@ function vSetari(){
  }
  if(tab==='rezervari')body=bookingSettings();
  if(tab==='auto'){
-  body=`<section class="panel"><h2>Automatizări</h2><p class="muted small">Rulează local, cât timp ai Allboard deschis. Emailurile nu pleacă singure: Allboard le pregătește, iar tu le trimiți din Gmail.</p>
-   <div>${RULES.map(r=>`<div class="rule"><div><div class="nm">${r.name}</div><div class="ds">${r.ds}</div></div><button class="switch" role="switch" aria-checked="${!!D.rules[r.id]}" aria-label="${D.rules[r.id]?'Oprește':'Pornește'} ${esc(r.name)}" data-a="rule" data-id="${r.id}"></button></div>`).join('')}</div></section>`;
+  body=rulesSettings();
  }
  if(tab==='date'){
   body=`<section class="panel"><h2>Unde stau datele</h2>
@@ -2178,8 +2281,8 @@ function dDeal(d){
  const evs=D.events.filter(e=>e.dealId===d.id||(p&&e.projectId===p.id)).sort(byStart).filter(e=>e.date>=today()).slice(0,5);
  return`<div class="drawer-h"><div><p class="eyebrow">${stageName(d.stage)}</p><h2 style="font-size:22px">${esc(d.company)}</h2>${d.service?`<p class="muted" style="font-size:14px;margin-top:2px">${esc(d.service)}</p>`:''}</div><div class="actions"><button class="icon-btn" data-a="edit-deal" data-id="${d.id}" aria-label="Editează">${ic('edit')}</button><button class="icon-btn" data-a="close-drawer" aria-label="Închide">${ic('x')}</button></div></div>
  <div class="drawer-b">
-  <div class="actions"><button class="btn primary sm" data-a="gen-contract" data-id="${d.id}">${ic('contracte')}Contract</button><button class="btn sm" data-a="email-deal" data-id="${d.id}" data-tpl="${d.stage==='oferta'?'e1':''}">${ic('email')}Email</button><button class="btn sm" data-a="meet-deal" data-id="${d.id}">${ic('calendar')}Programează</button>${d.retainerId&&ret(d.retainerId)?`<button class="btn sm" data-a="retainer" data-id="${d.retainerId}">${ic('proiecte')}Abonament</button>`:!p&&!isAbn(d)?`<button class="btn sm" data-a="project-from-deal" data-id="${d.id}">${ic('proiecte')}Proiect</button>`:''}</div>
-  <div class="sec"><h3>Etapă</h3><div class="seg">${STAGES.map(s=>`<button data-a="stage" data-id="${d.id}" data-stage="${s.id}" aria-pressed="${d.stage===s.id}">${s.name}</button>`).join('')}</div>${D.rules.a1&&!p&&d.stage!=='castigat'?'<p class="note">La „Contract semnat” se creează automat proiectul și kickoff-ul.</p>':''}</div>
+  <div class="actions"><button class="btn primary sm" data-a="gen-contract" data-id="${d.id}">${ic('contracte')}Contract</button><button class="btn sm" data-a="email-deal" data-id="${d.id}" data-tpl="${d.stage==='oferta'?ruleTpl('a2'):''}">${ic('email')}Email</button><button class="btn sm" data-a="meet-deal" data-id="${d.id}">${ic('calendar')}Programează</button>${d.retainerId&&ret(d.retainerId)?`<button class="btn sm" data-a="retainer" data-id="${d.retainerId}">${ic('proiecte')}Abonament</button>`:!p&&!isAbn(d)?`<button class="btn sm" data-a="project-from-deal" data-id="${d.id}">${ic('proiecte')}Proiect</button>`:''}</div>
+  <div class="sec"><h3>Etapă</h3><div class="seg">${STAGES.map(s=>`<button data-a="stage" data-id="${d.id}" data-stage="${s.id}" aria-pressed="${d.stage===s.id}">${s.name}</button>`).join('')}</div>${D.rules.a1&&!p&&d.stage!=='castigat'?`<p class="note">La „Contract semnat” se creează automat proiectul${ruleCfg('a1').kickoff?' și kickoff-ul':''}.</p>`:''}</div>
   <dl class="kv sec">${d.cui?`<dt>CUI</dt><dd class="mono" style="font-size:13px">${esc(d.cui)}${d.anaf?` · ${d.anaf.tva?'plătitor TVA':'neplătitor TVA'}${d.anaf.inactiv?' · <span style="color:var(--rec)">inactiv</span>':''}`:''}</dd>`:''}${d.regcom?`<dt>Reg. Com.</dt><dd class="mono" style="font-size:13px">${esc(d.regcom)}</dd>`:''}${d.address?`<dt>Sediu</dt><dd>${esc(d.address)}</dd>`:''}<dt>Tip</dt><dd>${isAbn(d)?`Abonament lunar${d.startDate?`, din ${fmtLong(d.startDate)}`:''}${(+d.months)?`, minim ${+d.months} luni`:''}`:'Proiect'}</dd><dt>Valoare</dt><dd class="money" style="font-size:14px">${dealMoney(d)}</dd><dt>Contact</dt><dd>${esc(d.contact||'—')}</dd><dt>Email</dt><dd class="mono" style="font-size:13px">${esc(d.email||'—')}</dd><dt>Telefon</dt><dd class="mono" style="font-size:13px">${esc(d.phone||'—')}</dd><dt>Oraș</dt><dd>${esc(d.city||'—')}</dd><dt>Sursă</dt><dd>${esc(d.source||'—')}</dd><dt>${W('dealDueL')}</dt><dd>${d.deadline?fmtLong(d.deadline):'—'}</dd>${p?`<dt>Proiect</dt><dd><button class="btn sm" data-a="project" data-id="${p.id}">${esc(p.code)}</button></dd>`:''}</dl>
   ${(d.deliverables||[]).length?`<div class="sec"><h3>Livrabile</h3><ul style="margin:0;padding-left:18px;display:grid;gap:3px;font-size:14px">${d.deliverables.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:''}
   ${d.notes?`<div class="sec"><h3>Note</h3><p style="font-size:14px;white-space:pre-wrap">${esc(d.notes)}</p></div>`:''}
@@ -2401,7 +2504,7 @@ function mEmail(m){
 function renderModal(){
  const el=$('#modal');const m=UI.modal;
  if(!m){el.innerHTML='';return}
- const h=m.kind==='email'?mEmail(m):m.kind==='event'?mEvent(m):m.kind==='project'?mProject(m):m.kind==='retainer'?mRetainer(m):m.kind==='statement'?mStatement(m):m.kind==='access'?mAccess(m):m.kind==='invoice'?mInvoice(m):m.kind==='pay'?mPay(m):m.kind==='payout'?mPayout(m):m.kind==='expense'?mExpense(m):m.kind==='gear'?mGear(m):m.kind==='gearbook'?mGearBook(m):mDeal(m);
+ const h=m.kind==='email'?mEmail(m):m.kind==='event'?mEvent(m):m.kind==='project'?mProject(m):m.kind==='retainer'?mRetainer(m):m.kind==='statement'?mStatement(m):m.kind==='access'?mAccess(m):m.kind==='invoice'?mInvoice(m):m.kind==='pay'?mPay(m):m.kind==='payout'?mPayout(m):m.kind==='expense'?mExpense(m):m.kind==='rule'?mRule(m):m.kind==='gear'?mGear(m):m.kind==='gearbook'?mGearBook(m):mDeal(m);
  el.innerHTML=`<div class="modal-scrim" data-a="close-modal"></div><div class="modal${m.kind==='invoice'?' wide':''}" role="dialog" aria-modal="true">${h}</div>`;
  const first=el.querySelector('.modal-b input:not([type=checkbox]),.modal-b textarea');if(first&&!m.noFocus)setTimeout(()=>first.focus(),30);m.noFocus=true;
 }
@@ -2599,7 +2702,7 @@ const A={
  'rev-add':ds=>{const p=proj(ds.id);p.rev.used++;
   if(p.rev.used>p.rev.max){if(D.rules.a4)toast('Revizii peste limită',[`Runda ${p.rev.used} depășește cele ${p.rev.max} incluse în contract`,'Facturează runda suplimentară separat'],'Automatizare',8000);}
   else toast(`${p.code}: runda ${p.rev.used} din ${p.rev.max}`);
-  if(phaseIdx(p.phase)<3)p.phase='revizii';
+  if(phaseIdx(p.phase)<3){p.phase='revizii';p.phaseAt=today();ruleNotify('phase',p)}
   save();UI.drawer={kind:'project',id:ds.id,keep:true};render()},
  'rev-sub':ds=>{const p=proj(ds.id);if(p.rev.used>0)p.rev.used--;save();UI.drawer={kind:'project',id:ds.id,keep:true};render()},
  'team-rm':ds=>{const p=proj(ds.id);p.team=p.team.filter(x=>x!==ds.p);save();UI.drawer={kind:'project',id:ds.id,keep:true};render()},
@@ -2626,7 +2729,7 @@ const A={
  'cal-loc':ds=>{UI.calLoc=ds.loc;render()},
  'cal-person':ds=>{const i=UI.calPeople.indexOf(ds.id);i<0?UI.calPeople.push(ds.id):UI.calPeople.splice(i,1);render()},
  'confirm-event':ds=>{const e=D.events.find(x=>x.id===ds.id);const d=dealOf(e);if(!d)return;const st=fromMin(Math.max(toMin(e.start)-30,0));
-  openEmail({tpl:isEv()&&D.tplEmails.some(t=>t.id==='e7')?'e7':'e3',dealId:d.id,lock:true,title:W('confirmTitle'),extra:{'filmare.data':fmtDay(e.date).toLowerCase(),'filmare.calltime':st,'filmare.locatie':e.loc},after:{type:'event-confirm',id:e.id}})},
+  openEmail({tpl:ruleTpl('a3'),dealId:d.id,lock:true,title:W('confirmTitle'),extra:{'filmare.data':fmtDay(e.date).toLowerCase(),'filmare.calltime':st,'filmare.locatie':e.loc},after:{type:'event-confirm',id:e.id}})},
  ics:ds=>{const e=D.events.find(x=>x.id===ds.id);const dt=(d,t)=>d.replace(/-/g,'')+'T'+t.replace(':','')+'00';
   const ics=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Allboard//SpaceSheep//RO','BEGIN:VEVENT',`UID:${e.id}@cadru`,`DTSTAMP:${new Date().toISOString().replace(/[-:]/g,'').slice(0,15)}Z`,`DTSTART:${dt(e.date,e.start)}`,`DTEND:${dt(e.date,e.end)}`,`SUMMARY:${e.title.replace(/[,;]/g,'\\$&')}`,`LOCATION:${e.loc.replace(/[,;]/g,'\\$&')}`,`DESCRIPTION:${(e.notes||'').replace(/\n/g,'\\n').replace(/[,;]/g,'\\$&')}`,'END:VEVENT','END:VCALENDAR'].join('\r\n');
   download(fileSafe(`${e.date} ${e.title}`)+'.ics',ics,'text/calendar')},
@@ -2662,11 +2765,25 @@ const A={
   const af=m.after;
   if(af&&af.type==='contract-sent'){const c=D.contracts.find(x=>x.id===af.id);if(c&&c.status==='ciorna'){c.status='trimis';c.sentAt=today()}if(d&&['lead','oferta'].includes(d.stage)){d.stage='negociere';d.stageAt=today();addTimeline(d,'Mutat în „Negociere” după trimiterea contractului')}}
   if(af&&af.type==='event-confirm'){const e=D.events.find(x=>x.id===af.id);if(e)e.confirmSent=true}
+  if(af&&af.type==='crule-done'){const r=(D.customRules||[]).find(x=>x.id===af.id);if(r)r.done[af.key]=today()}
   if(m.tpl==='e1'&&d&&d.stage==='lead'){d.stage='oferta';d.stageAt=today()}
   closeModal();save();render();
   toast('Emailul s-a deschis în Gmail',[`Din contul ${from}`,m.attach?'Atașează PDF-ul contractului, apoi apasă Send':'Verifică textul și apasă Send','A fost salvat în istoricul clientului'])},
  'cal-noop':()=>{},
  rule:ds=>{D.rules[ds.id]=!D.rules[ds.id];save();render()},
+ crule:ds=>{const r=D.customRules.find(x=>x.id===ds.id);if(r){r.on=!r.on;save();render()}},
+ 'crule-new':()=>{UI.modal={kind:'rule',form:ruleBlank()};renderModal()},
+ 'crule-edit':ds=>{const r=D.customRules.find(x=>x.id===ds.id);if(!r)return;UI.modal={kind:'rule',id:r.id,form:{name:r.name,when:r.when,target:r.target,days:r.days,action:r.action,tpl:r.tpl||(D.tplEmails[0]||{}).id||'',text:r.text||''}};renderModal()},
+ 'crule-save':()=>{const m=UI.modal,f=m.form;const days=Math.min(365,Math.max(0,parseInt(f.days)||0));
+  const o={name:(f.name||'').trim()||`${ruleTargetName(f)} → ${f.action==='email'?tplName(f.tpl):'amintire'}`,when:f.when,target:f.target,days,action:f.action,tpl:f.action==='email'?f.tpl:'',text:f.action==='email'?'':(f.text||'').trim()};
+  if(m.id){const r=D.customRules.find(x=>x.id===m.id);if(!r)return;const moved=['when','target','days'].some(k=>r[k]!==o[k]);Object.assign(r,o);if(moved)r.since=today()}
+  else D.customRules.push(Object.assign({id:'r'+uid(),on:true,since:today(),done:{}},o));
+  closeModal();save();render();toast('Automatizarea e salvată',['Rezultatele apar pe pagina Azi'])},
+ 'crule-del':()=>{const m=UI.modal;if(!m.armed){m.armed=true;renderModal();return}D.customRules=D.customRules.filter(x=>x.id!==m.id);closeModal();save();render();toast('Automatizare ștearsă')},
+ 'crule-go':ds=>{const r=(D.customRules||[]).find(x=>x.id===ds.id);if(!r)return;const x=ruleMatches(r).find(y=>y.key===ds.key);if(!x)return;
+  if(r.action==='email'&&x.d)openEmail({tpl:r.tpl,dealId:x.d.id,lock:true,title:r.name,extra:x.e?Object.assign({'filmare.data':fmtDay(x.e.date).toLowerCase(),'filmare.calltime':fromMin(Math.max(toMin(x.e.start)-30,0)),'filmare.locatie':x.e.loc},x.e.booking?bkExtra(x.e):{}):{},after:{type:'crule-done',id:r.id,key:ds.key}});
+  else if(x.open[0]==='event')A['edit-event']({id:x.open[1]});else A[x.open[0]]({id:x.open[1]})},
+ 'crule-done':ds=>{const r=(D.customRules||[]).find(x=>x.id===ds.id);if(!r)return;r.done[ds.key]=today();save();render()},
  'team-new':()=>{const id='m'+uid();D.team.push({id,name:'Om nou',role:'',loc:'',cap:40});save();render();setTimeout(()=>{const i=document.querySelector(`[data-tm="${id}"][data-k="name"]`);if(i){i.focus();i.select()}},30)},
  'team-del':ds=>{const b=document.querySelector(`[data-a="team-del"][data-id="${ds.id}"]`);if(!b.dataset.armed){b.dataset.armed='1';b.style.color='var(--rec)';b.title='Apasă din nou ca să confirmi';toast('Apasă din nou ca să scoți persoana din echipă',['Rămâne vizibilă în proiectele vechi ca „Fost membru”']);return}
   D.team=D.team.filter(m=>m.id!==ds.id);save();render()},
@@ -2885,6 +3002,7 @@ document.addEventListener('change',e=>{
  if(!D)return;
  if(invFormChange(t))return;
  if(bookingChange(t))return;
+ if(ruleFormChange(t))return;
  if(t.dataset.brandc||t.dataset.brandhex){let v=t.value.trim();if(!v.startsWith('#'))v='#'+v;if(!hexOk(v)){toast('Scrie culoarea ca #RRGGBB, de exemplu #2F5BEA');return}D.brand=brandOf();D.brand.accent=v.toUpperCase();save();render();return}
  if(t.dataset.brandf){D.brand=brandOf();D.brand.font=t.value;save();render();return}
  if(t.dataset.cf&&t.dataset.k==='label'){render();return}
@@ -2916,6 +3034,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('input',e=>{
  const t=e.target;if(!D)return;
  if(invFormInput(t))return;
+ if(t.dataset.rf&&UI.modal&&UI.modal.kind==='rule'&&t.tagName==='INPUT'){UI.modal.form[t.dataset.rf]=t.value;const pv=$('#rule-prev');if(pv)pv.textContent=ruleSentence(UI.modal.form);return}
  if(t.id==='gearQ'){UI.gearQ=t.value;const pos=t.selectionStart;render();const n=$('#gearQ');if(n){n.focus();n.setSelectionRange(pos,pos)}return}
  if(t.id==='crmQ'){UI.crmQ=t.value;const pos=t.selectionStart;render();const n=$('#crmQ');if(n){n.focus();n.setSelectionRange(pos,pos)}return}
  if(t.dataset.ef&&UI.modal){UI.modal.form[t.dataset.ef]=t.value}
