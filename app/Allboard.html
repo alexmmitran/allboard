@@ -560,6 +560,40 @@ select.mini{font-size:12px;padding:3px 6px;width:auto;max-width:220px;border-rad
   .kv{grid-template-columns:100px minmax(0,1fr)}
   .doc .sig{grid-template-columns:1fr}
 }
+.alert-acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+@media (max-width:640px){.alert:has(.alert-acts .ghost){grid-template-columns:3px minmax(0,1fr)}.alert:has(.alert-acts .ghost) .alert-acts{grid-column:2;justify-content:flex-start}}
+.ev.pending,.ag-ev.pending{outline:1.5px dashed var(--warn);outline-offset:-2px}
+.bk-types{display:grid;gap:14px}
+.bk-type{display:grid;gap:12px;padding-top:14px;border-top:1px solid var(--line)}
+.bk-types>.bk-type:first-child{border-top:0;padding-top:0}
+.bk-days{display:grid;gap:8px}
+.bk-day{display:grid;grid-template-columns:minmax(0,1fr) 92px 92px;gap:8px;align-items:center}
+.bk-day .bk-off{grid-column:2/-1}
+#portal.bk{max-width:640px}
+.bk-intro{display:grid;gap:6px}
+.bk-step h2{display:flex;align-items:center;gap:10px;font-size:18px}
+.bk-n{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--surface-2);color:var(--muted);font:600 13px var(--f-body);flex:none}
+.bk-n.ok{background:var(--ship-soft);color:var(--ship)}
+.bk-opts{display:grid;gap:8px}
+.bk-opt{display:grid;gap:2px;text-align:left;padding:12px 14px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface);cursor:pointer;min-width:0}
+.bk-opt b{font:600 15px var(--f-display)}.bk-opt span{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.bk-opt:hover{border-color:var(--accent)}
+.bk-opt[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.bk-daysel{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:6px}
+.bk-daysel button{display:grid;justify-items:center;gap:0;padding:7px 2px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface);cursor:pointer;font-size:12px;color:var(--muted)}
+.bk-daysel b{font:600 17px/1.25 var(--f-display);color:var(--fg)}
+.bk-daysel button:hover{border-color:var(--accent)}
+.bk-daysel button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.bk-daysel button[aria-pressed="true"] b{color:var(--accent-fg)}
+.bk-dayh{font-size:14px;margin:0}
+.bk-times{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:6px}
+.bk-times button{padding:9px 4px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);cursor:pointer;font:500 14px var(--f-mono)}
+.bk-times button:hover{border-color:var(--accent)}
+.bk-times button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.bk-err{color:var(--rec);min-height:0}.bk-err:empty{display:none}
+.bk-trap{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.bk-done{justify-items:start}.bk-when{font:600 20px var(--f-display)}
+.bk a{color:var(--accent);overflow-wrap:anywhere}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -592,7 +626,7 @@ const DATA_FILE='allboard-date.json';const LEGACY_FILES=['cadru-date.json'];
 const STAGES=[{id:'lead',name:'Lead nou'},{id:'oferta',name:'Ofertă trimisă'},{id:'negociere',name:'Negociere'},{id:'castigat',name:'Contract semnat'},{id:'pierdut',name:'Pierdut'}];
 const PHASES=[{id:'preproductie',name:'Pre-producție'},{id:'filmare',name:'Filmare'},{id:'montaj',name:'Montaj'},{id:'revizii',name:'Revizii'},{id:'livrat',name:'Livrat'}];
 const ET={filmare:{name:'Filmare',c:'rec'},intalnire:{name:'Întâlnire',c:'meet'},montaj:{name:'Montaj',c:'edit'},livrare:{name:'Livrare',c:'ship'}};
-const SOURCES=['Recomandare','Formular site','Instagram','Facebook','LinkedIn','Apel la rece','Eveniment','Client recurent','Altă sursă'];
+const SOURCES=['Recomandare','Formular site','Instagram','Facebook','LinkedIn','Apel la rece','Eveniment','Client recurent','Pagina de rezervări','Altă sursă'];
 const MON=['ian','feb','mar','apr','mai','iun','iul','aug','sep','oct','nov','dec'];
 const MONL=['ianuarie','februarie','martie','aprilie','mai','iunie','iulie','august','septembrie','octombrie','noiembrie','decembrie'];
 const DOW=['Lun','Mar','Mie','Joi','Vin','Sâm','Dum'];
@@ -659,7 +693,7 @@ const VOCAB={
   evTitlePh:'ex. Filmare interviuri',stTypeL:'Tip de filmare (pentru plata echipei)',stTypeKv:'Tip filmare',newShootType:'Tip nou de filmare',schedShoot:'Programează filmare',
   retItemsPh:'8 × Reels verticale&#10;1 × Zi de filmare&#10;4 × Fotografii de produs',stmtNote:'Se socotește automat: filmări terminate și video bifate ca gata.',
   worksHis:'montajele atribuite lui',loginMsg:'Acolo vezi filmările și montajele tale',shootsEnded:'orele la filmările terminate',itemsChecked:'video-urile bifate ca gata',
-  confirmTitle:'Confirmare zi de filmare',dueL:'Termen de livrare',dealDueL:'Termen dorit',qtyH:'Ore',inclUnitItems:'video'},
+  bookCall:'Call de cunoaștere',bookShoot:'Sesiune de filmare',confirmTitle:'Confirmare zi de filmare',dueL:'Termen de livrare',dealDueL:'Termen dorit',qtyH:'Ore',inclUnitItems:'video'},
  evenimente:{Shoot:'Eveniment',shoot:'eveniment',shoots:'evenimente',Shoots:'Evenimente',shootGen:'evenimentului',atShoots:'la evenimente',hoursAtShoots:'Evenimente lucrate',totalShoots:'Total evenimente',
   noShootEnded:'Niciun eveniment încheiat în această lună.',shootTypeUnset:'tip de eveniment nesetat',oneNoType:'Un eveniment nu are',nNoType:'evenimente nu au',
   firstShoot:'Programează primul eveniment sau prima întâlnire',calSub:'Evenimente, montaj și demontaj, întâlniri și transport',shootDays:'zilele cu evenimente',
@@ -679,7 +713,7 @@ const VOCAB={
   evTitlePh:'ex. Nuntă Ana și Mihai',stTypeL:'Tip de eveniment (pentru plata echipei)',stTypeKv:'Tip eveniment',newShootType:'Tip nou de eveniment',schedShoot:'Programează eveniment',
   retItemsPh:'1 × Eveniment lunar&#10;2 × Galerii foto&#10;1 × Raport după eveniment',stmtNote:'Se socotește automat: evenimente încheiate și livrabile bifate ca gata.',
   worksHis:'livrabilele atribuite lui',loginMsg:'Acolo vezi evenimentele și livrabilele tale',shootsEnded:'evenimentele încheiate',itemsChecked:'livrabilele bifate ca gata',
-  confirmTitle:'Confirmare eveniment',dueL:'Data evenimentului',dealDueL:'Data evenimentului',qtyH:'Cantitate',inclUnitItems:'livrabile'}
+  bookCall:'Call de cunoaștere',bookShoot:'Rezervare eveniment',confirmTitle:'Confirmare eveniment',dueL:'Data evenimentului',dealDueL:'Data evenimentului',qtyH:'Cantitate',inclUnitItems:'livrabile'}
 };
 const vert=()=>((typeof D!=='undefined'&&D&&VERTICALS[D.vertical])?D.vertical:'creativ');
 const W=k=>{const v=VOCAB[vert()];return v[k]!=null?v[k]:(VOCAB.creativ[k]!=null?VOCAB.creativ[k]:k)};
@@ -722,6 +756,7 @@ const TPL_EV_MAIL={id:'e7',name:'Confirmare eveniment',when:'Cu 48 de ore înain
  body:'Bună ziua, {{client.reprezentant}},\n\nConfirmăm evenimentul de {{filmare.data}}, la {{filmare.locatie}}. Echipa ajunge la {{filmare.calltime}}.\n\nCe ne ajută în ziua evenimentului:\n• acces pentru descărcarea echipamentelor și un loc de parcare aproape;\n• o priză sau un tablou electric disponibil la locul montajului;\n• o persoană de contact de la locație, cu numărul de telefon.\n\nDacă s-a schimbat ceva în program, vă rog să ne spuneți până mâine.\n\nCu drag,\n{{eu.nume}}\n{{studio.nume}}'};
 function setVertical(v){
  if(!VERTICALS[v])return[];const added=[];D.vertical=v;D.verticalChosen=true;
+ if(D.booking)D.booking.types.forEach(t=>{Object.values(VOCAB).forEach(o=>{if(t.name===o.bookShoot)t.name=VOCAB[v].bookShoot})});
  const V=VERTICALS[v];
  if(v==='evenimente'){
   const untouched=(arr,defs)=>(arr||[]).every(r=>defs.some(x=>x.id===r.id&&x.name===r.name)&&!+r.price);
@@ -825,8 +860,17 @@ const DEFAULT_TPL_E=[
   body:'Bună ziua, {{client.reprezentant}},\n\nMulțumim pentru încredere! Proiectul {{proiect.serviciu}} a intrat în producție.\n\nUrmătorul pas este întâlnirea de kickoff, unde stabilim scenariul, locațiile și zilele de filmare. Revin în curând cu o propunere de dată.\n\nCu drag,\n{{eu.nume}}\n{{studio.nume}}'}
 ,
  {id:'e6',name:'Trimitere factură',when:'Din Financiar → Facturi',subject:'Factura {{factura.numar}} de la {{studio.nume}}',
-  body:'Bună ziua, {{client.reprezentant}},\n\nVă trimit atașat factura {{factura.numar}}, în valoare de {{factura.total}}, cu scadența pe {{factura.scadenta}}.\n\nPlata se poate face în contul {{studio.iban}}.\n\nMulțumim,\n{{eu.nume}}\n{{studio.nume}}'}
+  body:'Bună ziua, {{client.reprezentant}},\n\nVă trimit atașat factura {{factura.numar}}, în valoare de {{factura.total}}, cu scadența pe {{factura.scadenta}}.\n\nPlata se poate face în contul {{studio.iban}}.\n\nMulțumim,\n{{eu.nume}}\n{{studio.nume}}'},
+ {id:'e8',name:'Confirmare rezervare',when:'După o rezervare din pagina publică',subject:'{{rezervare.tip}}: {{rezervare.data}}, ora {{rezervare.ora}}',
+  body:'Bună ziua, {{client.reprezentant}},\n\nConfirmăm programarea: {{rezervare.tip}}, {{rezervare.data}}, ora {{rezervare.ora}}, {{rezervare.locatie}}.\n\nDacă trebuie să schimbăm ceva, răspundeți la acest email.\n\nCu drag,\n{{eu.nume}}\n{{studio.nume}}'},
+ {id:'e9',name:'Refuz rezervare',when:'Când refuzi o cerere din pagina publică',subject:'Cererea dumneavoastră pentru {{rezervare.data}}',
+  body:'Bună ziua, {{client.reprezentant}},\n\nVă mulțumim pentru cererea de {{rezervare.data}}, ora {{rezervare.ora}}. Din păcate, nu putem onora acest interval.\n\nCând v-ar fi convenabilă o altă dată?\n\nCu drag,\n{{eu.nume}}\n{{studio.nume}}'}
 ];
+/* setările paginii publice de rezervări; people:null înseamnă „încă nealeși”, se completează la prima deschidere a setărilor */
+function bookingDefaults(v){const V=VOCAB[v]||VOCAB.creativ;return{enabled:false,buffer:15,horizon:30,notice:24,
+ days:DOWL.map((_,i)=>({on:i<5,start:'10:00',end:'18:00'})),
+ types:[{id:'call',name:V.bookCall,et:'intalnire',dur:30,online:true,people:null,need:1,auto:true,on:true},
+  {id:'sesiune',name:V.bookShoot,et:'filmare',dur:240,online:false,people:null,need:1,auto:false,on:true}]}}
 const RULES=[
  {id:'a1',name:'Contract semnat → proiect nou',ds:'Când un client ajunge în „Contract semnat”, creează proiectul cu livrabilele din fișa clientului, atribuie echipa și programează kickoff-ul în primul interval liber, peste 2 zile lucrătoare.'},
  {id:'a2',name:'Follow-up la ofertă',ds:'Când o ofertă stă 3 zile fără niciun email trimis, apare pe pagina Azi, cu emailul de follow-up pregătit.'},
@@ -846,6 +890,7 @@ function freshData(){
   deals:[],projects:[],retainers:[],rates:JSON.parse(JSON.stringify(RATE_DEFAULTS)),shootRates:JSON.parse(JSON.stringify(SHOOT_DEFAULTS)),payHourly:['filmare'],events:[],contracts:[],emails:[],
   tplContracts:JSON.parse(JSON.stringify(DEFAULT_TPL_C)),tplEmails:JSON.parse(JSON.stringify(DEFAULT_TPL_E)),
   invoices:[],payouts:[],expenses:[],gear:[],gearBookings:[],customFields:[],brand:{logo:'',logoDark:'',accent:'',font:'allboard'},
+  booking:null,bookingSeen:[],
   rules:{a1:true,a2:true,a3:true,a4:true,a5:true},seq:{project:1,contract:1,retainer:1,invoice:1}};
 }
 function migrate(d){
@@ -861,7 +906,8 @@ function migrate(d){
  (d.projects||[]).forEach(p=>(p.deliverables||[]).forEach(x=>{if(x.editor===undefined)x.editor='';if(x.vtype===undefined)x.vtype=guessVtype(x.t)}));
  (d.retainers||[]).forEach(r=>{(r.items||[]).forEach(x=>{if(x.editor===undefined)x.editor='';if(x.vtype===undefined)x.vtype=guessVtype(x.t)});Object.values(r.cycles||{}).forEach(c=>c.items.forEach(x=>{if(x.editor===undefined)x.editor='';if(x.vtype===undefined)x.vtype=guessVtype(x.t);if(!x.doneLog)x.doneLog=[]}))});
  if(!d.seq.tvaOff){d.seq.tvaOff=1;d.studio.platitorTva=false;(d.tplContracts||[]).forEach(t=>{t.body=t.body.replace(/\}\}, fără TVA\./g,'}}.')})}
- if(!(d.tplEmails||[]).some(t=>t.id==='e6'))d.tplEmails.push(JSON.parse(JSON.stringify(DEFAULT_TPL_E.find(t=>t.id==='e6'))));
+ DEFAULT_TPL_E.filter(x=>['e6','e8','e9'].includes(x.id)).forEach(x=>{if(!(d.tplEmails||[]).some(t=>t.id===x.id))d.tplEmails.push(JSON.parse(JSON.stringify(x)))});
+ d.booking=Object.assign(bookingDefaults(d.vertical),d.booking);d.bookingSeen=d.bookingSeen||[];
  (d.team||[]).forEach(m=>{if(!m.payType)m.payType=m.id===d.me?'fix':'proiect';if(m.rate==null)m.rate=0;if(!m.login)m.login=slugLogin(m.name,d.team,m.id)});
  (d.tplContracts||[]).forEach(t=>{if(!t.body.includes('{{client.cui}}'))t.body=t.body.replace('{{client.firma}}, reprezentată de {{client.reprezentant}}','{{client.firma}}, cu sediul în {{client.sediu}}, CUI {{client.cui}}, reprezentată de {{client.reprezentant}}')});
  return d;
@@ -956,6 +1002,7 @@ const initials=n=>String(n||'?').trim().split(/\s+/).map(w=>w[0]).join('').slice
 const av=(id,cls='')=>{const p=person(id);const nm=p?p.name:'Fost membru';return`<span class="av ${cls}" style="background:${pcol(id)}" title="${esc(nm)}">${esc(initials(nm))}</span>`};
 const avs=(ids,cls='')=>`<span class="avs">${(ids||[]).map(i=>av(i,cls)).join('')}</span>`;
 const firstName=id=>{const p=person(id);return p?p.name.split(' ')[0]:'—'};
+const bkPending=e=>!!(e.booking&&e.booking.state==='asteptare');
 const overlaps=(a,b)=>a.date===b.date&&toMin(a.start)<toMin(b.end)&&toMin(b.start)<toMin(a.end);
 const hoursFor=(pid,ws,date)=>D.events.filter(e=>e.people.includes(pid)&&(date?e.date===date:(e.date>=ws&&e.date<=addDays(ws,6)))).reduce((a,e)=>a+(toMin(e.end)-toMin(e.start))/60,0);
 const allLocs=()=>[...D.locations,'Online','La client'];
@@ -1030,7 +1077,7 @@ function clientOfEvent(e,DD=D){if(e.client!=null)return e.client;const d=dealOf(
 function statement(pid,k,DD=D){
  const m=(DD.team||[]).find(t=>t.id===pid)||{};const rate=+m.rate||0;const hourly=DD.payHourly||['filmare'];
  const hours=[],videos=[];
- (DD.events||[]).filter(e=>(e.people||[]).includes(pid)&&hourly.includes(e.type)&&monthKey(e.date)===k&&eventEnded(e)).sort(byStart).forEach(e=>{const h=(toMin(e.end)-toMin(e.start))/60;const r=e.shootType?shootRate(e.shootType,DD):rate;const unit=e.shootType?shootUnit(e.shootType,DD):'ora';const q=unit==='eveniment'?1:h;hours.push({date:e.date,start:e.start,title:e.title,client:clientOfEvent(e,DD),type:e.type,shootType:e.shootType||'',unit,hrs:h,qty:q,rate:r,sum:q*r})});
+ (DD.events||[]).filter(e=>(e.people||[]).includes(pid)&&!bkPending(e)&&hourly.includes(e.type)&&monthKey(e.date)===k&&eventEnded(e)).sort(byStart).forEach(e=>{const h=(toMin(e.end)-toMin(e.start))/60;const r=e.shootType?shootRate(e.shootType,DD):rate;const unit=e.shootType?shootUnit(e.shootType,DD):'ora';const q=unit==='eveniment'?1:h;hours.push({date:e.date,start:e.start,title:e.title,client:clientOfEvent(e,DD),type:e.type,shootType:e.shootType||'',unit,hrs:h,qty:q,rate:r,sum:q*r})});
  (DD.projects||[]).forEach(p=>(p.deliverables||[]).forEach(x=>{if(x.editor===pid&&x.d&&x.doneAt&&monthKey(x.doneAt)===k){const r=rateFor(x.vtype,DD);videos.push({date:x.doneAt,title:x.t,client:p.client,vtype:x.vtype,qty:1,rate:r,sum:r})}}));
  (DD.retainers||[]).forEach(r=>Object.values(r.cycles||{}).forEach(c=>(c.items||[]).forEach(it=>{if(it.editor!==pid)return;const ds=(it.doneLog||[]).filter(t=>monthKey(t)===k).sort();if(ds.length){const rt=rateFor(it.vtype,DD);videos.push({date:ds[ds.length-1],title:it.t,client:r.client,vtype:it.vtype,qty:ds.length,rate:rt,sum:ds.length*rt})}})));
  videos.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
@@ -1151,6 +1198,7 @@ const VAR_GROUPS=[
  ['Abonament lunar','all',[['abonament.valoare','Valoare lunară'],['abonament.livrabile','Livrabile pe lună'],['abonament.start','Data de start'],['abonament.durata','Durata minimă']]],
  ['Contract','all',[['contract.numar','Număr contract'],['contract.data','Data contractului']]],
  ['Filmare','email',[['filmare.data','Data filmării'],['filmare.calltime','Ora de sosire'],['filmare.locatie','Locația']]],
+ ['Rezervare','email',[['rezervare.tip','Ce a rezervat'],['rezervare.data','Data'],['rezervare.ora','Ora'],['rezervare.locatie','Locația']]],
  ['Factură','email',[['factura.numar','Număr factură'],['factura.total','Total factură'],['factura.scadenta','Scadența']]]
 ];
 const BUILTIN_VARS=new Set(VAR_GROUPS.flatMap(g=>g[2].map(x=>x[0])));
@@ -1272,6 +1320,7 @@ function download(name,content,type='application/json'){
 async function boot(){
  const el=$('#boot');
  if(document.documentElement.dataset.mode==='portal')return portalBoot();
+ if(document.documentElement.dataset.mode==='booking')return bookingBoot();
  if(location.protocol.startsWith('http')){try{const j=await api('/api/ping');if(j&&j.mode==='server')return serverBoot(j)}catch(e){}}
  if(!FS.supported){
   el.innerHTML=`<div class="boot-card"><div class="brand">${AB_LOGO}</div>
@@ -1302,7 +1351,7 @@ async function serverBoot(info){
  <p id="bootErr" class="small" style="color:var(--rec)"></p></div>`;
 }
 function bootError(msg){const e=$('#bootErr');if(e)e.textContent=msg;else toast(msg)}
-function startApp(){$('#boot').hidden=true;$('#app').hidden=false;if(!UI.week)UI.week=weekStart(today());render()}
+function startApp(){$('#boot').hidden=true;$('#app').hidden=false;if(!UI.week)UI.week=weekStart(today());render();if(FS.server&&!UI.bkTimer){UI.bkTimer=setInterval(bookingPoll,20000);document.addEventListener('visibilitychange',bookingPoll);bookingPoll()}}
 
 /* ---------- UI state ---------- */
 let D=null;
@@ -1379,11 +1428,11 @@ function getAlerts(){
   if(n>=3)out.push({sev:'warn',title:`${d.company}: ofertă fără răspuns de ${diffDays(d.stageAt,t)} zile`,text:`${dealMoney(d)} · ultimul contact ${fmtDate(ref)}`,btn:'Trimite follow-up',a:'email-deal',id:d.id,tpl:'e1'});
  });
  D.contracts.filter(c=>c.status==='trimis').forEach(c=>{const d=deal(c.dealId);const n=diffDays(c.sentAt||c.date,t);if(n>=3)out.push({sev:'warn',title:`Contractul ${c.number} e nesemnat de ${n} zile`,text:d?`${d.company} · ${d.contact||''}`:'',btn:'Deschide',a:'open-contract',id:c.id})});
- if(D.rules.a3)D.events.filter(e=>e.type==='filmare'&&!e.confirmSent&&e.date>=t&&diffDays(t,e.date)<=2).forEach(e=>{const d=dealOf(e);if(d)out.push({sev:'info',title:`${W('Shoot')} ${dueLabel(e.date)}: ${e.title}`,text:`${e.start}–${e.end} · ${e.loc} · confirmarea către ${d.contact||d.company} nu e trimisă`,btn:'Trimite confirmarea',a:'confirm-event',id:e.id})});
+ if(D.rules.a3)D.events.filter(e=>e.type==='filmare'&&!bkPending(e)&&!(e.booking&&!e.booking.seen)&&!e.confirmSent&&e.date>=t&&diffDays(t,e.date)<=2).forEach(e=>{const d=dealOf(e);if(d)out.push({sev:'info',title:`${W('Shoot')} ${dueLabel(e.date)}: ${e.title}`,text:`${e.start}–${e.end} · ${e.loc} · confirmarea către ${d.contact||d.company} nu e trimisă`,btn:'Trimite confirmarea',a:'confirm-event',id:e.id})});
  D.projects.filter(p=>p.phase!=='livrat'&&p.due).forEach(p=>{const n=diffDays(t,p.due);if(n<0)out.push({sev:'crit',title:`${p.name}: termen depășit cu ${-n} zile`,text:`${p.client} · ${PHASES[phaseIdx(p.phase)].name}`,btn:'Deschide',a:'project',id:p.id});else if(n<=7)out.push({sev:'info',title:`${p.name}: ${isEv()?'evenimentul e':'livrare'} ${dueLabel(p.due)}`,text:`${p.client} · ${PHASES[phaseIdx(p.phase)].name}`,btn:'Deschide',a:'project',id:p.id})});
  if(D.rules.a4)D.projects.filter(p=>p.phase!=='livrat'&&p.rev.used>p.rev.max).forEach(p=>out.push({sev:'warn',title:`${p.client}: ${p.rev.used} runde de revizii din ${p.rev.max} incluse`,text:'Rundele suplimentare se facturează separat',btn:'Deschide',a:'project',id:p.id}));
  const cm=curMonth(),daysLeft=diffDays(t,lastDayOfMonth(cm));
- const untyped=D.events.filter(e=>(D.payHourly||['filmare']).includes(e.type)&&!e.shootType&&monthKey(e.date)>=addMonths(cm,-1)&&e.people.some(pp=>{const m=person(pp);return m&&m.id!==D.me&&m.payType!=='fix'})).sort(byStart);
+ const untyped=D.events.filter(e=>(D.payHourly||['filmare']).includes(e.type)&&!bkPending(e)&&!e.shootType&&monthKey(e.date)>=addMonths(cm,-1)&&e.people.some(pp=>{const m=person(pp);return m&&m.id!==D.me&&m.payType!=='fix'})).sort(byStart);
  if(untyped.length)out.push({sev:'warn',title:`${untyped.length===1?W('oneNoType'):`${untyped.length} ${W('nNoType')}`} tipul ales`,text:'Fără tip, nu au tarif în decontul colaboratorilor',btn:'Alege tipul',a:'edit-event',id:untyped[0].id});
  (D.retainers||[]).forEach(r=>{
   Object.entries(r.cycles||{}).forEach(([k,c])=>{if(c.closed)return;const pr=cycleProgress(c);
@@ -1399,6 +1448,7 @@ function getAlerts(){
   });
  }
  const ws=weekStart(t);D.team.forEach(m=>{const h=hoursFor(m.id,ws);if(m.cap&&h>=0.85*m.cap)out.push({sev:'crit',title:`${m.name} are ${fmtH(h)} programate din ${m.cap} h săptămâna asta`,text:'Verifică înainte să programezi altceva',btn:'Vezi echipa',a:'go',view:'echipa'})});
+ out.push(...bookingAlerts());
  out.push(...gearAlerts());
  const o={crit:0,warn:1,info:2};return out.sort((a,b)=>o[a.sev]-o[b.sev]);
 }
@@ -1529,7 +1579,7 @@ function renderNav(){
  const s=D.studio;$('#studioBox').innerHTML=`<b>${esc(s.nume)}</b><span>${esc(D.locations.join(' · '))} · ${D.team.length} oameni</span>`;
 }
 function eventRow(e,showDay){const t=ET[e.type];return`<div class="row clickable" data-a="event" data-id="${e.id}"><span class="t">${showDay?`${DOW[dow(e.date)]} `:''}${e.start}</span><div class="grow"><div class="ti">${esc(e.title)}</div><div class="meta">${e.start}–${e.end} · ${esc(e.loc)}</div></div><span class="chip ${t.c}">${t.name}</span>${avs(e.people,'sm')}</div>`}
-function alertRows(alerts){return alerts.map(a=>`<div class="alert ${a.sev}"><span class="bar"></span><div><div class="ti">${esc(a.title)}</div><div class="meta">${esc(a.text)}</div></div><button class="btn sm" data-a="${a.a}" data-id="${a.id||''}" data-view="${a.view||''}" data-tpl="${a.tpl||''}" data-month="${a.month||''}">${a.btn}</button></div>`).join('')}
+function alertRows(alerts){return alerts.map(a=>`<div class="alert ${a.sev}"><span class="bar"></span><div><div class="ti">${esc(a.title)}</div><div class="meta">${esc(a.text)}</div></div><div class="alert-acts"><button class="btn sm" data-a="${a.a}" data-id="${a.id||''}" data-view="${a.view||''}" data-tpl="${a.tpl||''}" data-month="${a.month||''}">${a.btn}</button>${a.btn2?`<button class="btn ghost sm" data-a="${a.a2}" data-id="${a.id||''}">${a.btn2}</button>`:''}</div></div>`).join('')}
 
 function vAzi(){
  const t=today(),ws=weekStart(t);
@@ -1643,14 +1693,14 @@ function vCalendar(){
   const lanes=[];const lane={};list.forEach(e=>{let l=lanes.findIndex(end=>end<=toMin(e.start));if(l<0){l=lanes.length;lanes.push(0)}lanes[l]=toMin(e.end);lane[e.id]=l});
   const L=Math.max(lanes.length,1);
   const blocks=list.map(e=>{const s=Math.max(toMin(e.start),CAL_START),en=Math.min(toMin(e.end),CAL_START+CAL_HOURS*60);const top=(s-CAL_START)/60*HP,h=Math.max((en-s)/60*HP-2,20);const ty=ET[e.type];
-   return`<button class="ev ${ty.c} ${e.isNew?'new':''}" data-a="event" data-id="${e.id}" style="top:${top}px;height:${h}px;left:calc(${lane[e.id]/L*100}% + 3px);width:calc(${100/L}% - 6px)"><span class="tm">${e.start}–${e.end}</span><span class="ti">${esc(e.title)}</span>${h>58?avs(e.people,'sm'):''}</button>`}).join('');
+   return`<button class="ev ${ty.c} ${e.isNew?'new':''} ${bkPending(e)?'pending':''}" data-a="event" data-id="${e.id}" style="top:${top}px;height:${h}px;left:calc(${lane[e.id]/L*100}% + 3px);width:calc(${100/L}% - 6px)"><span class="tm">${e.start}–${e.end}</span><span class="ti">${bkPending(e)?'De confirmat: ':''}${esc(e.title)}</span>${h>58?avs(e.people,'sm'):''}</button>`}).join('');
   const nowM=new Date().getHours()*60+new Date().getMinutes();
   const now=day===t&&nowM>=CAL_START&&nowM<=CAL_START+CAL_HOURS*60?`<div class="now" style="top:${(nowM-CAL_START)/60*HP}px"></div>`:'';
   return`<div class="cal-day ${di>4?'wknd':''}" data-a="slot" data-day="${day}">${blocks}${now}</div>`;
  }).join('');
  const heads=days.map((day,di)=>{const n=evs.filter(e=>e.date===day).length;return`<div class="cal-dh ${day===t?'today':''}"><span>${DOW[di]}</span><b>${parseD(day).getDate()}</b><span class="h">${n||''}</span></div>`}).join('');
  const hours=Array.from({length:CAL_HOURS},(_,i)=>`<span style="top:${i*HP}px">${pad(7+i)}:00</span>`).join('');
- const agenda=days.map(day=>{const l=evs.filter(e=>e.date===day).sort(byStart);if(!l.length)return'';return`<div class="ag-day"><h3>${fmtDay(day)}</h3>${l.map(e=>`<button class="ag-ev ${ET[e.type].c}" data-a="event" data-id="${e.id}"><span class="bar"></span><span style="display:grid;gap:2px;min-width:0"><span class="tm">${e.start}–${e.end} · ${esc(e.loc)}</span><span class="ti">${esc(e.title)}</span>${avs(e.people,'sm')}</span></button>`).join('')}</div>`}).join('');
+ const agenda=days.map(day=>{const l=evs.filter(e=>e.date===day).sort(byStart);if(!l.length)return'';return`<div class="ag-day"><h3>${fmtDay(day)}</h3>${l.map(e=>`<button class="ag-ev ${ET[e.type].c} ${bkPending(e)?'pending':''}" data-a="event" data-id="${e.id}"><span class="bar"></span><span style="display:grid;gap:2px;min-width:0"><span class="tm">${e.start}–${e.end} · ${esc(e.loc)}</span><span class="ti">${bkPending(e)?'De confirmat: ':''}${esc(e.title)}</span>${avs(e.people,'sm')}</span></button>`).join('')}</div>`}).join('');
  const d0=parseD(ws),d6=parseD(days[6]);
  const label=d0.getMonth()===d6.getMonth()?`${d0.getDate()}–${d6.getDate()} ${MONL[d6.getMonth()]} ${d6.getFullYear()}`:`${d0.getDate()} ${MON[d0.getMonth()]} – ${d6.getDate()} ${MON[d6.getMonth()]} ${d6.getFullYear()}`;
  return`
@@ -1741,7 +1791,7 @@ function portalPanel(){
    <div class="actions"><button class="btn primary sm" data-a="tunnel-start">Pornește link-ul pentru echipă</button><span class="note">Pentru test pe acest laptop: <span class="mono">${esc(t.local||'http://127.0.0.1:8788')}</span></span></div>`}
  </section>`;
 }
-async function refreshTunnel(){if(!FS.server)return;try{UI.tunnel=await api('/api/status')}catch(e){UI.tunnel={tunnel:'error',error:'Serverul Allboard nu răspunde'}}if(UI.view==='echipa'&&!UI.modal)render();if(UI.tunnel&&UI.tunnel.tunnel==='starting'){clearTimeout(UI.tunTimer);UI.tunTimer=setTimeout(refreshTunnel,2000)}}
+async function refreshTunnel(){if(!FS.server)return;try{UI.tunnel=await api('/api/status')}catch(e){UI.tunnel={tunnel:'error',error:'Serverul Allboard nu răspunde'}}if((UI.view==='echipa'||(UI.view==='setari'&&UI.setTab==='rezervari'))&&!UI.modal)render();if(UI.tunnel&&UI.tunnel.tunnel==='starting'){clearTimeout(UI.tunTimer);UI.tunTimer=setTimeout(refreshTunnel,2000)}}
 function vEchipa(){
  const ws=weekStart(today()),days=Array.from({length:7},(_,i)=>addDays(ws,i)),cm=curMonth();
  if(FS.server&&!UI.tunnel){UI.tunnel={};setTimeout(refreshTunnel,0)}
@@ -1762,7 +1812,7 @@ function vEchipa(){
 
 function vSetari(){
  const tab=UI.setTab;const s=D.studio;
- const tabs=[['studio','Firmă'],['brand','Brand'],['echipa','Echipă și orașe'],['tplc','Template-uri contracte'],['tple','Template-uri email'],['plati','Plăți colaboratori'],['auto','Automatizări'],['date','Date și backup']];
+ const tabs=[['studio','Firmă'],['brand','Brand'],['echipa','Echipă și orașe'],['tplc','Template-uri contracte'],['tple','Template-uri email'],['plati','Plăți colaboratori'],['rezervari','Pagina de rezervări'],['auto','Automatizări'],['date','Date și backup']];
  let body='';
  if(tab==='studio'){
   const F=(k,l,ph,full)=>`<div class="field ${full?'full':''}"><label for="st-${k}">${l}</label><input type="text" id="st-${k}" data-set="${k}" value="${esc(s[k]||'')}" placeholder="${esc(ph||'')}"></div>`;
@@ -1856,6 +1906,7 @@ function vSetari(){
     ${m.payType==='fix'?`<div class="field"><label for="ff-${m.id}">Sumă lunară</label><div class="notebox" style="align-items:center"><input type="number" id="ff-${m.id}" data-tm="${m.id}" data-k="fixFee" value="${esc(m.fixFee||0)}" min="0" step="100"><span class="muted small">lei</span></div></div><p class="muted small" style="align-self:center">Folosită doar în Financiar, la plăți. Nu se calculează nimic în plus; în portal vede doar activitatea.</p>`:''}</div></div>`).join('')}</div>
    <p class="note">Câmp gol la „incluse” înseamnă fără limită: retainerul acoperă tot.</p></section>`;
  }
+ if(tab==='rezervari')body=bookingSettings();
  if(tab==='auto'){
   body=`<section class="panel"><h2>Automatizări</h2><p class="muted small">Rulează local, cât timp ai Allboard deschis. Emailurile nu pleacă singure: Allboard le pregătește, iar tu le trimiți din Gmail.</p>
    <div>${RULES.map(r=>`<div class="rule"><div><div class="nm">${r.name}</div><div class="ds">${r.ds}</div></div><button class="switch" role="switch" aria-checked="${!!D.rules[r.id]}" aria-label="${D.rules[r.id]?'Oprește':'Pornește'} ${esc(r.name)}" data-a="rule" data-id="${r.id}"></button></div>`).join('')}</div></section>`;
@@ -2162,9 +2213,10 @@ function dEvent(e){
  return`<div class="drawer-h"><div><p class="eyebrow">${t.name} · ${esc(fmtDay(e.date))}</p><h2 style="font-size:22px">${esc(e.title)}</h2></div><div class="actions"><button class="icon-btn" data-a="edit-event" data-id="${e.id}" aria-label="Editează">${ic('edit')}</button><button class="icon-btn" data-a="close-drawer" aria-label="Închide">${ic('x')}</button></div></div>
  <div class="drawer-b">
   <dl class="kv"><dt>Interval</dt><dd class="mono">${e.start}–${e.end}</dd>${(D.payHourly||['filmare']).includes(e.type)?`<dt>${W('stTypeKv')}</dt><dd>${e.shootType?`${esc(shootName(e.shootType))} · ${fmtMoney(shootRate(e.shootType))}/oră`:'<span style="color:var(--warn)">Nesetat. Alege-l din Editează, ca orele să intre corect în decont.</span>'}</dd>`:''}<dt>Locație</dt><dd>${esc(e.loc)}</dd>${p?`<dt>Proiect</dt><dd><button class="btn sm" data-a="project" data-id="${p.id}">${esc(p.code)} · ${esc(p.client)}</button></dd>`:''}${e.retainerId&&ret(e.retainerId)?`<dt>Abonament</dt><dd><button class="btn sm" data-a="retainer" data-id="${e.retainerId}" data-month="${monthKey(e.date)}">${esc(ret(e.retainerId).code)} · ${esc(ret(e.retainerId).client)}</button></dd>`:''}${d?`<dt>Client</dt><dd><button class="btn sm" data-a="deal" data-id="${d.id}">${esc(d.company)}</button></dd>`:''}${e.type==='filmare'&&d?`<dt>Confirmare</dt><dd>${e.confirmSent?'<span class="chip ship">Trimisă</span>':'<span class="chip warn">Netrimisă</span>'}</dd>`:''}</dl>
+  ${bookingSection(e)}
   <div class="sec"><h3>Cine participă</h3>${e.people.map(x=>`<div class="team-line">${av(x)}<div class="grow">${esc(person(x)?person(x).name:'Fost membru')}<div class="muted" style="font-size:13px">${esc(person(x)?person(x).role:'')}</div></div></div>`).join('')}</div>
   ${e.notes?`<div class="sec"><h3>Note</h3><p style="font-size:14px;white-space:pre-wrap">${esc(e.notes)}</p></div>`:''}
-  <div class="actions">${d&&d.email?`<button class="btn sm" data-a="confirm-event" data-id="${e.id}">${ic('send')}Trimite confirmarea către ${esc(d.contact||d.company)}</button>`:''}<button class="btn sm" data-a="ics" data-id="${e.id}">${ic('calendar')}Adaugă în Calendar (.ics)</button></div>
+  <div class="actions">${d&&d.email&&!bkPending(e)?`<button class="btn sm" data-a="${e.booking?'bk-mail':'confirm-event'}" data-id="${e.id}">${ic('send')}Trimite confirmarea către ${esc(d.contact||d.company)}</button>`:''}<button class="btn sm" data-a="ics" data-id="${e.id}">${ic('calendar')}Adaugă în Calendar (.ics)</button></div>
  </div>`;
 }
 const edSel=(val,attrs)=>`<select class="mini" ${attrs} aria-label="${W('workerAria')}"><option value="">${W('workerSel')}</option>${D.team.map(t=>`<option value="${t.id}" ${t.id===val?'selected':''}>${esc(t.name.split(' ')[0])}</option>`).join('')}</select>`;
@@ -2832,6 +2884,7 @@ document.addEventListener('change',e=>{
   };r.readAsText(f);return}
  if(!D)return;
  if(invFormChange(t))return;
+ if(bookingChange(t))return;
  if(t.dataset.brandc||t.dataset.brandhex){let v=t.value.trim();if(!v.startsWith('#'))v='#'+v;if(!hexOk(v)){toast('Scrie culoarea ca #RRGGBB, de exemplu #2F5BEA');return}D.brand=brandOf();D.brand.accent=v.toUpperCase();save();render();return}
  if(t.dataset.brandf){D.brand=brandOf();D.brand.font=t.value;save();render();return}
  if(t.dataset.cf&&t.dataset.k==='label'){render();return}
@@ -2881,6 +2934,202 @@ document.addEventListener('dragend',()=>{document.querySelectorAll('.dragging,.o
 document.addEventListener('dragover',e=>{const col=e.target.closest&&e.target.closest('.col');if(!col||!dragId)return;e.preventDefault();document.querySelectorAll('.col.over').forEach(x=>x!==col&&x.classList.remove('over'));col.classList.add('over')});
 document.addEventListener('drop',e=>{const col=e.target.closest&&e.target.closest('.col');if(!col||!dragId)return;e.preventDefault();const id=dragId;dragId=null;setStage(deal(id),col.dataset.stage)});
 setInterval(()=>{if(D&&!D.portal&&UI.view==='calendar'&&!UI.modal)render()},5*60*1000);
+
+/* =========================================================
+   Pagina publică de rezervări: partea din aplicație
+   Serverul o publică la /rezerva și e singurul care decide ce e liber.
+   ========================================================= */
+const BK_DURS=[30,60,90,120,180,240,300,360,480];
+const BK_TIMES=Array.from({length:29},(_,i)=>fromMin(420+i*30));
+const durName=m=>m<60?`${m} min`:m%60?`${Math.floor(m/60)} h ${m%60} min`:`${m/60} h`;
+function bkPeopleDefaults(){D.booking.types.forEach(t=>{if(t.people==null)t.people=t.et==='intalnire'?(person(D.me)?[D.me]:D.team.slice(0,1).map(m=>m.id)):D.team.map(m=>m.id)})}
+function bookingLinkPanel(){
+ const on=D.booking.enabled;
+ const sw=`<div class="rule"><div><div class="nm">Primește rezervări online</div><div class="ds">Cât e oprită, pagina le spune clienților că programările online nu sunt active.</div></div><button class="switch" role="switch" aria-checked="${!!on}" aria-label="${on?'Oprește':'Pornește'} rezervările online" data-a="bk-toggle"></button></div>`;
+ if(!FS.server)return`<section class="panel"><h2>Pagina de rezervări</h2><p class="muted small">Pagina pentru clienți merge doar când pornești Allboard cu <b>Pornește Allboard</b>. Acum Allboard e deschis direct din fișier.</p>${sw}</section>`;
+ const t=UI.tunnel||{},st=t.tunnel||'off',link=t.url?`${t.url}/rezerva`:'',local=`${t.local||'http://127.0.0.1:8788'}/rezerva`;
+ return`<section class="panel"><div class="panel-h"><h2>Pagina de rezervări</h2>${!on?'<span class="chip">Oprită</span>':st==='on'?'<span class="chip ship">Link activ</span>':st==='starting'?'<span class="chip warn">Se pornește…</span>':st==='error'?'<span class="chip rec">Eroare</span>':'<span class="chip warn">Doar pe acest laptop</span>'}</div>
+  <p class="muted small">Clienții și lead-urile aleg singuri o oră liberă. Văd doar orele libere: nu văd nume de clienți, proiecte sau oameni din echipă.</p>${sw}
+  ${st==='on'?`<div class="filebox"><span id="bk-link" style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(link)}</span><button class="btn sm" data-a="copy-text" data-text="${esc(link)}">${ic('copy')}Copiază linkul</button></div>
+   <div class="warnbox"><b>Merge doar cât laptopul e pornit și Allboard rulează.</b> Când repornești link-ul sau Allboard, adresa se schimbă, deci trebuie trimisă din nou. Pentru un buton permanent pe site e nevoie de versiunea în cloud.</div>
+   <div class="actions"><button class="btn sm" data-a="tunnel-stop">Oprește link-ul</button></div>`
+  :st==='starting'?`<p class="muted small">Pornesc link-ul securizat. La prima pornire descarc programul Cloudflare (aprox. 40 MB), deci poate dura un minut.</p>`
+  :`<p class="muted small">Ca pagina să ajungă la clienți, pornește link-ul securizat. E același link cu portalul echipei.${st==='error'?`<br><span style="color:var(--rec)">${esc(t.error||'Link-ul nu a putut porni.')}</span>`:''}</p>
+   <div class="actions"><button class="btn primary sm" data-a="tunnel-start">Pornește link-ul</button><span class="note">Pentru test pe acest laptop: <a class="mono" href="${esc(local)}" target="_blank" rel="noopener" style="overflow-wrap:anywhere">${esc(local)}</a></span></div>`}
+ </section>`;
+}
+function bookingSettings(){
+ bkPeopleDefaults();const b=D.booking;
+ const sel=(attrs,opts,val,label)=>`<select ${attrs} aria-label="${esc(label)}">${opts.map(([v,n])=>`<option value="${esc(v)}" ${String(v)===String(val)?'selected':''}>${esc(n)}</option>`).join('')}</select>`;
+ const typeCard=t=>{const valid=t.people.filter(p=>person(p));const fewer=valid.length<(+t.need||1);
+  return`<article class="bk-type">
+  <div class="form-grid">
+   <div class="field full"><label for="bkt-n-${t.id}">Nume pe pagină</label><input type="text" id="bkt-n-${t.id}" data-bkt="${t.id}" data-k="name" value="${esc(t.name)}" maxlength="60"></div>
+   <div class="field"><label for="bkt-et-${t.id}">Intră în calendar ca</label><select id="bkt-et-${t.id}" data-bkt="${t.id}" data-k="et">${optList([['intalnire',ET.intalnire.name],['filmare',ET.filmare.name]],t.et)}</select></div>
+   <div class="field"><label for="bkt-d-${t.id}">Durată</label><select id="bkt-d-${t.id}" data-bkt="${t.id}" data-k="dur">${optList(BK_DURS.map(m=>[String(m),durName(m)]),String(t.dur))}</select></div>
+   <div class="field"><label for="bkt-o-${t.id}">Unde</label><select id="bkt-o-${t.id}" data-bkt="${t.id}" data-k="online">${optList([['1','Online'],['0','În orașul ales de client']],t.online?'1':'0')}</select></div>
+   <div class="field"><label for="bkt-need-${t.id}">Câți oameni sunt necesari</label><input type="number" id="bkt-need-${t.id}" data-bkt="${t.id}" data-k="need" min="1" max="${Math.max(D.team.length,1)}" step="1" value="${esc(t.need)}"></div>
+   <div class="field full"><span class="lbl">Cine poate fi programat</span><div class="ppl">${D.team.map(m=>`<label><input type="checkbox" data-bkp="${t.id}" data-pid="${m.id}" ${t.people.includes(m.id)?'checked':''}>${av(m.id,'sm')}${esc(m.name.split(' ')[0])}${m.loc?` <span class="faint">${esc(m.loc.slice(0,3))}</span>`:''}</label>`).join('')}</div>
+    ${fewer?`<span class="small" style="color:var(--warn)">${valid.length?'Sunt prea puțini oameni aleși pentru câți sunt necesari.':'Alege cel puțin o persoană.'} Până atunci, tipul nu apare pe pagină.</span>`:''}</div>
+   <label class="toggle-line full"><input type="checkbox" data-bkt="${t.id}" data-k="auto" ${t.auto?'checked':''}>Se confirmă automat. Altfel, ține locul până o aprobi din Azi.</label>
+   <label class="toggle-line full"><input type="checkbox" data-bkt="${t.id}" data-k="on" ${t.on?'checked':''}>Apare pe pagină</label>
+  </div>
+  ${b.types.length>1?`<div class="actions"><button class="btn ghost sm" data-a="bk-type-del" data-id="${t.id}">Șterge acest tip</button></div>`:''}</article>`};
+ return`${bookingLinkPanel()}
+ <section class="panel"><div class="panel-h"><h2>Tipuri de programare</h2><button class="btn sm" data-a="bk-type-add">${ic('plus')}Tip nou</button></div><div class="bk-types">${b.types.map(typeCard).join('')}</div></section>
+ <section class="panel"><h2>Program de lucru</h2><p class="muted small">Pe pagină apar doar orele din acest program, dacă oamenii aleși sunt liberi în calendar.</p>
+  <div class="bk-days">${b.days.map((d,i)=>`<div class="bk-day"><label class="toggle-line"><input type="checkbox" data-bkd="${i}" data-k="on" ${d.on?'checked':''}>${DOWL[i]}</label>${d.on?`${sel(`data-bkd="${i}" data-k="start"`,BK_TIMES.map(x=>[x,x]),d.start,`${DOWL[i]}: de la`)}${sel(`data-bkd="${i}" data-k="end"`,BK_TIMES.map(x=>[x,x]),d.end,`${DOWL[i]}: până la`)}`:'<span class="muted small bk-off">Liber</span>'}</div>`).join('')}</div></section>
+ <section class="panel"><h2>Reguli</h2><div class="form-grid">
+  <div class="field"><label for="bk-buffer">Timp-tampon între programări</label><select id="bk-buffer" data-bk="buffer">${optList([0,15,30,45,60,90,120].map(m=>[String(m),m?durName(m):'Fără']),String(b.buffer))}</select></div>
+  <div class="field"><label for="bk-notice">Cu cât timp înainte se poate rezerva</label><select id="bk-notice" data-bk="notice">${optList([[0,'Oricând'],[2,'Cu 2 ore'],[4,'Cu 4 ore'],[24,'Cu o zi'],[48,'Cu 2 zile'],[72,'Cu 3 zile'],[168,'Cu o săptămână']].map(([v,n])=>[String(v),n]),String(b.notice))}</select></div>
+  <div class="field"><label for="bk-horizon">Cât de departe în viitor</label><select id="bk-horizon" data-bk="horizon">${optList([[7,'O săptămână'],[14,'2 săptămâni'],[30,'O lună'],[60,'2 luni'],[90,'3 luni'],[180,'6 luni']].map(([v,n])=>[String(v),n]),String(b.horizon))}</select></div>
+ </div></section>`;
+}
+function bookingChange(t){
+ const b=D&&D.booking;if(!b)return false;const ds=t.dataset;
+ if(ds.bk){b[ds.bk]=Math.max(0,parseInt(t.value)||0);save();return true}
+ if(ds.bkd!=null){const x=b.days[+ds.bkd];if(ds.k==='on'){x.on=t.checked;save();render();return true}
+  const old=x[ds.k];x[ds.k]=t.value;if(toMin(x.end)<=toMin(x.start)){x[ds.k]=old;t.value=old;toast('Ora de final trebuie să fie după ora de început');return true}save();return true}
+ if(ds.bkp){const y=b.types.find(z=>z.id===ds.bkp);if(!y)return true;y.people=y.people.filter(p=>p!==ds.pid);if(t.checked)y.people.push(ds.pid);save();render();return true}
+ if(ds.bkt){const y=b.types.find(z=>z.id===ds.bkt);if(!y)return true;const k=ds.k;
+  if(k==='name')y.name=t.value.trim()||y.name;
+  else if(k==='dur')y.dur=parseInt(t.value)||30;
+  else if(k==='need')y.need=Math.max(1,parseInt(t.value)||1);
+  else if(k==='online')y.online=t.value==='1';
+  else if(k==='et')y.et=t.value==='filmare'?'filmare':'intalnire';
+  else y[k]=t.checked;
+  save();if(k==='need')render();return true}
+ return false;
+}
+const bkExtra=e=>({'rezervare.tip':e.booking.type||e.title,'rezervare.data':fmtDay(e.date).toLowerCase(),'rezervare.ora':e.start,'rezervare.locatie':e.loc==='Online'?'online':`în ${e.loc}`});
+function bkEmail(e,tpl,title){const d=dealOf(e);if(!d||!d.email){if(d&&d.phone)toast('Clientul a lăsat doar telefonul',[d.phone]);return}openEmail({tpl,dealId:d.id,lock:true,title,extra:bkExtra(e),after:{type:'event-confirm',id:e.id}})}
+function bookingAlerts(){
+ return D.events.filter(e=>e.booking&&(bkPending(e)||!e.booking.seen)).sort(byStart).map(e=>{
+  const when=`${fmtDay(e.date)}, ${e.start}–${e.end} · ${e.loc}`;
+  return bkPending(e)?{sev:'warn',title:`De confirmat: ${e.title}`,text:when,btn:'Confirmă',a:'bk-confirm',id:e.id,btn2:'Refuză',a2:'bk-refuse'}
+   :{sev:'info',title:`Rezervare nouă: ${e.title}`,text:when,btn:(dealOf(e)||{}).email?'Trimite confirmarea':'Am văzut',a:(dealOf(e)||{}).email?'bk-mail':'bk-seen',id:e.id,btn2:(dealOf(e)||{}).email?'Am văzut':'',a2:'bk-seen'}});
+}
+function bookingSection(e){
+ const b=e.booking;if(!b)return'';
+ return`<div class="sec"><h3>Rezervare din pagina publică</h3><div style="display:grid;gap:6px;font-size:14px">
+  <div>${bkPending(e)?'<span class="chip warn">De confirmat</span>':'<span class="chip ship">Confirmată</span>'}</div>
+  <div>${esc(b.name)}${b.company?` · ${esc(b.company)}`:''}</div>
+  ${b.email?`<div><a href="mailto:${esc(b.email)}">${esc(b.email)}</a></div>`:''}${b.phone?`<div><a href="tel:${esc(b.phone.replace(/[^+0-9]/g,''))}">${esc(b.phone)}</a></div>`:''}</div>
+  ${bkPending(e)?`<div class="actions" style="margin-top:8px"><button class="btn primary sm" data-a="bk-confirm" data-id="${e.id}">Confirmă</button><button class="btn sm" data-a="bk-refuse" data-id="${e.id}">Refuză</button></div>`:''}</div>`;
+}
+/* aceeași logică e și în book_merge din allboard_server.py */
+const bkPhone=s=>{const n=String(s||'').replace(/\D/g,'');if(n.startsWith('0040'))return'0'+n.slice(4);if(n.startsWith('40')&&n.length===11)return'0'+n.slice(2);return n};
+function bkFindLead(email,phone){const em=String(email||'').trim().toLowerCase(),ph=bkPhone(phone);return D.deals.find(x=>(em&&String(x.email||'').trim().toLowerCase()===em)||(ph.length>=6&&bkPhone(x.phone)===ph))}
+function bookingMerge(en){
+ if(D.bookingSeen.includes(en.id))return false;D.bookingSeen.push(en.id);
+ const ev=JSON.parse(JSON.stringify(en.event));const x=bkFindLead(en.deal.email,en.deal.phone);
+ if(x){ev.dealId=x.id;x.timeline=x.timeline||[];x.timeline.unshift({at:en.at,text:en.note,kind:'auto'})}
+ else D.deals.unshift(JSON.parse(JSON.stringify(en.deal)));
+ D.events.push(ev);return true;
+}
+async function bookingPoll(){
+ if(!FS.server||!D||document.hidden)return;let j;try{j=await api('/api/bookings')}catch(e){return}
+ const fresh=(j.items||[]).filter(bookingMerge);if(!fresh.length)return;save();
+ const e=fresh[fresh.length-1].event;
+ toast(fresh.length===1?`Rezervare nouă: ${e.title}`:`${fresh.length} rezervări noi`,fresh.length===1?[`${fmtDay(e.date)}, ${e.start}`]:['Le vezi pe ecranul Azi'],'Pagina de rezervări',9000,[{label:'Vezi pe Azi',a:'go',view:'azi'}]);
+ const a=document.activeElement;if(UI.modal||UI.drawer||(a&&a.matches('input,textarea,select')))renderNav();else render();
+}
+const BOOKING_A={
+ 'bk-toggle':()=>{D.booking.enabled=!D.booking.enabled;save();render()},
+ 'bk-type-add':()=>{D.booking.types.push({id:'t'+uid(),name:'Programare nouă',et:'intalnire',dur:60,online:true,people:D.team.map(m=>m.id),need:1,auto:false,on:true});save();render()},
+ 'bk-type-del':(ds,b)=>{if(!armBtn(b,'Apasă din nou ca să ștergi acest tip. Programările deja făcute rămân.'))return;D.booking.types=D.booking.types.filter(t=>t.id!==ds.id);save();render()},
+ 'bk-seen':ds=>{const e=D.events.find(x=>x.id===ds.id);if(e&&e.booking){e.booking.seen=true;save();render()}},
+ 'bk-mail':ds=>{const e=D.events.find(x=>x.id===ds.id);if(!e||!e.booking)return;e.booking.seen=true;save();render();bkEmail(e,'e8','Confirmare rezervare')},
+ 'bk-confirm':ds=>{const e=D.events.find(x=>x.id===ds.id);if(!e||!e.booking)return;e.booking.state='confirmata';e.booking.seen=true;const d=dealOf(e);if(d)addTimeline(d,`Rezervare confirmată: ${fmtDay(e.date)}, ${e.start}`,'auto');save();render();toast('Rezervare confirmată',['Colaboratorii o văd acum în portal']);bkEmail(e,'e8','Confirmare rezervare')},
+ 'bk-refuse':(ds,b)=>{const e=D.events.find(x=>x.id===ds.id);if(!e||!e.booking)return;if(!armBtn(b,'Apasă din nou pe Refuză. Programarea dispare din calendar și ora se eliberează.'))return;const d=dealOf(e);if(d)addTimeline(d,`Rezervare refuzată: ${fmtDay(e.date)}, ${e.start}`,'auto');D.events=D.events.filter(x=>x.id!==e.id);UI.drawer=null;save();render();toast('Rezervare refuzată',['Ora s-a eliberat pe pagină']);bkEmail(e,'e9','Refuz rezervare')}
+};
+
+/* =========================================================
+   Pagina publică de rezervări: ce vede clientul (/rezerva)
+   Aici D are doar ce trimite booking_public() din server.
+   ========================================================= */
+const BK={type:null,city:'',days:null,day:'',time:'',showAll:false,loading:false,msg:'',done:null,busy:false,form:{},rid:''};
+const bkEl=()=>$('#portal');
+async function bookingBoot(){
+ document.title='Programează-te · Allboard';$('#boot').hidden=true;$('#app').hidden=true;bkEl().hidden=false;bkEl().classList.add('bk');
+ try{const r=await fetch('/b/api/config',{cache:'no-store'});if(!r.ok)throw new Error(String(r.status));D=await r.json()}
+ catch(e){bkEl().innerHTML=`<section class="panel"><h1>Pagina nu răspunde acum</h1><p class="muted">Încearcă din nou puțin mai târziu.</p><div class="actions"><button class="btn" data-a="bk-retry">Încearcă din nou</button></div></section>`;return}
+ applyBrand(D);if(D.studio.nume)document.title=`Programează-te · ${D.studio.nume}`;
+ const ts=D.types||[];if(ts.length===1)return bkPick(ts[0]);bkRender();
+}
+const bkHead=()=>`<header class="pt-h"><div class="brand">${brandLogoHTML(D)}</div></header>`;
+const bkContact=()=>{const s=D.studio;return[s.email&&`<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>`,s.telefon&&`<a href="tel:${esc(s.telefon.replace(/[^+0-9]/g,''))}">${esc(s.telefon)}</a>`].filter(Boolean).join(' · ')};
+const bkFoot=()=>brandOf(D).logo?`<div style="justify-self:center">${poweredHTML()}</div>`:'';
+function bkPick(t){BK.type=t;BK.city=t.online?'':(t.cities.length===1?t.cities[0]:'');BK.day='';BK.time='';BK.days=null;BK.msg='';if(t.online||BK.city)return bkLoad();bkRender()}
+async function bkLoad(keepMsg){
+ BK.loading=true;BK.days=null;if(!keepMsg)BK.msg='';bkRender();
+ try{const q=new URLSearchParams({type:BK.type.id,city:BK.city});const r=await fetch('/b/api/slots?'+q,{cache:'no-store'});if(!r.ok)throw new Error(String(r.status));BK.days=(await r.json()).days}
+ catch(e){BK.days=[];BK.msg='Nu am putut încărca orele. Încearcă din nou.'}
+ BK.loading=false;if(BK.day&&!BK.days.some(d=>d.date===BK.day))BK.day='';if(!BK.day&&BK.days[0])BK.day=BK.days[0].date;bkRender();
+}
+function bkRender(){
+ const el=bkEl(),s=D.studio,ts=D.types||[];
+ if(BK.done){const x=BK.done,pend=x.state==='asteptare';
+  el.innerHTML=`${bkHead()}<section class="panel bk-done"><span class="chip ${pend?'warn':'ship'}">${pend?'Cerere trimisă':'Programare confirmată'}</span><h1>${pend?'Am primit cererea ta':'Ne vedem atunci'}</h1>
+   <p class="bk-when">${esc(fmtDay(x.date))}, ${esc(x.start)}–${esc(x.end)}</p><p class="muted">${esc(x.type)} · ${esc(x.loc)}</p>
+   <p class="muted">${pend?`Ținem ora pentru tine. Îți confirmăm în scurt timp, pe datele de contact lăsate.`:`Ora e rezervată pentru tine.`}${bkContact()?` Dacă trebuie să schimbi ceva: ${bkContact()}.`:''}</p></section>${bkFoot()}`;
+  return}
+ if(!D.enabled||!ts.length){el.innerHTML=`${bkHead()}<section class="panel"><h1>Programările online nu sunt active acum</h1><p class="muted">${bkContact()?`Scrie-ne direct: ${bkContact()}.`:'Încearcă din nou puțin mai târziu.'}</p></section>${bkFoot()}`;return}
+ const t=BK.type,step=(n,title,body,done)=>`<section class="panel bk-step"><h2><span class="bk-n ${done?'ok':''}">${done?'✓':n}</span>${title}</h2>${body}</section>`;
+ let n=1;
+ let h=`${bkHead()}<div class="bk-intro"><h1>Programează-te${s.nume?` la ${esc(s.nume)}`:''}</h1><p class="muted">Vezi orele libere ale ${esc(W('theBizGen'))} și alege-o pe cea care ți se potrivește.</p></div>`;
+ h+=step(n++,'Ce vrei să programezi',`<div class="bk-opts">${ts.map(x=>`<button class="bk-opt" data-a="bk-type" data-id="${esc(x.id)}" aria-pressed="${!!t&&t.id===x.id}"><b>${esc(x.name)}</b><span>${esc(durName(+x.dur))} · ${x.online?'online':`în ${esc(x.cities.join(' sau '))}`}</span></button>`).join('')}</div>`,!!t);
+ if(t&&!t.online&&t.cities.length>1)h+=step(n++,'În ce oraș',`<div class="seg" role="group" aria-label="Oraș">${t.cities.map(c=>`<button data-a="bk-city" data-c="${esc(c)}" aria-pressed="${BK.city===c}">${esc(c)}</button>`).join('')}</div>`,!!BK.city);
+ if(t&&(t.online||BK.city)){
+  let body;
+  if(BK.loading||!BK.days)body='<p class="muted small">Caut orele libere…</p>';
+  else if(!BK.days.length)body=`<p class="muted">Nu mai sunt ore libere în perioada următoare.${bkContact()?` Scrie-ne direct: ${bkContact()}.`:''}</p>`;
+  else{const shown=BK.showAll?BK.days:BK.days.slice(0,10),day=BK.days.find(d=>d.date===BK.day);
+   body=`<div class="bk-daysel" role="group" aria-label="Zi">${shown.map(d=>{const x=parseD(d.date);return`<button data-a="bk-day" data-d="${d.date}" aria-pressed="${BK.day===d.date}"><span>${DOW[dow(d.date)]}</span><b>${x.getDate()}</b><span>${MON[x.getMonth()]}</span></button>`}).join('')}</div>
+   ${BK.days.length>10&&!BK.showAll?`<button class="btn ghost sm" data-a="bk-all" style="justify-self:start">Mai multe zile</button>`:''}
+   ${day?`<h3 class="bk-dayh">${esc(fmtDay(day.date))}</h3><div class="bk-times" role="group" aria-label="Oră">${day.times.map(x=>`<button data-a="bk-time" data-t="${x}" aria-pressed="${BK.time===x}">${x}</button>`).join('')}</div>`:''}
+   <p class="note">Orele sunt în ora României.</p>`}
+  h+=step(n++,'Alege ziua și ora',`${BK.msg?`<p class="small bk-err">${esc(BK.msg)}</p>`:''}${body}`,!!BK.time);
+ }
+ if(t&&BK.time){const f=BK.form;
+  h+=step(n++,'Datele tale',`<form id="bk-form" class="form-grid" novalidate>
+   <div class="field"><label for="bk-name" class="req">Nume</label><input id="bk-name" type="text" autocomplete="name" maxlength="80" value="${esc(f.name||'')}"></div>
+   <div class="field"><label for="bk-company">Firmă</label><input id="bk-company" type="text" autocomplete="organization" maxlength="120" value="${esc(f.company||'')}"></div>
+   <div class="field"><label for="bk-email">Email</label><input id="bk-email" type="email" autocomplete="email" inputmode="email" maxlength="120" value="${esc(f.email||'')}"></div>
+   <div class="field"><label for="bk-phone">Telefon</label><input id="bk-phone" type="tel" autocomplete="tel" maxlength="24" value="${esc(f.phone||'')}"></div>
+   <p class="note full">E de ajuns unul dintre ele, emailul sau telefonul.</p>
+   <div class="field full"><label for="bk-message">Mesaj</label><textarea id="bk-message" style="min-height:80px" maxlength="1000" placeholder="Pe scurt, despre ce e vorba">${esc(f.message||'')}</textarea></div>
+   <div class="bk-trap" aria-hidden="true"><label for="bk-website">Site</label><input id="bk-website" type="text" tabindex="-1" autocomplete="off"></div>
+   <p id="bk-form-err" class="small bk-err full" role="alert"></p>
+   <p class="note full">Folosim aceste date doar ca să luăm legătura cu tine despre această programare.</p>
+   <button class="btn primary lg full" type="submit" id="bk-go">${t.auto?'Rezervă':'Trimite cererea'}: ${esc(fmtDate(BK.day))}, ${esc(BK.time)}</button>
+  </form>`,false);
+ }
+ h+=bkFoot();el.innerHTML=h;
+}
+function bkReadForm(){if(!$('#bk-name'))return;BK.form={name:$('#bk-name')?.value.trim()||'',company:$('#bk-company')?.value.trim()||'',email:$('#bk-email')?.value.trim()||'',phone:$('#bk-phone')?.value.trim()||'',message:$('#bk-message')?.value.trim()||''}}
+async function bkSubmit(){
+ if(BK.busy)return;bkReadForm();const f=BK.form,err=$('#bk-form-err'),btn=$('#bk-go');
+ if(f.name.length<2){err.textContent='Scrie-ți numele.';$('#bk-name').focus();return}
+ if(!f.email&&!f.phone){err.textContent='Lasă un email sau un număr de telefon, ca să te putem contacta.';$('#bk-email').focus();return}
+ BK.busy=true;btn.disabled=true;err.textContent='';BK.rid=BK.rid||uid();
+ try{
+  const r=await fetch('/b/api/rezerva',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({type:BK.type.id,city:BK.city,date:BK.day,start:BK.time,rid:BK.rid,website:$('#bk-website').value},f))});
+  const j=await r.json().catch(()=>({}));
+  if(r.ok){BK.done=j;bkRender();window.scrollTo(0,0);return}
+  if(r.status===409){BK.time='';BK.rid='';BK.msg=j.error||'Intervalul tocmai s-a ocupat. Alege altă oră, te rog.';BK.busy=false;return bkLoad(true)}
+  err.textContent=j.error||'Nu am putut salva rezervarea. Încearcă din nou.';
+ }catch(e){err.textContent='Pagina nu răspunde. Verifică internetul și încearcă din nou.'}
+ BK.busy=false;btn.disabled=false;
+}
+const BOOKING_PUBLIC_A={
+ 'bk-retry':()=>bookingBoot(),
+ 'bk-type':ds=>{bkReadForm();const t=(D.types||[]).find(x=>x.id===ds.id);if(t)bkPick(t)},
+ 'bk-city':ds=>{bkReadForm();BK.city=ds.c;BK.day='';BK.time='';bkLoad()},
+ 'bk-day':ds=>{bkReadForm();BK.day=ds.d;BK.time='';bkRender()},
+ 'bk-all':()=>{bkReadForm();BK.showAll=true;bkRender()},
+ 'bk-time':ds=>{bkReadForm();BK.time=ds.t;BK.rid='';BK.msg='';bkRender();setTimeout(()=>{const n=$('#bk-name');if(n){n.scrollIntoView({block:'center'});n.focus({preventScroll:true})}},30)}
+};
 
 /* =========================================================
    Portalul echipei: fiecare colaborator vede doar ce îl privește
@@ -2979,7 +3228,8 @@ Object.assign(A,{
  'p-retry':()=>portalBoot(),
  'p-logout':async()=>{try{await fetch('/p/api/logout',{method:'POST',credentials:'same-origin'})}catch(e){}D=null;portalLogin('Ai ieșit din cont.')}
 });
-document.addEventListener('submit',e=>{if(e.target.id==='p-login'){e.preventDefault();portalDoLogin()}});
+Object.assign(A,BOOKING_A,BOOKING_PUBLIC_A);
+document.addEventListener('submit',e=>{if(e.target.id==='p-login'){e.preventDefault();portalDoLogin()}if(e.target.id==='bk-form'){e.preventDefault();bkSubmit()}});
 
 
 boot();

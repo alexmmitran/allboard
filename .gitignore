@@ -3,6 +3,7 @@ dist/
 
 # date reale și fișiere create de server la rulare: nu intră niciodată în git
 allboard-date.json
+allboard-rezervari.json
 cadru-date.json
 backup/
 .cadru-sesiuni.json

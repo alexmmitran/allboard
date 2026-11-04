@@ -115,7 +115,7 @@ function portalViewJS(src,pid){
  return{app:'cadru',portal:true,me:pid,vertical:src.vertical,studio:{nume:src.studio.nume,email:src.studio.email,telefon:src.studio.telefon},
   team:src.team.map(t=>t.id===pid?Object.assign({},t,{auth:undefined}):{id:t.id,name:t.name}),
   rates:src.rates,shootRates:src.shootRates,payHourly:src.payHourly,locations:src.locations,
-  events:src.events.filter(e=>(e.people||[]).includes(pid)).map(e=>Object.assign({},e,{client:clientOfEvent(e),ref:refOf(e)})),
+  events:src.events.filter(e=>(e.people||[]).includes(pid)&&!bkPending(e)).map(e=>Object.assign({},e,{client:clientOfEvent(e),ref:refOf(e)})),
   projects:src.projects.filter(p=>p.deliverables.some(x=>x.editor===pid)||p.team.includes(pid)).map(p=>Object.assign({},p,{deliverables:p.deliverables.filter(x=>x.editor===pid)})),
   retainers:(src.retainers||[]).map(r=>{const cycles={};Object.entries(r.cycles||{}).forEach(([k,c])=>{const its=c.items.filter(i=>i.editor===pid);if(its.length)cycles[k]={items:its,closed:c.closed}});return Object.keys(cycles).length||r.team.includes(pid)?Object.assign({},r,{cycles}):null}).filter(Boolean),
   gear:[...new Set([...mine,...shared].map(b=>b.gid))].map(id=>({id,name:gAll[id].name,cat:gAll[id].cat,serial:gAll[id].serial})),

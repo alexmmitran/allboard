@@ -29,10 +29,11 @@ import tarfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import webbrowser
 
-BUILD = "2026-10-26"
+BUILD = "2026-11-04"
 # porturile pot fi schimbate doar pentru teste (tests/smoke.py), ca să nu atingă Allboard-ul pornit pe laptop
 ADMIN_PORT = int(os.environ.get("ALLBOARD_ADMIN_PORT", "8787"))
 PORTAL_PORT = int(os.environ.get("ALLBOARD_PORTAL_PORT", "8788"))
@@ -41,6 +42,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 APP = next((os.path.join(ROOT, n) for n in ("Allboard.html", "Allboard.html") if os.path.exists(os.path.join(ROOT, n))), os.path.join(ROOT, "Allboard.html"))
 DATA = os.path.join(ROOT, "allboard-date.json")
 LEGACY_DATA = [os.path.join(ROOT, n) for n in ("cadru-date.json",)]
+BOOK_FILE = os.path.join(ROOT, "allboard-rezervari.json")
 BACKUP = os.path.join(ROOT, "backup")
 SESS_FILE = os.path.join(ROOT, ".cadru-sesiuni.json")
 BIN_DIR = os.path.join(ROOT, ".cadru-bin")
@@ -69,23 +71,32 @@ def load_data():
         return _cache["data"]
 
 
+def _write_locked(raw: bytes):
+    """Scrie fișierul de date. Se apelează doar cu _data_lock luat."""
+    os.makedirs(BACKUP, exist_ok=True)
+    day = dt.date.today().isoformat()
+    bk = os.path.join(BACKUP, f"allboard-date-{day}.json")
+    if os.path.exists(DATA) and not os.path.exists(bk):
+        shutil.copy2(DATA, bk)
+    tmp = DATA + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(raw)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, DATA)
+    _cache["mtime"] = None
+
+
 def save_data(raw: bytes):
     data = json.loads(raw)
     if not isinstance(data, dict) or data.get("app") != "cadru":
         raise ValueError("Nu sunt date Allboard")
     with _data_lock:
-        os.makedirs(BACKUP, exist_ok=True)
-        day = dt.date.today().isoformat()
-        bk = os.path.join(BACKUP, f"allboard-date-{day}.json")
-        if os.path.exists(DATA) and not os.path.exists(bk):
-            shutil.copy2(DATA, bk)
-        tmp = DATA + ".tmp"
-        with open(tmp, "wb") as f:
-            f.write(raw)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, DATA)
-        _cache["mtime"] = None
+        # aplicația trimite tot fișierul; o rezervare venită cât timp tab-ul avea date vechi nu are voie să se piardă
+        changed = False
+        for en in _book_entries():
+            changed = book_merge(data, en) or changed
+        _write_locked(json.dumps(data, ensure_ascii=False).encode() if changed else raw)
 
 
 # ---------------------------------------------------------------- sesiuni
@@ -205,7 +216,7 @@ def portal_view(d, pid):
 
     events = []
     for e in d.get("events", []):
-        if pid in (e.get("people") or []):
+        if pid in (e.get("people") or []) and (e.get("booking") or {}).get("state") != "asteptare":
             events.append({k: e.get(k, "") for k in ("id", "title", "type", "date", "start", "end", "loc", "notes", "shootType", "projectId")}
                           | {"people": e.get("people", []), "client": client_of(e), "ref": ref_of(e)})
     projects = []
@@ -250,6 +261,351 @@ def portal_view(d, pid):
         "gearBookings": [{k: b.get(k, "") for k in ("id", "gid", "projectId", "from", "to", "state", "note", "who")} | {"ref": gref(b)} for b in my_books],
         "gearOnShoots": [{k: b.get(k, "") for k in ("id", "gid", "projectId", "from", "to", "state")} for b in shared_books + my_books],
     }
+
+
+# ---------------------------------------------------------------- pagina publică de rezervări
+# Clienții văd doar ore libere, niciodată ce e în calendar. Tot ce pleacă spre ei trece prin
+# booking_public() și book_slots(): orice câmp nou din D rămâne ascuns dacă nu e adăugat explicit acolo.
+#
+# Fiecare rezervare se scrie în două locuri: în allboard-rezervari.json (jurnalul) și în allboard-date.json.
+# Aplicația deschisă la Alex ține datele în memorie și salvează tot fișierul deodată, așa că poate trimite
+# date de dinainte de rezervare. D.bookingSeen spune ce rezervări a văzut deja un fișier de date, iar
+# save_data() adaugă din jurnal ce lipsește. Dacă Alex șterge programarea, ea rămâne ștearsă.
+BOOK_SOURCE = "Pagina de rezervări"
+BOOK_KEEP_DAYS = 120
+BOOK_MAX_DAYS = 180
+BOOK_MAX_BODY = 8192
+BOOK_IP_PER_HOUR = 20
+BOOK_PER_DAY = 40
+_book_log = {"loaded": False, "items": []}
+_book_hits = {}
+_book_hits_lock = threading.Lock()
+
+
+def _book_entries():
+    """Jurnalul de rezervări. Se apelează doar cu _data_lock luat."""
+    if not _book_log["loaded"]:
+        try:
+            with open(BOOK_FILE, encoding="utf-8") as f:
+                _book_log["items"] = json.load(f).get("items", [])
+        except (OSError, ValueError):  # un jurnal stricat nu are voie să blocheze salvarea datelor
+            pass
+        _book_log["loaded"] = True
+    return _book_log["items"]
+
+
+def _book_write():
+    tmp = BOOK_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"items": _book_log["items"]}, f, ensure_ascii=False)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, BOOK_FILE)
+
+
+def norm_phone(s):
+    n = re.sub(r"\D", "", str(s or ""))
+    if n.startswith("0040"):
+        return "0" + n[4:]
+    if n.startswith("40") and len(n) == 11:
+        return "0" + n[2:]
+    return n
+
+
+def find_lead(deals, email, phone):
+    em, ph = str(email or "").strip().lower(), norm_phone(phone)
+    for x in deals:
+        if em and str(x.get("email") or "").strip().lower() == em:
+            return x
+        if len(ph) >= 6 and norm_phone(x.get("phone")) == ph:
+            return x
+    return None
+
+
+def book_merge(d, en):
+    """Pune o rezervare într-un set de date. A doua oară nu mai face nimic. Aceeași logică e și în bookingMerge din Allboard.html."""
+    seen = d.setdefault("bookingSeen", [])
+    if en["id"] in seen:
+        return False
+    seen.append(en["id"])
+    deals = d.setdefault("deals", [])
+    ev = dict(en["event"])
+    x = find_lead(deals, en["deal"].get("email"), en["deal"].get("phone"))
+    if x:
+        ev["dealId"] = x.get("id", "")
+        x.setdefault("timeline", []).insert(0, {"at": en["at"], "text": en["note"], "kind": "auto"})
+    else:
+        deals.insert(0, json.loads(json.dumps(en["deal"])))
+    d.setdefault("events", []).append(ev)
+    return True
+
+
+def _min(t):
+    h, m = str(t).split(":")
+    return int(h) * 60 + int(m)
+
+
+def _hhmm(n):
+    return f"{n // 60:02d}:{n % 60:02d}"
+
+
+def book_busy(d):
+    """Pentru fiecare om, intervalele ocupate pe zile. Programările care așteaptă aprobare țin și ele locul."""
+    busy = {}
+    for e in d.get("events", []):
+        try:
+            span = (_min(e["start"]), _min(e["end"]))
+        except (KeyError, ValueError):
+            continue
+        for p in e.get("people") or []:
+            busy.setdefault(p, {}).setdefault(e.get("date"), []).append(span)
+    return busy
+
+
+def book_eligible(d, t, city):
+    """Oamenii aleși pentru acest tip care lucrează în orașul cerut. Cine nu are oraș setat merge oriunde."""
+    team = {m.get("id"): m for m in d.get("team", [])}
+    out = []
+    for pid in t.get("people") or []:
+        m = team.get(pid)
+        if m and (t.get("online") or not m.get("loc") or m.get("loc") == city):
+            out.append(pid)
+    return out
+
+
+def book_need(t):
+    try:
+        return max(1, int(t.get("need") or 1))
+    except (TypeError, ValueError):
+        return 1
+
+
+def book_type_ok(d, t):
+    """Un tip apare pe pagină doar dacă are destui oameni și, dacă se ține fizic, un oraș."""
+    if not t.get("on") or t.get("et") not in ("intalnire", "filmare"):
+        return False
+    need = book_need(t)
+    if t.get("online"):
+        return len(book_eligible(d, t, "")) >= need
+    return any(len(book_eligible(d, t, c)) >= need for c in d.get("locations", []))
+
+
+def book_day_window(cfg, date):
+    days = cfg.get("days") or []
+    if len(days) != 7:
+        return None
+    day = days[date.weekday()]
+    if not day.get("on"):
+        return None
+    try:
+        return _min(day["start"]), _min(day["end"])
+    except (KeyError, ValueError):
+        return None
+
+
+def book_limits(cfg):
+    def num(k, dflt):
+        try:
+            return max(0, int(cfg.get(k, dflt)))
+        except (TypeError, ValueError):
+            return dflt
+    return num("buffer", 15), min(num("horizon", 30), BOOK_MAX_DAYS), num("notice", 24)
+
+
+def book_free_people(cfg, busy, eligible, date, start, dur):
+    """Cine e liber pe interval, ținând cont de timpul-tampon. Primul pe listă e cel mai liber în acea zi."""
+    buf = book_limits(cfg)[0]
+    end = start + dur
+    key = date.isoformat()
+    free = []
+    for pid in eligible:
+        spans = busy.get(pid, {}).get(key, [])
+        if not any(start < b + buf and a < end + buf for a, b in spans):
+            free.append((sum(b - a for a, b in spans), len(free), pid))
+    return [x[2] for x in sorted(free)]
+
+
+def book_slots(d, t, city, now=None):
+    """Zilele și orele libere pentru un tip. Rezultatul nu spune cine e liber și nici ce ocupă restul orelor."""
+    cfg = d.get("booking") or {}
+    now = now or dt.datetime.now()
+    _, horizon, notice = book_limits(cfg)
+    earliest = now + dt.timedelta(hours=notice)
+    eligible = book_eligible(d, t, city)
+    need, dur = book_need(t), int(t.get("dur") or 0)
+    out = []
+    if len(eligible) < need or dur <= 0 or (not t.get("online") and city not in d.get("locations", [])):
+        return out
+    busy = book_busy(d)
+    for i in range(horizon + 1):
+        date = now.date() + dt.timedelta(days=i)
+        win = book_day_window(cfg, date)
+        if not win:
+            continue
+        times = []
+        for s in range(win[0], win[1] - dur + 1, 30):
+            if dt.datetime.combine(date, dt.time(s // 60, s % 60)) < earliest:
+                continue
+            if len(book_free_people(cfg, busy, eligible, date, s, dur)) >= need:
+                times.append(_hhmm(s))
+        if times:
+            out.append({"date": date.isoformat(), "times": times})
+    return out
+
+
+def booking_public(d):
+    """Singurul lucru pe care îl vede cineva nelogat despre firmă și despre tipurile de programare."""
+    s, b, cfg = d.get("studio") or {}, d.get("brand") or {}, d.get("booking") or {}
+    out = {
+        "portal": True, "enabled": bool(cfg.get("enabled")), "vertical": d.get("vertical", "creativ"),
+        "studio": {k: s.get(k, "") for k in ("nume", "email", "telefon")},
+        "brand": {k: b.get(k, "") for k in ("logo", "logoDark", "accent", "font")},
+    }
+    if not out["enabled"]:
+        return out
+    types = []
+    for t in cfg.get("types") or []:
+        if book_type_ok(d, t):
+            cities = [] if t.get("online") else [c for c in d.get("locations", []) if len(book_eligible(d, t, c)) >= book_need(t)]
+            types.append({"id": t.get("id", ""), "name": t.get("name", ""), "dur": t.get("dur", 0), "online": bool(t.get("online")),
+                          "auto": bool(t.get("auto")), "cities": cities})
+    out["types"] = types
+    return out
+
+
+def book_type(d, type_id):
+    for t in (d.get("booking") or {}).get("types") or []:
+        if t.get("id") == type_id and book_type_ok(d, t):
+            return t
+    return None
+
+
+class BookError(Exception):
+    def __init__(self, code, msg):
+        super().__init__(msg)
+        self.code, self.msg = code, msg
+
+
+def _clean(v, n):
+    return re.sub(r"[\x00-\x1f\x7f]+", " ", str(v or "")).strip()[:n]
+
+
+def book_validate(req):
+    """Datele de contact, curățate. Orice text de aici ajunge ulterior în aplicație, unde trece prin esc()."""
+    if not isinstance(req, dict):
+        raise BookError(400, "Cerere invalidă")
+    name, company = _clean(req.get("name"), 80), _clean(req.get("company"), 120)
+    email, phone = _clean(req.get("email"), 120).lower(), _clean(req.get("phone"), 24)
+    message = re.sub(r"[\x00-\x09\x0b-\x1f\x7f]+", " ", str(req.get("message") or "")).strip()[:1000]
+    if len(name) < 2:
+        raise BookError(400, "Scrie-ți numele")
+    if not email and not phone:
+        raise BookError(400, "Lasă un email sau un număr de telefon")
+    if email and not re.fullmatch(r"[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}", email):
+        raise BookError(400, "Adresa de email nu pare corectă")
+    if phone and not (re.fullmatch(r"[+0-9 ().\-/]{6,24}", phone) and len(norm_phone(phone)) >= 6):
+        raise BookError(400, "Numărul de telefon nu pare corect")
+    return {"name": name, "company": company, "email": email, "phone": phone, "message": message}
+
+
+def book_entry(t, city, date, start, people, who, state):
+    """Rezervarea gata de pus în date: programarea și fișa de lead, cu id-uri fixe, ca să iasă la fel oriunde e pusă."""
+    bid = secrets.token_hex(8)
+    at = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    dur = int(t.get("dur") or 0)
+    client = who["company"] or who["name"]
+    name = t.get("name") or "Programare"
+    end = _hhmm(start + dur)
+    loc = "Online" if t.get("online") else city
+    deal_id = "bkd" + bid
+    day = date.isoformat()
+    note = f"Rezervare din pagina publică: {name}, {date.strftime('%d.%m.%Y')}, {_hhmm(start)}" + (" (de confirmat)" if state == "asteptare" else "")
+    event = {"id": "bk" + bid, "title": f"{name}: {client}", "type": t.get("et"), "date": day, "start": _hhmm(start), "end": end,
+             "people": people, "loc": loc, "projectId": "", "retainerId": "", "dealId": deal_id, "notes": who["message"], "created": at,
+             "booking": {"id": bid, "state": state, "seen": False, "type": name, "at": at,
+                         "name": who["name"], "company": who["company"], "email": who["email"], "phone": who["phone"]}}
+    deal = {"id": deal_id, "company": client, "cui": "", "contact": who["name"], "email": who["email"], "phone": who["phone"],
+            "city": "" if t.get("online") else city, "value": 0, "service": name, "deliverables": [], "deadline": "", "source": BOOK_SOURCE,
+            "notes": who["message"], "stage": "lead", "stageAt": dt.date.today().isoformat(), "created": at,
+            "timeline": [{"at": at, "text": note, "kind": "auto"}]}
+    return {"id": bid, "rid": who.get("rid", ""), "at": at, "event": event, "deal": deal, "note": note}
+
+
+def book_reply(en, t):
+    e = en["event"]
+    return {"ok": True, "state": e["booking"]["state"], "date": e["date"], "start": e["start"], "end": e["end"], "type": t.get("name", ""), "loc": e["loc"]}
+
+
+def book_commit(req, now=None):
+    """Salvează o rezervare. Tot ce e aici rulează sub același lacăt, deci două cereri simultane nu pot lua același loc."""
+    who = book_validate(req)
+    who["rid"] = _clean(req.get("rid"), 40)
+    try:
+        date = dt.date.fromisoformat(str(req.get("date")))
+        start = _min(req.get("start"))
+    except (TypeError, ValueError):
+        raise BookError(400, "Alege o zi și o oră")
+    now = now or dt.datetime.now()
+    with _data_lock:
+        try:
+            with open(DATA, encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            raise BookError(503, "Rezervările nu sunt disponibile acum")
+        cfg = d.get("booking") or {}
+        if not cfg.get("enabled"):
+            raise BookError(403, "Rezervările online nu sunt active")
+        t = book_type(d, _clean(req.get("type"), 40))
+        if not t:
+            raise BookError(400, "Tipul de programare nu mai e disponibil")
+        city = "" if t.get("online") else _clean(req.get("city"), 80)
+        if not t.get("online") and city not in d.get("locations", []):
+            raise BookError(400, "Alege orașul")
+        log = _book_entries()
+        if who["rid"]:
+            same = next((x for x in log if x.get("rid") == who["rid"]), None)
+            if same:  # același click trimis de două ori
+                return book_reply(same, t)
+        today_iso = dt.datetime.now(dt.timezone.utc).date().isoformat()
+        if sum(1 for x in log if str(x.get("at", "")).startswith(today_iso)) >= BOOK_PER_DAY:
+            raise BookError(429, "Prea multe rezervări azi. Scrie-ne direct, te rog.")
+        for x in log:  # dacă serverul s-a oprit între cele două scrieri, recuperăm aici
+            book_merge(d, x)
+        _, horizon, notice = book_limits(cfg)
+        dur = int(t.get("dur") or 0)
+        win = book_day_window(cfg, date)
+        when = dt.datetime.combine(date, dt.time(start // 60, start % 60)) if 0 <= start < 1440 else None
+        taken = BookError(409, "Intervalul tocmai s-a ocupat. Alege altă oră, te rog.")
+        if not win or when is None or dur <= 0 or start < win[0] or start + dur > win[1] or (start - win[0]) % 30:
+            raise taken
+        if when < now + dt.timedelta(hours=notice) or date > now.date() + dt.timedelta(days=horizon):
+            raise taken
+        free = book_free_people(cfg, book_busy(d), book_eligible(d, t, city), date, start, dur)
+        need = book_need(t)
+        if len(free) < need:
+            raise taken
+        en = book_entry(t, city, date, start, free[:need], who, "confirmata" if t.get("auto") else "asteptare")
+        cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=BOOK_KEEP_DAYS)).isoformat()
+        log[:] = [x for x in log if str(x.get("at", "")) >= cutoff[:19]]
+        log.append(en)
+        _book_write()
+        book_merge(d, en)
+        _write_locked(json.dumps(d, ensure_ascii=False).encode())
+    return book_reply(en, t)
+
+
+def book_too_many(ip):
+    now = time.time()
+    with _book_hits_lock:
+        for k in [k for k, v in _book_hits.items() if not v or now - v[-1] > 3600]:
+            del _book_hits[k]
+        hits = [x for x in _book_hits.get(ip, []) if now - x < 3600]
+        if len(hits) >= BOOK_IP_PER_HOUR:
+            _book_hits[ip] = hits
+            return True
+        hits.append(now)
+        _book_hits[ip] = hits
+        return False
 
 
 def ical_for(d, m):
@@ -387,7 +743,7 @@ class Base(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
-    def send_page(self, portal=False):
+    def send_page(self, portal=False, booking=False):
         try:
             with open(APP, "rb") as f:
                 b = f.read()
@@ -395,6 +751,8 @@ class Base(http.server.BaseHTTPRequestHandler):
             return self.send_error(404, "Lipsește Allboard.html din folder")
         if portal:
             b = b.replace(b'<html lang="ro">', b'<html lang="ro" data-mode="portal">', 1)
+        if booking:
+            b = b.replace(b'<html lang="ro">', b'<html lang="ro" data-mode="booking">', 1)
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(b)))
@@ -402,6 +760,8 @@ class Base(http.server.BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
+        if booking:
+            self.send_header("X-Robots-Tag", "noindex")
         self.end_headers()
         self.wfile.write(b)
 
@@ -443,6 +803,11 @@ class Admin(Base):
                 return
             d = load_data()
             return self.send_json(200, d) if d is not None else self.send_json(404, {"error": "Nu există date încă"})
+        if path == "/api/bookings":
+            if not self.api_guard():
+                return
+            with _data_lock:
+                return self.send_json(200, {"items": list(_book_entries())})
         if path == "/api/status":
             if not self.api_guard():
                 return
@@ -508,7 +873,26 @@ class Admin(Base):
 
 
 class Portal(Base):
-    """Portalul echipei: fiecare vede doar ce îl privește."""
+    """Portalul echipei: fiecare vede doar ce îl privește. Tot aici e și pagina publică de rezervări."""
+
+    def book_post(self):
+        if book_too_many(self.ip()):
+            return self.send_json(429, {"error": "Prea multe încercări. Mai încearcă peste o oră."})
+        # JSON obligatoriu: un formular de pe alt site nu poate trimite așa ceva fără permisiunea noastră
+        if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
+            return self.send_json(415, {"error": "Cerere invalidă"})
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if n <= 0 or n > BOOK_MAX_BODY:
+                return self.send_json(413, {"error": "Cerere prea mare"})
+            req = json.loads(self.rfile.read(n))
+            if isinstance(req, dict) and req.get("website"):  # câmp ascuns: îl completează doar roboții
+                return self.send_json(200, {"ok": True, "state": "confirmata"})
+            return self.send_json(200, book_commit(req))
+        except BookError as e:
+            return self.send_json(e.code, {"error": e.msg})
+        except ValueError:
+            return self.send_json(400, {"error": "Cerere invalidă"})
 
     def ip(self):
         return self.headers.get("Cf-Connecting-Ip") or self.client_address[0]
@@ -531,6 +915,17 @@ class Portal(Base):
         path = self.path.split("?")[0]
         if path in ("/", "/portal"):
             return self.send_page(portal=True)
+        if path == "/rezerva":
+            return self.send_page(booking=True)
+        if path == "/b/api/config":
+            return self.send_json(200, booking_public(load_data() or {}))
+        if path == "/b/api/slots":
+            q = urllib.parse.parse_qs(self.path.partition("?")[2])
+            d = load_data() or {}
+            t = book_type(d, (q.get("type") or [""])[0]) if (d.get("booking") or {}).get("enabled") else None
+            if not t:
+                return self.send_json(404, {"error": "Tipul de programare nu e disponibil"})
+            return self.send_json(200, {"days": book_slots(d, t, (q.get("city") or [""])[0])})
         if path == "/p/api/brand":
             d = load_data() or {}
             b = d.get("brand") or {}
@@ -556,6 +951,8 @@ class Portal(Base):
 
     def do_POST(self):
         path = self.path.split("?")[0]
+        if path == "/b/api/rezerva":
+            return self.book_post()
         if path == "/p/api/login":
             ip = self.ip()
             if too_many_fails(ip):
