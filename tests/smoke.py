@@ -646,6 +646,165 @@ def test_automations(pw):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_availability(pw):
+    """Disponibilitatea: colaboratorul o trece în portal, Alex o vede, iar pagina de rezervări o respectă."""
+    tmp, srv = start_server()
+    b = pw.chromium.launch()
+    try:
+        for _ in range(50):
+            if status(f"http://127.0.0.1:{ADMIN}/api/ping", {"X-Cadru": "1"}) == 200:
+                break
+            time.sleep(0.1)
+        ctx = b.new_context(viewport={"width": 1400, "height": 900})
+        adm = ctx.new_page()
+        errs = []
+        watch(adm, errs, "admin")
+        adm.goto(f"http://127.0.0.1:{ADMIN}/")
+        adm.click("[data-a=server-fresh]")
+        adm.wait_for_selector("#app:not([hidden])")
+        for _ in range(30):
+            if admin_get():
+                break
+            time.sleep(0.1)
+        d = admin_get()
+
+        # migrare: un fișier fără disponibilitate primește un obiect gol
+        d.pop("avail", None)
+        admin_put(d)
+        adm.reload()
+        adm.wait_for_selector("#app:not([hidden])")
+        check(adm.evaluate("D.avail&&typeof D.avail==='object'&&!Array.isArray(D.avail)"), "disponibilitate: un fișier vechi primește D.avail")
+
+        salt = b"0123456789abcdef"
+        auth = {"salt": base64.b64encode(salt).decode(), "hash": base64.b64encode(hashlib.pbkdf2_hmac("sha256", b"parola", salt, 1000, dklen=32)).decode(), "iter": 1000, "v": "1"}
+        d = admin_get()
+        d["me"] = "alex"
+        d["team"] = [{"id": "alex", "name": "Alex", "loc": "Timișoara", "cap": 40, "login": "alex"},
+                     {"id": "vlad", "name": "Vlad", "loc": "Timișoara", "cap": 40, "login": "vlad", "auth": auth},
+                     {"id": "bogdan", "name": "Bogdan", "loc": "Timișoara", "cap": 40, "login": "bogdan", "auth": dict(auth, v="2")}]
+        d["booking"].update(enabled=True, buffer=0, horizon=30, notice=0, days=[{"on": True, "start": "09:00", "end": "18:00"} for _ in range(7)])
+        for t in d["booking"]["types"]:
+            t["people"] = ["vlad"]
+        d["events"] = []
+        admin_put(d)
+        adm.reload()
+        adm.wait_for_selector("#app:not([hidden])")
+
+        target = dt.date.today() + dt.timedelta(days=3)
+        wk = (target - dt.timedelta(days=target.weekday())).isoformat()
+        week_now = (dt.date.today() - dt.timedelta(days=dt.date.today().weekday())).isoformat()
+        days = [{"on": False} for _ in range(7)]
+        days[target.weekday()] = {"on": True, "start": "14:00", "end": "16:00"}
+
+        def opener_for(user):
+            op = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor())
+            op.open(urllib.request.Request(pub("/p/api/login"), data=json.dumps({"user": user, "pass": "parola"}).encode(), headers={"Content-Type": "application/json"}), timeout=5)
+            return op
+
+        def post(op, body, ctype="application/json"):
+            req = urllib.request.Request(pub("/p/api/disponibilitate"), data=json.dumps(body).encode(), headers={"Content-Type": ctype}, method="POST")
+            try:
+                with op.open(req, timeout=5) as r:
+                    return r.status, json.load(r)
+            except urllib.error.HTTPError as e:
+                return e.code, None
+
+        anon = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        check(post(anon, {"week": wk, "days": days})[0] == 401, "disponibilitate: fără login nu se poate trimite")
+        vlad = opener_for("vlad")
+        check(post(vlad, {"week": wk, "days": days}, "text/plain")[0] == 415, "disponibilitate: refuză formularele de pe alt site")
+        check(post(vlad, {"week": "2020-01-06", "days": days})[0] == 400, "disponibilitate: doar săptămâna asta și următoarea")
+        bad = [dict(x) for x in days]
+        bad[target.weekday()] = {"on": True, "start": "16:00", "end": "14:00"}
+        check(post(vlad, {"week": wk, "days": bad})[0] == 400, "disponibilitate: ora de final după cea de început")
+        code, r = post(vlad, {"week": wk, "days": days, "note": "doar <b>online</b>"})
+        check(code == 200 and r["avail"][wk]["days"][target.weekday()] == {"on": True, "start": "14:00", "end": "16:00"}, "disponibilitate: colaboratorul își trimite săptămâna")
+
+        me = json.load(vlad.open(pub("/p/api/me"), timeout=5))
+        check(set(me["avail"]) == {wk}, "disponibilitate: portalul îi arată doar disponibilitatea lui")
+        bogdan = opener_for("bogdan")
+        me_b = json.load(bogdan.open(pub("/p/api/me"), timeout=5))
+        check(me_b["avail"] == {}, "disponibilitate: alt colaborator nu vede disponibilitatea lui Vlad")
+        check(status(f"http://127.0.0.1:{ADMIN}/api/disponibilitate") == 403, "disponibilitate: API-ul admin cere antetul aplicației")
+        check(status(pub("/api/disponibilitate"), {"X-Cadru": "1"}) != 200, "disponibilitate: portalul nu expune disponibilitatea tuturor")
+
+        # pagina de rezervări respectă intervalul
+        code, sl = http(pub("/b/api/slots?type=call"))
+        times = next((x["times"] for x in sl["days"] if x["date"] == target.isoformat()), [])
+        check(times and times[0] == "14:00" and times[-1] == "15:30", f"disponibilitate: în ziua trecută apar doar orele 14–16 ({times[:3]}…)")
+        other = [x for x in sl["days"] if wk <= x["date"] <= (dt.date.fromisoformat(wk) + dt.timedelta(days=6)).isoformat() and x["date"] != target.isoformat()]
+        check(not other, "disponibilitate: zilele bifate ca indisponibile nu apar pe pagina de rezervări")
+        check(book(type="call", date=target.isoformat(), start="10:00", name="Ana", email="ana@x.ro")[0] == 409, "disponibilitate: o rezervare în afara intervalului e refuzată")
+        check(book(type="call", date=target.isoformat(), start="14:30", name="Ana", email="ana@x.ro")[0] == 200, "disponibilitate: o rezervare în interval trece")
+
+        # tab-ul lui Alex are o copie veche: salvarea lui nu șterge disponibilitatea
+        stale = adm.evaluate("JSON.parse(JSON.stringify(D))")
+        stale["avail"] = {}
+        admin_put(stale)
+        check(admin_get().get("avail", {}).get("vlad", {}).get(wk), "disponibilitate: o salvare din aplicație nu o șterge")
+
+        # Alex o vede în aplicație: pe cardul din Echipă și la programare
+        adm.evaluate("availPoll()")
+        adm.wait_for_function("D.avail&&D.avail.vlad")
+        if wk == week_now:
+            adm.evaluate("go('echipa')")
+            check(adm.locator(".avwk").count() == 1 and "Disponibilitate" in adm.inner_text(".team"), "disponibilitate: apare pe cardul lui Vlad în Echipă")
+        ok_in = adm.evaluate(f"availMiss('vlad',{{date:'{target.isoformat()}',start:'14:00',end:'15:00'}})")
+        ko = adm.evaluate(f"availMiss('vlad',{{date:'{target.isoformat()}',start:'10:00',end:'11:00'}})")
+        check(ok_in == "" and "14:00–16:00" in ko, "disponibilitate: programarea în afara intervalului e semnalată")
+        adm.evaluate(f"openEvent({{title:'Test',type:'intalnire',date:'{target.isoformat()}',start:'10:00',end:'11:00',loc:'Online',people:['vlad']}})")
+        check("În afara disponibilității" in adm.inner_text("#conflict") and adm.inner_text("#ev-save").strip() == "Salvează oricum", "disponibilitate: fereastra de programare avertizează")
+        adm.evaluate("closeModal()")
+        check(not errs, "disponibilitate: aplicația fără erori" + ("" if not errs else ": " + " | ".join(errs[:5])))
+
+        # portalul, pe telefon, în ambele teme
+        for scheme in ("light", "dark"):
+            pc = b.new_context(viewport={"width": 390, "height": 844}, color_scheme=scheme)
+            pg = pc.new_page()
+            perr = []
+            watch(pg, perr, "portal")
+            pg.goto(pub("/"))
+            for _ in range(3):  # formularul de login poate apărea înainte să fie gata pagina
+                pg.fill("#p-user", "bogdan")
+                pg.fill("#p-pass", "parola")
+                pg.click("#p-go")
+                try:
+                    pg.wait_for_selector("#portal:not([hidden]) .tabs", timeout=5000)
+                    break
+                except Exception:
+                    pass
+            check(pg.locator(".avnudge").count() == 1, f"portal {scheme}: îl roagă să-și treacă disponibilitatea")
+            pg.click("[data-a=p-tab][data-tab=disp]")
+            pg.wait_for_selector(".avform")
+            check(pg.locator(".avrow").count() == 7, f"portal {scheme}: șapte zile de completat")
+            check(pg.evaluate("document.documentElement.scrollWidth") <= 390, f"portal {scheme}: fără scroll orizontal pe telefon")
+            pg.click("[data-a=p-avw][data-n='1']")
+            nxt = (dt.date.fromisoformat(week_now) + dt.timedelta(days=7)).isoformat()
+            check(pg.evaluate("PT.avw") == nxt, f"portal {scheme}: trece la săptămâna viitoare")
+            pg.locator(".avrow").nth(6).locator("input[type=checkbox]").check()
+            pg.fill("#av-note", "test")
+            pg.click("[data-a=p-av-save]")
+            pg.wait_for_function(f"D.avail&&D.avail['{nxt}']")
+            saved = admin_get()["avail"]["bogdan"][nxt]
+            check(saved["days"][6]["on"] is True and saved["days"][0]["on"] is True and saved["note"] == "test", f"portal {scheme}: disponibilitatea ajunge în datele studioului")
+            check(not perr, f"portal {scheme}: fără erori" + ("" if not perr else ": " + " | ".join(perr[:5])))
+            pc.close()
+        for scheme in ("light", "dark"):
+            mc = b.new_context(viewport={"width": 390, "height": 844}, color_scheme=scheme)
+            mp = mc.new_page()
+            mp.goto(f"http://127.0.0.1:{ADMIN}/")
+            mp.wait_for_selector("#app:not([hidden])")
+            mp.evaluate("availPoll().then(()=>go('echipa'))")
+            time.sleep(0.4)
+            check(mp.evaluate("document.documentElement.scrollWidth") <= 390, f"Echipă {scheme}: fără scroll orizontal pe telefon")
+            mc.close()
+        b.close()
+    finally:
+        srv.terminate()
+        srv.wait(timeout=5)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def test_mvp(pw):
     r = subprocess.run([sys.executable, os.path.join(ROOT, "mvp", "build_mvp.py")], capture_output=True, text=True)
     check(r.returncode == 0, "MVP-ul se construiește" + ("" if r.returncode == 0 else ": " + r.stderr[-400:]))
@@ -678,6 +837,12 @@ def test_mvp(pw):
     pg.evaluate("UI.setTab='auto';go('setari');A['crule-new']()")
     check(pg.locator(".rule .switch").count() == 5 and pg.locator("#rf-when").count() == 1, "MVP: automatizările se pot personaliza și în demo")
     pg.evaluate("closeModal()")
+    pg.evaluate("go('echipa')")
+    check(pg.locator(".avwk").count() >= 1, "MVP: disponibilitatea apare în Echipă")
+    pg.evaluate("A['demo-portal']({id:'radu'});A['p-tab']({tab:'disp'})")
+    pg.click("[data-a=p-av-save]")
+    pg.wait_for_function("DEMO_ADMIN.avail.radu")
+    pg.evaluate("A['demo-portal-exit']()")
     check(not errs, "MVP: toți pașii demo fără erori" + ("" if not errs else ": " + " | ".join(errs[:5])))
 
     m = b.new_page(viewport={"width": 390, "height": 844})
@@ -692,6 +857,7 @@ if __name__ == "__main__":
         test_server_and_app(pw)
         test_booking(pw)
         test_automations(pw)
+        test_availability(pw)
         test_mvp(pw)
     print()
     print("Totul e în regulă." if not fails else f"{len(fails)} verificări au eșuat.")

@@ -82,6 +82,7 @@ dist/                     rezultate construite (ignorat de git)
 - **Contracte:** template-uri cu câmpuri proprii (`customFields`).
 - **Email:** template-uri și automatizări (`rules`).
 - **Echipă:** colaboratori pe PFA, tarife și portalul echipei.
+- **Disponibilitate:** `D.avail[pid][luniSăptămânii]`, trecută de colaborator în portal (săptămâna în curs și următoarea). O scrie doar serverul (`avail_commit`); `save_data()` păstrează mereu varianta din fișier, ca aplicația să n-o suprascrie. Pagina de rezervări o respectă (`avail_window`), iar aplicația avertizează la programare (`availMiss`).
 - **Echipamente:** `gear` și `gearBookings`, cu rezervare per proiect, stări rezervat/predat/returnat, conflicte în `gearAlerts()` și import CSV.
 - **Financiar:**
   - facturi, încasări, plăți către colaboratori, cheltuieli;

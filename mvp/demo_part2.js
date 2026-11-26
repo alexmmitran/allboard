@@ -17,6 +17,7 @@
  D.clientReqs=[
   {id:uid(),dealId:fit.id,kind:'cerere',sub:'Modificare de program',text:'Putem muta filmarea de săptămâna viitoare de joi pe vineri dimineață? Avem o clasă nouă de yoga.',at:stamp(ago(0)),status:'nou'},
   {id:uid(),dealId:brut.id,kind:'feedback',item:'Reels · luna trecută',stars:5,text:'Reel-ul cu cozonacul a adus cele mai multe comenzi de până acum!',at:stamp(ago(4)),status:'vazut'}];
+ demoAvail();
  return D;
 }
 /* ---------- a doua firmă demo: evenimente ---------- */
@@ -102,7 +103,14 @@ function demoSeedEvents(){
  for(let n=-3;n<=0;n++){const k=mk(n);[['Chirie și utilități','Chirie depozit',1800,'05'],['Transport și deplasări','Combustibil dubă',950,'15'],['Contabilitate și juridic','Contabilitate',500,'10'],['Echipament','Consumabile: baterii, bandă, gel lumini',380,'18']].forEach(([category,supplier,amount,dd])=>{const date=day(k,dd);if(date<=t)D.expenses.push({id:uid(),date,category,supplier,amount,note:''})})}
  D.clientReqs=[{id:uid(),dealId:nunta.id,kind:'cerere',sub:'Întrebare',text:'Putem adăuga o melodie surpriză pentru intrarea mirilor? V-am trimis linkul pe email.',at:stamp(t),status:'nou'},
   {id:uid(),dealId:gala.id,kind:'feedback',item:'Gala Antreprenorilor Cluj',stars:5,text:'Sunetul a fost impecabil, iar ecranul a arătat superb.',at:stamp(ago(17)),status:'vazut'}];
+ demoAvail();
  return D;
+}
+/* disponibilitatea trecută de colaboratori în portal: toți, mai puțin ultimul, ca să se vadă și cazul „netrecută” */
+function demoAvail(){
+ const ws=weekStart(today()),pat=[['09:00','18:00'],['10:00','19:00'],['08:30','16:00']];
+ D.avail={};D.team.filter(m=>m.id!==D.me).slice(0,-1).forEach((m,k)=>{const[a,b]=pat[k%pat.length];
+  D.avail[m.id]={[ws]:{days:Array.from({length:7},(_,i)=>i===(2+k)%5||i===6?{on:false,start:'',end:''}:{on:true,start:i===5?'10:00':a,end:i===5?'14:00':b}),note:k===0?'Vineri după 16 pot doar montaj de acasă.':'',at:new Date(Date.now()-(k+1)*36e5*20).toISOString()}}});
 }
 /* portalul unui colaborator, calculat în browser (în aplicația reală îl dă serverul de pe laptop) */
 function portalViewJS(src,pid){
@@ -120,7 +128,7 @@ function portalViewJS(src,pid){
   retainers:(src.retainers||[]).map(r=>{const cycles={};Object.entries(r.cycles||{}).forEach(([k,c])=>{const its=c.items.filter(i=>i.editor===pid);if(its.length)cycles[k]={items:its,closed:c.closed}});return Object.keys(cycles).length||r.team.includes(pid)?Object.assign({},r,{cycles}):null}).filter(Boolean),
   gear:[...new Set([...mine,...shared].map(b=>b.gid))].map(id=>({id,name:gAll[id].name,cat:gAll[id].cat,serial:gAll[id].serial})),
   gearBookings:mine.map(b=>Object.assign({},b,{ref:bookRef(b)})),gearOnShoots:[...shared,...mine],
-  deals:[],contracts:[],emails:[],icalToken:'',brand:src.brand,payouts:(src.payouts||[]).filter(p=>p.pid===pid)};
+  deals:[],contracts:[],emails:[],icalToken:'',avail:(src.avail||{})[pid]||{},brand:src.brand,payouts:(src.payouts||[]).filter(p=>p.pid===pid)};
 }
 function demoDocModal(html,title){UI.modal={kind:'doc',html,title:title||'Document'};renderModal()}
 function mDoc(m){return`<div class="modal-h"><div><p class="eyebrow">Previzualizare</p><h2>${esc(m.title)}</h2></div><button class="icon-btn" data-a="close-modal" aria-label="Închide">${ic('x')}</button></div><div class="modal-b"><div id="docHost" style="background:#fff;border-radius:8px;color:#111"></div></div><div class="modal-f"><span class="note">În aplicația de pe laptop, documentul se deschide gata de printat sau salvat ca PDF.</span><span></span></div>`}

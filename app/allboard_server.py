@@ -33,7 +33,7 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
-BUILD = "2026-11-04-2"
+BUILD = "2026-11-26-1"
 # porturile pot fi schimbate doar pentru teste (tests/smoke.py), ca să nu atingă Allboard-ul pornit pe laptop
 ADMIN_PORT = int(os.environ.get("ALLBOARD_ADMIN_PORT", "8787"))
 PORTAL_PORT = int(os.environ.get("ALLBOARD_PORTAL_PORT", "8788"))
@@ -58,17 +58,22 @@ _anaf_last = [0.0]
 _cache = {"mtime": None, "data": None}
 
 
+def _read_locked():
+    """Datele din fișier, cu cache. Se apelează doar cu _data_lock luat."""
+    try:
+        m = os.path.getmtime(DATA)
+    except OSError:
+        return None
+    if _cache["mtime"] != m:
+        with open(DATA, encoding="utf-8") as f:
+            _cache["data"] = json.load(f)
+        _cache["mtime"] = m
+    return _cache["data"]
+
+
 def load_data():
     with _data_lock:
-        try:
-            m = os.path.getmtime(DATA)
-        except OSError:
-            return None
-        if _cache["mtime"] != m:
-            with open(DATA, encoding="utf-8") as f:
-                _cache["data"] = json.load(f)
-            _cache["mtime"] = m
-        return _cache["data"]
+        return _read_locked()
 
 
 def _write_locked(raw: bytes):
@@ -96,6 +101,14 @@ def save_data(raw: bytes):
         changed = False
         for en in _book_entries():
             changed = book_merge(data, en) or changed
+        # disponibilitatea o scriu doar colaboratorii, din portal: aplicația nu are voie s-o suprascrie cu o copie veche
+        try:
+            cur = _read_locked()
+        except (OSError, ValueError):
+            cur = None
+        if isinstance(cur, dict) and "avail" in cur and data.get("avail") != cur["avail"]:
+            data["avail"] = cur["avail"]
+            changed = True
         _write_locked(json.dumps(data, ensure_ascii=False).encode() if changed else raw)
 
 
@@ -255,12 +268,93 @@ def portal_view(d, pid):
         "locations": d.get("locations", []),
         "events": events, "projects": projects, "retainers": retainers, "deals": [], "contracts": [], "emails": [],
         "icalToken": me.get("icalToken", ""),
+        "avail": (d.get("avail") or {}).get(pid) or {},
         "brand": {k: (d.get("brand") or {}).get(k, "") for k in ("logo", "logoDark", "accent", "font")},
         "payouts": [{k: p.get(k, "") for k in ("id", "pid", "month", "date", "amount", "ref")} for p in d.get("payouts", []) if p.get("pid") == pid],
         "gear": list(gear_out.values()),
         "gearBookings": [{k: b.get(k, "") for k in ("id", "gid", "projectId", "from", "to", "state", "note", "who")} | {"ref": gref(b)} for b in my_books],
         "gearOnShoots": [{k: b.get(k, "") for k in ("id", "gid", "projectId", "from", "to", "state")} for b in shared_books + my_books],
     }
+
+
+# ---------------------------------------------------------------- disponibilitatea colaboratorilor
+# D.avail = {pid: {"2026-11-23": {"days": [{"on": True, "start": "10:00", "end": "18:00"}, ... 7 zile], "note": "", "at": "..."}}}
+# Cheia e lunea săptămânii. O scrie doar colaboratorul, din portal; serverul o păstrează la fiecare salvare a aplicației.
+AVAIL_KEEP_WEEKS = 8
+AVAIL_MAX_BODY = 4096
+
+
+def week_of(date):
+    return date - dt.timedelta(days=date.weekday())
+
+
+def avail_weeks(today=None):
+    """Săptămânile pe care le poate completa un colaborator: cea în curs și următoarea."""
+    w = week_of(today or dt.date.today())
+    return [w.isoformat(), (w + dt.timedelta(days=7)).isoformat()]
+
+
+def avail_clean(req):
+    if not isinstance(req, dict):
+        raise BookError(400, "Cerere invalidă")
+    week = str(req.get("week") or "")
+    if week not in avail_weeks():
+        raise BookError(400, "Poți completa doar săptămâna asta și pe următoarea")
+    days = req.get("days")
+    if not isinstance(days, list) or len(days) != 7:
+        raise BookError(400, "Cerere invalidă")
+    out = []
+    for i, x in enumerate(days):
+        if not isinstance(x, dict) or not x.get("on"):
+            out.append({"on": False, "start": "", "end": ""})
+            continue
+        try:
+            a, b = _min(x.get("start")), _min(x.get("end"))
+        except (AttributeError, TypeError, ValueError):
+            raise BookError(400, "Ora nu e corectă")
+        if not (0 <= a < b <= 1440):
+            raise BookError(400, f"{DOWL_RO[i]}: ora de final trebuie să fie după ora de început")
+        out.append({"on": True, "start": _hhmm(a), "end": _hhmm(b)})
+    note = re.sub(r"[\x00-\x09\x0b-\x1f\x7f]+", " ", str(req.get("note") or "")).strip()[:300]
+    return week, {"days": out, "note": note, "at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")}
+
+
+DOWL_RO = ["Luni", "Marți", "Miercuri", "Joi", "Vineri", "Sâmbătă", "Duminică"]
+
+
+def avail_commit(pid, req):
+    week, entry = avail_clean(req)
+    oldest = (week_of(dt.date.today()) - dt.timedelta(weeks=AVAIL_KEEP_WEEKS)).isoformat()
+    with _data_lock:
+        try:
+            with open(DATA, encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            raise BookError(503, "Studioul nu e disponibil acum")
+        if not any(m.get("id") == pid for m in d.get("team", [])):
+            raise BookError(401, "Nu ești logat")
+        av = d.get("avail") if isinstance(d.get("avail"), dict) else {}
+        mine = {k: v for k, v in (av.get(pid) or {}).items() if k >= oldest}
+        mine[week] = entry
+        av[pid] = mine
+        d["avail"] = av
+        _write_locked(json.dumps(d, ensure_ascii=False).encode())
+    return mine
+
+
+def avail_window(d, pid, date):
+    """None: omul nu și-a trecut disponibilitatea pe săptămâna asta (merge ca până acum).
+    False: nu e disponibil în ziua asta. Altfel: (început, sfârșit) în minute."""
+    w = ((d.get("avail") or {}).get(pid) or {}).get(week_of(date).isoformat())
+    if not isinstance(w, dict) or not isinstance(w.get("days"), list) or len(w["days"]) != 7:
+        return None
+    day = w["days"][date.weekday()] or {}
+    if not day.get("on"):
+        return False
+    try:
+        return _min(day["start"]), _min(day["end"])
+    except (KeyError, ValueError, AttributeError):
+        return False
 
 
 # ---------------------------------------------------------------- pagina publică de rezervări
@@ -412,13 +506,17 @@ def book_limits(cfg):
     return num("buffer", 15), min(num("horizon", 30), BOOK_MAX_DAYS), num("notice", 24)
 
 
-def book_free_people(cfg, busy, eligible, date, start, dur):
-    """Cine e liber pe interval, ținând cont de timpul-tampon. Primul pe listă e cel mai liber în acea zi."""
+def book_free_people(cfg, busy, eligible, date, start, dur, d=None):
+    """Cine e liber pe interval, ținând cont de timpul-tampon și de disponibilitatea trecută în portal.
+    Primul pe listă e cel mai liber în acea zi."""
     buf = book_limits(cfg)[0]
     end = start + dur
     key = date.isoformat()
     free = []
     for pid in eligible:
+        win = avail_window(d or {}, pid, date)
+        if win is False or (win and not (win[0] <= start and end <= win[1])):
+            continue
         spans = busy.get(pid, {}).get(key, [])
         if not any(start < b + buf and a < end + buf for a, b in spans):
             free.append((sum(b - a for a, b in spans), len(free), pid))
@@ -446,7 +544,7 @@ def book_slots(d, t, city, now=None):
         for s in range(win[0], win[1] - dur + 1, 30):
             if dt.datetime.combine(date, dt.time(s // 60, s % 60)) < earliest:
                 continue
-            if len(book_free_people(cfg, busy, eligible, date, s, dur)) >= need:
+            if len(book_free_people(cfg, busy, eligible, date, s, dur, d)) >= need:
                 times.append(_hhmm(s))
         if times:
             out.append({"date": date.isoformat(), "times": times})
@@ -580,7 +678,7 @@ def book_commit(req, now=None):
             raise taken
         if when < now + dt.timedelta(hours=notice) or date > now.date() + dt.timedelta(days=horizon):
             raise taken
-        free = book_free_people(cfg, book_busy(d), book_eligible(d, t, city), date, start, dur)
+        free = book_free_people(cfg, book_busy(d), book_eligible(d, t, city), date, start, dur, d)
         need = book_need(t)
         if len(free) < need:
             raise taken
@@ -808,6 +906,10 @@ class Admin(Base):
                 return
             with _data_lock:
                 return self.send_json(200, {"items": list(_book_entries())})
+        if path == "/api/disponibilitate":
+            if not self.api_guard():
+                return
+            return self.send_json(200, {"avail": (load_data() or {}).get("avail") or {}})
         if path == "/api/status":
             if not self.api_guard():
                 return
@@ -970,6 +1072,21 @@ class Portal(Base):
                 return self.send_json(401, {"error": "Utilizator sau parolă greșită"})
             tok = sess_new(m["id"], m["auth"].get("v"))
             return self.send_json(200, {"ok": True}, self.cookie(tok, SESSION_DAYS * 86400))
+        if path == "/p/api/disponibilitate":
+            d, m = member_for_session(sess_get(self.token()))
+            if not m:
+                return self.send_json(401, {"error": "Sesiunea a expirat. Intră din nou."})
+            if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
+                return self.send_json(415, {"error": "Cerere invalidă"})
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                if n <= 0 or n > AVAIL_MAX_BODY:
+                    return self.send_json(413, {"error": "Cerere prea mare"})
+                return self.send_json(200, {"ok": True, "avail": avail_commit(m["id"], json.loads(self.rfile.read(n)))})
+            except BookError as e:
+                return self.send_json(e.code, {"error": e.msg})
+            except ValueError:
+                return self.send_json(400, {"error": "Cerere invalidă"})
         if path == "/p/api/logout":
             sess_drop(self.token())
             return self.send_json(200, {"ok": True}, self.cookie("", 0))

@@ -73,6 +73,8 @@ rep("'print-contract':ds=>{const c=D.contracts.find(x=>x.id===ds.id);const w=win
 rep("  const w=window.open(url,'_blank');","  const w=DEMO?{}:window.open(url,'_blank');")
 rep("$('#portal').innerHTML=`<header class=\"pt-h\">","$('#portal').innerHTML=`${DEMO_ADMIN?`<div class=\"demo-bar\"><span>Vezi portalul așa cum îl vede <b>${esc(me.name)}</b>, pe telefon</span><button class=\"btn sm\" data-a=\"demo-portal-exit\">Înapoi la aplicație</button></div>`:''}<header class=\"pt-h\">")
 rep("'p-logout':async()=>{try{","'p-logout':async()=>{if(DEMO_ADMIN)return A['demo-portal-exit']();try{")
+# disponibilitatea trimisă din portalul demo ajunge în datele demo, nu la un server
+rep("async function pAvailPost(body){\n","async function pAvailPost(body){\n if(DEMO_ADMIN){const av=DEMO_ADMIN.avail=DEMO_ADMIN.avail||{};const mine=Object.assign({},av[D.me]);mine[body.week]={days:JSON.parse(JSON.stringify(body.days)),note:body.note,at:new Date().toISOString()};av[D.me]=mine;return{status:200,ok:true,j:{avail:mine}}}\n")
 rep("out.push(...gearAlerts());","out.push(...gearAlerts());if(DEMO)out.push(...demoClientAlerts());")
 DEMO_ACTIONS=r""" 'demo-hide':()=>{UI.demoHide=true;render()},
  'demo-reset':(ds,b)=>{if(!armBtn(b,'Apasă din nou ca să readuci demo-ul la început'))return;UI.view='azi';UI.drawer=null;UI.modal=null;UI.demoHide=false;CP=null;demoSeed();FS.status='demo';applyBrand();renderModal();render();toast('Demo-ul a fost resetat')},
