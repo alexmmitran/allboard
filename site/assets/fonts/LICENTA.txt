@@ -1,0 +1,3 @@
+Outfit, DM Sans și DM Mono sunt publicate sub SIL Open Font License 1.1
+(https://openfontlicense.org). Fișierele woff2 sunt luate de pe Google Fonts
+și găzduite aici, ca vizitatorii site-ului să nu încarce nimic de la Google.

@@ -28,7 +28,15 @@ studiu/formular_studiu_LinkedIn.gs  Google Apps Script care creează formularul 
 docs/                     specificații pentru funcții decise, dar neconstruite încă:
   integrare-meta-lead-ads.md  formularele Meta Lead Ads direct în CRM (doar în versiunea cloud)
   site-prezentare.md      instrucțiunile pentru site-ul public (5 pagini), din designul din site/design/
-site/design/              designul aprobat al site-ului public (fișiere .dc.html exportate de pe canvas; referință, nu se modifică)
+site/                     site-ul public de prezentare (separat de app/)
+  design/                 designul aprobat (fișiere .dc.html exportate de pe canvas; referință, nu se modifică)
+  src/                    paginile (doar conținutul) și _partials/ (head, header, footer)
+  assets/                 site.css, site.js, fonturile locale, logo și imagini
+  forms/inscriere_beta.gs Apps Script care primește înscrierile în beta într-un Google Sheet
+  DE-COMPLETAT.md         generat la build: tot ce mai apare între [ ] pe site
+scripts/build_site.py     construiește site-ul în dist/site/ (are constantele DOMENIU, FIRMA, CUI, EMAIL, FORM_ENDPOINT, DEMO_URL)
+scripts/site_imagini.py   regenerează og-image.png și favicon-urile (Playwright)
+tests/site_smoke.py       test Playwright pentru site
 dist/                     rezultate construite (ignorat de git)
 ```
 
@@ -41,6 +49,8 @@ dist/                     rezultate construite (ignorat de git)
   - Rulează-l după orice modificare.
 - **Construiește MVP-ul:** `python3 mvp/build_mvp.py`.
 - **Fă pachetul pentru SpaceSheep:** `python3 scripts/pachet_spacesheep.py`.
+- **Construiește site-ul:** `python3 scripts/build_site.py` (cu `--serve`, îl deschide la http://127.0.0.1:8800).
+- **Testează site-ul:** `python3 tests/site_smoke.py`. Face și capturi în `dist/site-screenshots/`.
 
 ## Arhitectura aplicației (app/Allboard.html)
 
