@@ -1,6 +1,6 @@
 # Serviciul Railway „site”: site-ul public de prezentare (pagini statice, fără date reale).
 # Aplicația reală (app/allboard_server.py) NU rulează aici: n-are încă login pentru admin.
-# Configurația serviciului: railway.json. Instrucțiuni: docs/deploy-railway.md
+# Railway îl folosește implicit (railway.json). Instrucțiuni: docs/deploy-railway.md
 FROM python:3.12-slim
 
 # Se pot schimba din Railway → Variables (se aplică la următorul build).

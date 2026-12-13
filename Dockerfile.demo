@@ -1,7 +1,7 @@
 # Serviciul Railway „demo” (opțional): demo-ul MVP pentru investitori, cu date fictive.
 # Se construiește din app/Allboard.html + mvp/ cu mvp/build_mvp.py. Serverul aplicației
 # (app/allboard_server.py) nu intră în imagine și nu rulează aici.
-# Configurația serviciului: railway.demo.json. Instrucțiuni: docs/deploy-railway.md
+# Railway îl alege prin variabila RAILWAY_DOCKERFILE_PATH=Dockerfile.demo. Instrucțiuni: docs/deploy-railway.md
 FROM python:3.12-slim
 
 ENV ALLBOARD_SERVICIU=demo \

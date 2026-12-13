@@ -6,8 +6,10 @@ Un proiect Railway, cu două servicii din același repo GitHub:
 
 | Serviciu | Ce servește | Configurație |
 |---|---|---|
-| **site** | Site-ul public, la `/`: cele 5 pagini, plus beta, termeni, confidențialitate și pagina 404. Se construiește cu `scripts/build_site.py` în `dist/site/`. | `railway.json` + `Dockerfile` |
-| **demo** (opțional) | Demo-ul pentru investitori, la `/`: firmele demo Lumen Studio și Pulse Events, cu date fictive. Se construiește cu `mvp/build_mvp.py`. Nimic nu se salvează, iar Google nu îl indexează (`X-Robots-Tag: noindex`). | `railway.demo.json` + `Dockerfile.demo` |
+| **site** | Site-ul public, la `/`: cele 5 pagini, plus beta, termeni, confidențialitate și pagina 404. Se construiește cu `scripts/build_site.py` în `dist/site/`. | `Dockerfile` (implicit) |
+| **demo** (opțional) | Demo-ul pentru investitori, la `/`: firmele demo Lumen Studio și Pulse Events, cu date fictive. Se construiește cu `mvp/build_mvp.py`. Nimic nu se salvează, iar Google nu îl indexează (`X-Robots-Tag: noindex`). | `Dockerfile.demo`, ales cu variabila `RAILWAY_DOCKERFILE_PATH` |
+
+`railway.json` din rădăcina repo-ului se aplică automat **ambelor** servicii, de aceea are doar setările comune: build cu Dockerfile, verificarea `/healthz` și repornirea la eroare. Nu pune în el `dockerfilePath`, altfel și demo-ul ar construi site-ul. Railway a anunțat că fișierele de configurare (config-as-code) merg până la 1 ianuarie 2027; după aceea, aceleași setări se fac din Settings, la fiecare serviciu (Healthcheck Path = `/healthz`).
 
 **Ce NU se publică:** aplicația reală (`app/allboard_server.py`) și datele SpaceSheep. Adminul n-are încă login: e protejat doar pentru că merge numai pe laptop. Ajunge în cloud abia odată cu versiunea cloud din roadmap. Imaginea „demo” ia doar `app/Allboard.html` (pagina, fără server) ca să construiască demo-ul.
 
@@ -18,7 +20,7 @@ Un proiect Railway, cu două servicii din același repo GitHub:
 | `Dockerfile` | Serviciul „site”: rulează `scripts/build_site.py`, apoi pornește serverul cu `ALLBOARD_SERVICIU=site`. |
 | `Dockerfile.demo` | Serviciul „demo”: rulează `mvp/build_mvp.py`, apoi pornește serverul cu `ALLBOARD_SERVICIU=demo`. |
 | `scripts/server_public.py` | Server mic, doar cu biblioteca standard Python. Servește fișierele construite din memorie, comprimate, cu antete de securitate. `/healthz` răspunde „ok”. |
-| `railway.json`, `railway.demo.json` | Îi spun Railway ce Dockerfile folosește fiecare serviciu, să verifice `/healthz` la deploy și ce fișiere declanșează un build nou (`watchPatterns`). |
+| `railway.json` | Setările comune: build cu Dockerfile, verificarea `/healthz` la deploy, repornire la eroare. |
 | `.dockerignore` | Ține pe dinafară datele reale (`*.json`, `backup/`), `.git`, `dist/` și testele. |
 
 **De verificat local, înainte de deploy:**
@@ -49,11 +51,11 @@ Apoi deschizi http://127.0.0.1:8080 (site) și http://127.0.0.1:8081 (demo).
 ### 2. Serviciul „demo” (opțional)
 
 1. În același proiect: **+ Create → GitHub Repo** → același repo. Redenumește serviciul în **demo**.
-2. **Settings → Config-as-code → Railway Config File:** scrii `/railway.demo.json`. Așa folosește `Dockerfile.demo`.
+2. **Variables:** adaugi `RAILWAY_DOCKERFILE_PATH` = `Dockerfile.demo`. Așa construiește demo-ul în loc de site.
 3. **Settings → Networking → Generate Domain.**
 4. Dacă vrei butonul „Încearcă demo-ul” pe site: în serviciul **site**, la **Variables**, pui `ALLBOARD_DEMO_URL` = linkul demo-ului și dai **Redeploy**. Fără variabila asta, butonul e ascuns, iar demo-ul merge doar cu link direct.
 
-La fiecare push pe GitHub, Railway reconstruiește doar serviciul ale cărui fișiere s-au schimbat.
+La fiecare push pe GitHub, Railway reconstruiește ambele servicii.
 
 ## Domeniul propriu (ex. allboard.ro)
 
@@ -66,7 +68,7 @@ La fiecare push pe GitHub, Railway reconstruiește doar serviciul ale cărui fi�
 | `ALLBOARD_DOMENIU` | `https://allboard.ro` | Domeniul folosit în canonical, sitemap și og:image. |
 | `ALLBOARD_DEMO_URL` | gol | Unde duce butonul „Încearcă demo-ul”. Gol = butonul e ascuns. |
 
-`PORT` îl dă Railway singur; nu-l seta. `ALLBOARD_SERVICIU` e fixat în fiecare Dockerfile.
+`PORT` îl dă Railway singur; nu-l seta. `ALLBOARD_SERVICIU` e fixat în fiecare Dockerfile. Serviciul „demo” are o singură variabilă: `RAILWAY_DOCKERFILE_PATH=Dockerfile.demo`.
 
 ## Înainte să-l faci public
 

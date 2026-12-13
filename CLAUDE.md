@@ -39,8 +39,9 @@ scripts/build_site.py     construiește site-ul în dist/site/ (are constantele 
 scripts/site_imagini.py   regenerează og-image.png și favicon-urile (Playwright)
 tests/site_smoke.py       test Playwright pentru site
 scripts/server_public.py  serverul de pe Railway, doar fișiere statice: ALLBOARD_SERVICIU=site (dist/site/) sau demo (demo-ul MVP la /); /healthz
-Dockerfile, railway.json            serviciul Railway „site”
-Dockerfile.demo, railway.demo.json  serviciul Railway „demo” (opțional)
+railway.json                        setări comune ambelor servicii Railway (Dockerfile, /healthz, repornire)
+Dockerfile                          serviciul Railway „site” (implicit)
+Dockerfile.demo                     serviciul Railway „demo”, ales cu variabila RAILWAY_DOCKERFILE_PATH
 .dockerignore                       ține datele reale departe de imagini
 dist/                     rezultate construite (ignorat de git)
 ```

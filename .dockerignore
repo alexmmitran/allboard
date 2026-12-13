@@ -9,7 +9,6 @@ backup
 **/backup
 *.json
 !railway.json
-!railway.demo.json
 .cadru-bin
 **/.cadru-bin
 *.zip
