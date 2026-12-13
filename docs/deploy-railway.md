@@ -1,0 +1,77 @@
+# Allboard pe Railway
+
+## Ce se publică
+
+Un proiect Railway, cu două servicii din același repo GitHub:
+
+| Serviciu | Ce servește | Configurație |
+|---|---|---|
+| **site** | Site-ul public, la `/`: cele 5 pagini, plus beta, termeni, confidențialitate și pagina 404. Se construiește cu `scripts/build_site.py` în `dist/site/`. | `railway.json` + `Dockerfile` |
+| **demo** (opțional) | Demo-ul pentru investitori, la `/`: firmele demo Lumen Studio și Pulse Events, cu date fictive. Se construiește cu `mvp/build_mvp.py`. Nimic nu se salvează, iar Google nu îl indexează (`X-Robots-Tag: noindex`). | `railway.demo.json` + `Dockerfile.demo` |
+
+**Ce NU se publică:** aplicația reală (`app/allboard_server.py`) și datele SpaceSheep. Adminul n-are încă login: e protejat doar pentru că merge numai pe laptop. Ajunge în cloud abia odată cu versiunea cloud din roadmap. Imaginea „demo” ia doar `app/Allboard.html` (pagina, fără server) ca să construiască demo-ul.
+
+## Cum funcționează
+
+| Fișier | Ce face |
+|---|---|
+| `Dockerfile` | Serviciul „site”: rulează `scripts/build_site.py`, apoi pornește serverul cu `ALLBOARD_SERVICIU=site`. |
+| `Dockerfile.demo` | Serviciul „demo”: rulează `mvp/build_mvp.py`, apoi pornește serverul cu `ALLBOARD_SERVICIU=demo`. |
+| `scripts/server_public.py` | Server mic, doar cu biblioteca standard Python. Servește fișierele construite din memorie, comprimate, cu antete de securitate. `/healthz` răspunde „ok”. |
+| `railway.json`, `railway.demo.json` | Îi spun Railway ce Dockerfile folosește fiecare serviciu, să verifice `/healthz` la deploy și ce fișiere declanșează un build nou (`watchPatterns`). |
+| `.dockerignore` | Ține pe dinafară datele reale (`*.json`, `backup/`), `.git`, `dist/` și testele. |
+
+**De verificat local, înainte de deploy:**
+
+```bash
+python3 scripts/build_site.py && python3 mvp/build_mvp.py
+```
+
+```bash
+PORT=8080 python3 scripts/server_public.py
+```
+
+```bash
+ALLBOARD_SERVICIU=demo PORT=8081 python3 scripts/server_public.py
+```
+
+Apoi deschizi http://127.0.0.1:8080 (site) și http://127.0.0.1:8081 (demo).
+
+## Pașii, prima dată
+
+### 1. Serviciul „site”
+
+1. Pe [railway.com](https://railway.com): **New Project → Deploy from GitHub repo** → alegi repo-ul privat `allboard`.
+2. Railway găsește singur `railway.json` și `Dockerfile`. Primul build durează cam un minut. Redenumește serviciul în **site** (Settings → Service Name).
+3. **Settings → Networking → Generate Domain.** Primești un link `….up.railway.app`.
+4. **Variables:** adaugi `ALLBOARD_DOMENIU` = linkul de mai sus, sau domeniul tău. De aici se fac canonical-ul, sitemap-ul și imaginea de distribuire. Apoi **Redeploy**.
+
+### 2. Serviciul „demo” (opțional)
+
+1. În același proiect: **+ Create → GitHub Repo** → același repo. Redenumește serviciul în **demo**.
+2. **Settings → Config-as-code → Railway Config File:** scrii `/railway.demo.json`. Așa folosește `Dockerfile.demo`.
+3. **Settings → Networking → Generate Domain.**
+4. Dacă vrei butonul „Încearcă demo-ul” pe site: în serviciul **site**, la **Variables**, pui `ALLBOARD_DEMO_URL` = linkul demo-ului și dai **Redeploy**. Fără variabila asta, butonul e ascuns, iar demo-ul merge doar cu link direct.
+
+La fiecare push pe GitHub, Railway reconstruiește doar serviciul ale cărui fișiere s-au schimbat.
+
+## Domeniul propriu (ex. allboard.ro)
+
+În serviciul **site**: **Settings → Networking → Custom Domain** → `allboard.ro`. Railway îți dă o înregistrare CNAME, pe care o pui la firma de unde ai cumpărat domeniul. Certificatul HTTPS se face singur. Apoi pui `ALLBOARD_DOMENIU=https://allboard.ro` și dai Redeploy. Pentru demo poți face la fel cu un subdomeniu, de ex. `demo.allboard.ro`.
+
+## Variabile (serviciul „site” → Variables)
+
+| Variabilă | Implicit | Ce face |
+|---|---|---|
+| `ALLBOARD_DOMENIU` | `https://allboard.ro` | Domeniul folosit în canonical, sitemap și og:image. |
+| `ALLBOARD_DEMO_URL` | gol | Unde duce butonul „Încearcă demo-ul”. Gol = butonul e ascuns. |
+
+`PORT` îl dă Railway singur; nu-l seta. `ALLBOARD_SERVICIU` e fixat în fiecare Dockerfile.
+
+## Înainte să-l faci public
+
+Vezi `site/DE-COMPLETAT.md`. Pe scurt:
+
+- **Formularul de beta:** cât timp `FORM_ENDPOINT` e gol în `scripts/build_site.py`, înscrierile nu ajung nicăieri, iar formularul arată un mesaj de eroare. Publici întâi Apps Script-ul din `site/forms/inscriere_beta.gs`.
+- **Datele firmei:** `FIRMA`, `CUI` și `EMAIL` apar încă între paranteze drepte.
+- **Paginile legale** sunt ciorne și trebuie verificate de un jurist.

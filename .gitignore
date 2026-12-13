@@ -8,6 +8,9 @@ cadru-date.json
 backup/
 .cadru-sesiuni.json
 .cadru-bin/
+# documentele cu clienți pe care serverul le salvează lângă aplicație
+app/contracte/
+app/facturi/
 
 # sistem
 .DS_Store

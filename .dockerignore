@@ -1,0 +1,19 @@
+# Nimic din ce e aici nu ajunge pe Railway. Mai ales datele reale de la SpaceSheep.
+.git
+.claude
+.DS_Store
+**/.DS_Store
+__pycache__
+dist
+backup
+**/backup
+*.json
+!railway.json
+!railway.demo.json
+.cadru-bin
+**/.cadru-bin
+*.zip
+docs
+studiu
+tests
+site/design

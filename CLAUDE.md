@@ -28,6 +28,7 @@ studiu/formular_studiu_LinkedIn.gs  Google Apps Script care creează formularul 
 docs/                     specificații pentru funcții decise, dar neconstruite încă:
   integrare-meta-lead-ads.md  formularele Meta Lead Ads direct în CRM (doar în versiunea cloud)
   site-prezentare.md      instrucțiunile pentru site-ul public (5 pagini), din designul din site/design/
+  deploy-railway.md       cum se publică site-ul și demo-ul pe Railway (două servicii)
 site/                     site-ul public de prezentare (separat de app/)
   design/                 designul aprobat (fișiere .dc.html exportate de pe canvas; referință, nu se modifică)
   src/                    paginile (doar conținutul) și _partials/ (head, header, footer)
@@ -37,6 +38,10 @@ site/                     site-ul public de prezentare (separat de app/)
 scripts/build_site.py     construiește site-ul în dist/site/ (are constantele DOMENIU, FIRMA, CUI, EMAIL, FORM_ENDPOINT, DEMO_URL)
 scripts/site_imagini.py   regenerează og-image.png și favicon-urile (Playwright)
 tests/site_smoke.py       test Playwright pentru site
+scripts/server_public.py  serverul de pe Railway, doar fișiere statice: ALLBOARD_SERVICIU=site (dist/site/) sau demo (demo-ul MVP la /); /healthz
+Dockerfile, railway.json            serviciul Railway „site”
+Dockerfile.demo, railway.demo.json  serviciul Railway „demo” (opțional)
+.dockerignore                       ține datele reale departe de imagini
 dist/                     rezultate construite (ignorat de git)
 ```
 
@@ -51,6 +56,7 @@ dist/                     rezultate construite (ignorat de git)
 - **Fă pachetul pentru SpaceSheep:** `python3 scripts/pachet_spacesheep.py`.
 - **Construiește site-ul:** `python3 scripts/build_site.py` (cu `--serve`, îl deschide la http://127.0.0.1:8800).
 - **Testează site-ul:** `python3 tests/site_smoke.py`. Face și capturi în `dist/site-screenshots/`.
+- **Site + demo ca pe Railway, local:** după cele două build-uri, `PORT=8080 python3 scripts/server_public.py` (site) și `ALLBOARD_SERVICIU=demo PORT=8081 python3 scripts/server_public.py` (demo). Pașii de deploy sunt în `docs/deploy-railway.md`. Pe Railway nu rulează niciodată `app/allboard_server.py`: adminul n-are login.
 
 ## Arhitectura aplicației (app/Allboard.html)
 

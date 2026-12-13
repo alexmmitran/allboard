@@ -1190,7 +1190,7 @@ async function anafLookup(cui){
  for(const u of urls){
   try{
    const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),15000);
-   const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body,signal:ctl.signal});clearTimeout(t);
+   const r=await fetch(u,{method:'POST',headers:u==='/anaf'?{'Content-Type':'application/json','X-Cadru':'1'}:{'Content-Type':'application/json'},body,signal:ctl.signal});clearTimeout(t);
    if(r.status===404&&u==='/anaf'){last=new TypeError('no helper');continue}
    let j=null;try{j=await r.json()}catch(e){}
    if(!r.ok||!j){const er=new Error((j&&j.error)||(r.ok?'Răspuns gol de la ANAF':`ANAF a răspuns cu eroarea ${r.status}`));er.final=true;throw er}
@@ -2615,9 +2615,9 @@ const A={
   if(D.team.some(t=>t.id!==pm.id&&t.login===user)){toast(`Utilizatorul „${user}” e deja folosit`);return}
   if(pass.length<8){toast('Parola trebuie să aibă cel puțin 8 caractere');return}
   if(!(window.crypto&&crypto.subtle)){toast('Browserul nu poate cripta parola aici',['Deschide Allboard cu „Pornește Allboard” în Chrome']);return}
-  pm.login=user;pm.auth=await hashPass(pass);if(!pm.icalToken)pm.icalToken=randToken();save();
+  const hadCal=!!pm.icalToken;pm.login=user;pm.auth=await hashPass(pass);pm.icalToken=randToken();save();
   const url=(UI.tunnel&&UI.tunnel.url)||'[link-ul pentru echipă]';
-  m.done=true;m.msg=`Salut ${pm.name.split(' ')[0]}! Programul tău ${D.studio.nume} e în Allboard:\n${url}\n\nUtilizator: ${user}\nParolă: ${pass}\n\n${W('loginMsg')}${pm.payType==='fix'?'':' și suma de facturat la final de lună'}.`;
+  m.done=true;m.msg=`Salut ${pm.name.split(' ')[0]}! Programul tău ${D.studio.nume} e în Allboard:\n${url}\n\nUtilizator: ${user}\nParolă: ${pass}\n\n${W('loginMsg')}${pm.payType==='fix'?'':' și suma de facturat la final de lună'}.${hadCal?'\n\nDacă aveai programul abonat în calendarul telefonului, abonează-te din nou din portal: linkul vechi nu mai merge.':''}`;
   renderModal();render()},
  'acc-revoke':()=>{const m=UI.modal;if(!m.armed){m.armed=true;renderModal();return}const pm=person(m.pid);delete pm.auth;save();closeModal();render();toast(`${pm.name} nu mai are acces la portal`)},
  'copy-text':async(ds)=>{const txt=ds.src?$('#'+ds.src).value:ds.text;try{await navigator.clipboard.writeText(txt);toast('Copiat')}catch(e){if(ds.src){const t=$('#'+ds.src);t.focus();t.select()}toast('Selectează și copiază cu Cmd+C')}},

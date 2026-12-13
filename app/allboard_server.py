@@ -48,6 +48,9 @@ SESS_FILE = os.path.join(ROOT, ".cadru-sesiuni.json")
 BIN_DIR = os.path.join(ROOT, ".cadru-bin")
 SESSION_DAYS = 14
 MAX_BODY = 30 * 1024 * 1024
+LOGIN_MAX_BODY = 4096
+# o conexiune care nu trimite nimic timp de atâtea secunde se închide, ca să nu țină serverul ocupat
+CONN_TIMEOUT = 30
 
 _data_lock = threading.Lock()
 _anaf_lock = threading.Lock()
@@ -371,6 +374,8 @@ BOOK_MAX_DAYS = 180
 BOOK_MAX_BODY = 8192
 BOOK_IP_PER_HOUR = 20
 BOOK_PER_DAY = 40
+# rezervările „de confirmat” țin locul până le refuzi; peste atâtea pe zi, pagina cere clientului să scrie direct
+BOOK_PENDING_PER_DAY = 10
 _book_log = {"loaded": False, "items": []}
 _book_hits = {}
 _book_hits_lock = threading.Lock()
@@ -667,6 +672,9 @@ def book_commit(req, now=None):
         today_iso = dt.datetime.now(dt.timezone.utc).date().isoformat()
         if sum(1 for x in log if str(x.get("at", "")).startswith(today_iso)) >= BOOK_PER_DAY:
             raise BookError(429, "Prea multe rezervări azi. Scrie-ne direct, te rog.")
+        if not t.get("auto") and sum(1 for x in log if str(x.get("at", "")).startswith(today_iso)
+                                     and ((x.get("event") or {}).get("booking") or {}).get("state") == "asteptare") >= BOOK_PENDING_PER_DAY:
+            raise BookError(429, "Am primit multe cereri azi. Scrie-ne direct, te rog.")
         for x in log:  # dacă serverul s-a oprit între cele două scrieri, recuperăm aici
             book_merge(d, x)
         _, horizon, notice = book_limits(cfg)
@@ -826,6 +834,7 @@ def stop_tunnel():
 class Base(http.server.BaseHTTPRequestHandler):
     server_version = "Allboard"
     sys_version = ""
+    timeout = CONN_TIMEOUT
 
     def log_message(self, *a):
         pass
@@ -863,9 +872,9 @@ class Base(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
-    def body(self):
+    def body(self, limit=MAX_BODY):
         n = int(self.headers.get("Content-Length") or 0)
-        if n > MAX_BODY:
+        if n < 0 or n > limit:
             raise ValueError("Prea mare")
         return self.rfile.read(n)
 
@@ -943,7 +952,7 @@ class Admin(Base):
     def do_POST(self):
         path = self.path.split("?")[0]
         if path == "/anaf":
-            if not self.guard():
+            if not self.api_guard():
                 return
             try:
                 payload = json.loads(self.body())
@@ -1060,7 +1069,7 @@ class Portal(Base):
             if too_many_fails(ip):
                 return self.send_json(429, {"error": "Prea multe încercări. Mai încearcă peste 15 minute."})
             try:
-                req = json.loads(self.body()[:4096])
+                req = json.loads(self.body(LOGIN_MAX_BODY))
                 user, pw = str(req.get("user", "")).strip().lower(), str(req.get("pass", ""))
             except Exception:
                 return self.send_json(400, {"error": "Cerere invalidă"})

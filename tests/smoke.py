@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -805,6 +806,93 @@ def test_availability(pw):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_security(pw):
+    """Reparațiile din auditul de securitate: ANAF, cereri stricate la login, cereri neconfirmate, link iCal."""
+    tmp, srv = start_server()
+    b = pw.chromium.launch()
+    try:
+        for _ in range(50):
+            if status(f"http://127.0.0.1:{ADMIN}/api/ping", {"X-Cadru": "1"}) == 200:
+                break
+            time.sleep(0.1)
+        # /anaf: o pagină de pe alt site nu poate trimite antetul aplicației
+        check(http(f"http://127.0.0.1:{ADMIN}/anaf", "POST", b"x", {"Content-Type": "text/plain"})[0] == 403, "securitate: /anaf cere antetul X-Cadru")
+        check(http(f"http://127.0.0.1:{ADMIN}/anaf", "POST", b"x", {"X-Cadru": "1"})[0] == 400, "securitate: /anaf merge cu antetul aplicației")
+
+        # login: lungime negativă sau corp prea mare, refuzate imediat
+        s = socket.create_connection(("127.0.0.1", PORTAL), timeout=5)
+        s.sendall(b"POST /p/api/login HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: -1\r\n\r\n{")
+        try:
+            first = s.recv(40)
+        except socket.timeout:
+            first = b""
+        s.close()
+        check(first.startswith(b"HTTP/1.0 400"), "securitate: login refuză o lungime negativă, fără să aștepte")
+        check(http(pub("/p/api/login"), "POST", b"{" + b" " * 5000 + b"}")[0] == 400, "securitate: login refuză un corp mai mare de 4 KB")
+
+        ctx = b.new_context(viewport={"width": 1400, "height": 900})
+        adm = ctx.new_page()
+        errs = []
+        watch(adm, errs, "admin")
+        adm.goto(f"http://127.0.0.1:{ADMIN}/")
+        adm.click("[data-a=server-fresh]")
+        adm.wait_for_selector("#app:not([hidden])")
+        for _ in range(30):
+            if admin_get():
+                break
+            time.sleep(0.1)
+        d = admin_get()
+        d["me"] = "alex"
+        d["team"] = [{"id": "alex", "name": "Alex", "loc": "Timișoara", "cap": 40, "login": "alex"},
+                     {"id": "vlad", "name": "Vlad Pop", "loc": "Timișoara", "cap": 40}]
+        d["booking"].update(enabled=True, buffer=0, horizon=30, notice=0, days=[{"on": True, "start": "08:00", "end": "20:00"} for _ in range(7)])
+        for t in d["booking"]["types"]:
+            t["people"] = ["alex"] if t["id"] == "call" else ["vlad"]
+        d["events"] = []
+        admin_put(d)
+        adm.reload()
+        adm.wait_for_selector("#app:not([hidden])")
+
+        # ANAF din aplicație: cererea către serverul local are antetul
+        seen = []
+        adm.route("**/anaf", lambda r: (seen.append(r.request.headers.get("x-cadru")), r.fulfill(status=200, content_type="application/json", body='{"found":[],"notFound":[1]}')))
+        adm.evaluate("anafLookup('14399840').catch(()=>{})")
+        adm.wait_for_timeout(300)
+        check(seen == ["1"], f"securitate: aplicația trimite X-Cadru la /anaf ({seen})")
+
+        # cererile „de confirmat” au plafon pe zi; cele confirmate automat merg în continuare
+        codes = []
+        for i in range(12):
+            day = (dt.date.today() + dt.timedelta(days=1 + i)).isoformat()
+            codes.append(book(type="sesiune", city="Timișoara", date=day, start="10:00", name="Spam", email=f"s{i}@x.ro")[0])
+        check(codes[:10] == [200] * 10 and codes[10:] == [429, 429], f"securitate: maximum 10 cereri neconfirmate pe zi ({codes})")
+        day = (dt.date.today() + dt.timedelta(days=2)).isoformat()
+        check(book(type="call", date=day, start="15:00", name="Client", email="real@x.ro")[0] == 200, "securitate: o rezervare confirmată automat trece și după plafon")
+
+        # iCal: linkul se schimbă la fiecare parolă nouă, iar cel vechi nu mai merge
+        def set_access():
+            adm.evaluate("A.access({id:'vlad'})")
+            adm.fill("#acc-user", "vlad")
+            adm.fill("#acc-pass", "parola-lunga-1")
+            adm.click("[data-a=acc-save]")
+            adm.wait_for_function("UI.modal&&UI.modal.done")
+            msg = adm.input_value("#acc-msg")
+            adm.evaluate("closeModal();saveNow()")
+            time.sleep(0.4)
+            return next(t for t in admin_get()["team"] if t["id"] == "vlad")["icalToken"], msg
+        tok1, msg1 = set_access()
+        check(status(pub(f"/p/ical/{tok1}.ics")) == 200, "securitate: linkul iCal merge după acordarea accesului")
+        tok2, msg2 = set_access()
+        check(tok1 != tok2 and status(pub(f"/p/ical/{tok1}.ics")) == 404 and status(pub(f"/p/ical/{tok2}.ics")) == 200, "securitate: parola nouă face un link iCal nou și îl oprește pe cel vechi")
+        check("linkul vechi nu mai merge" in msg2 and "linkul vechi" not in msg1, "securitate: mesajul pentru colaborator spune că trebuie să se reaboneze")
+        check(not errs, "securitate: aplicația fără erori" + ("" if not errs else ": " + " | ".join(errs[:3])))
+        b.close()
+    finally:
+        srv.terminate()
+        srv.wait(timeout=5)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def test_mvp(pw):
     r = subprocess.run([sys.executable, os.path.join(ROOT, "mvp", "build_mvp.py")], capture_output=True, text=True)
     check(r.returncode == 0, "MVP-ul se construiește" + ("" if r.returncode == 0 else ": " + r.stderr[-400:]))
@@ -858,6 +946,7 @@ if __name__ == "__main__":
         test_booking(pw)
         test_automations(pw)
         test_availability(pw)
+        test_security(pw)
         test_mvp(pw)
     print()
     print("Totul e în regulă." if not fails else f"{len(fails)} verificări au eșuat.")

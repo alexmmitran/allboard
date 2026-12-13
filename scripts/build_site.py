@@ -12,6 +12,7 @@ Doar biblioteca standard Python, ca restul repo-ului.
 """
 import hashlib
 import http.server
+import os
 import re
 import shutil
 import sys
@@ -25,12 +26,14 @@ OUT = ROOT / 'dist' / 'site'
 
 # ---------- Date de completat (decizii pentru Alex) ----------
 # Cât timp o valoare e între paranteze drepte, apare așa pe site și în site/DE-COMPLETAT.md.
-DOMENIU = 'https://allboard.ro'   # provizoriu: domeniul final e încă de ales
+# DOMENIU și DEMO_URL se pot schimba și din variabilele ALLBOARD_DOMENIU / ALLBOARD_DEMO_URL
+# (le folosește Dockerfile-ul pentru Railway, vezi docs/deploy-railway.md).
+DOMENIU = (os.environ.get('ALLBOARD_DOMENIU') or 'https://allboard.ro').rstrip('/')   # provizoriu: domeniul final e încă de ales
 FIRMA = '[Allboard SRL]'
 CUI = '[CUI]'
 EMAIL = '[email]'
 FORM_ENDPOINT = ''   # adresa /exec a Apps Script-ului din site/forms/inscriere_beta.gs
-DEMO_URL = ''        # gol = butonul „Încearcă demo-ul” e ascuns
+DEMO_URL = os.environ.get('ALLBOARD_DEMO_URL', '')   # gol = butonul „Încearcă demo-ul” e ascuns
 
 CONSTANTE = {'DOMENIU': DOMENIU, 'FIRMA': FIRMA, 'CUI': CUI, 'EMAIL': EMAIL,
              'FORM_ENDPOINT': FORM_ENDPOINT, 'DEMO_URL': DEMO_URL}
