@@ -17,18 +17,23 @@ app/                      aplicația livrată la SpaceSheep (sursa de adevăr)
   allboard_server.py      server local, doar biblioteca standard Python 3
   Pornește Allboard.command   lansator macOS (dublu-click)
   CITEȘTE-MĂ.txt          instrucțiuni de instalare pentru SpaceSheep
+cloud/                    Allboard în cloud (Railway): login, firme, Postgres
+  allboard_cloud.py       serverul cloud; refolosește regulile din app/allboard_server.py
+  requirements.txt        psycopg, doar pentru cloud
 mvp/                      MVP-ul pentru investitori = app + strat demo
   build_mvp.py            construiește dist/allboard-mvp*.html din app/Allboard.html
   demo_lumen_body.js      DEMO=true, datele firmei demo Lumen Studio (creativ)
   demo_part2.js           firma demo Pulse Events (evenimente), portalViewJS, previzualizarea portalului de clienți, DEMO_A
   mvp_*.css               stiluri doar pentru demo (temă dark prin data-theme, bara demo)
 tests/smoke.py            test end-to-end cu Playwright (server, aplicație, MVP)
+tests/cloud_smoke.py      test pentru cloud: login, separarea firmelor, portal, rezervări, conflicte
 scripts/pachet_spacesheep.py  face dist/Allboard-SpaceSheep.zip pentru laptopul studioului
 studiu/formular_studiu_LinkedIn.gs  Google Apps Script care creează formularul de studiu de piață
 docs/                     specificații pentru funcții decise, dar neconstruite încă:
   integrare-meta-lead-ads.md  formularele Meta Lead Ads direct în CRM (doar în versiunea cloud)
   site-prezentare.md      instrucțiunile pentru site-ul public (5 pagini), din designul din site/design/
   deploy-railway.md       cum se publică site-ul și demo-ul pe Railway (două servicii)
+  versiune-cloud.md       versiunea cloud: decizii, adrese, pașii pentru SpaceSheep online
 site/                     site-ul public de prezentare (separat de app/)
   design/                 designul aprobat (fișiere .dc.html exportate de pe canvas; referință, nu se modifică)
   src/                    paginile (doar conținutul) și _partials/ (head, header, footer)
@@ -42,6 +47,7 @@ scripts/server_public.py  serverul de pe Railway, doar fișiere statice: ALLBOAR
 railway.json                        setări comune ambelor servicii Railway (Dockerfile, /healthz, repornire)
 Dockerfile                          serviciul Railway „site” (implicit)
 Dockerfile.demo                     serviciul Railway „demo”, ales cu variabila RAILWAY_DOCKERFILE_PATH
+Dockerfile.cloud                    serviciul Railway „app” (Allboard în cloud), la fel
 .dockerignore                       ține datele reale departe de imagini
 dist/                     rezultate construite (ignorat de git)
 ```
@@ -53,6 +59,8 @@ dist/                     rezultate construite (ignorat de git)
   - Cere Playwright: `pip install playwright && python3 -m playwright install chromium`.
   - Pornește serverul pe 18787/18788, într-un folder temporar, deci nu atinge Allboard-ul real al lui Alex.
   - Rulează-l după orice modificare.
+- **Testează versiunea cloud:** `python3 tests/cloud_smoke.py` (SQLite într-un folder temporar). Rulează-l după orice modificare în `app/` sau `cloud/`.
+- **Cloud local, de încercat:** `ALLBOARD_SETUP=1 python3 cloud/allboard_cloud.py` (SQLite în `cloud/allboard-cloud.db`, ignorat de git).
 - **Construiește MVP-ul:** `python3 mvp/build_mvp.py`.
 - **Fă pachetul pentru SpaceSheep:** `python3 scripts/pachet_spacesheep.py`.
 - **Construiește site-ul:** `python3 scripts/build_site.py` (cu `--serve`, îl deschide la http://127.0.0.1:8800).
@@ -128,6 +136,14 @@ Câteva nume interne au rămas de la numele intern „cadru”:
 - `LEGACY_FILES` și `LEGACY_DATA` (`cadru-date.json`).
 
 Utilizatorul nu le vede, dar datele și sesiunile existente depind de ele. Dacă le schimbi, adaugă compatibilitate cu vechile valori.
+
+## Versiunea cloud (cloud/allboard_cloud.py)
+
+- **Ce e:** aceeași `Allboard.html`, servită cu `data-cloud="1"`; serverul cloud înlocuiește fișierul de date cu Postgres (SQLite în teste). Detalii: `docs/versiune-cloud.md`.
+- **Refolosește din `app/allboard_server.py`:** `portal_view`, `merge_for_save`, `avail_apply`, `book_prepare`/`book_apply`, `check_password`, `ical_for`, `ask_anaf`. Când schimbi o regulă acolo, se schimbă și în cloud; rulează ambele teste.
+- **Firme:** `tenant_id` vine doar din sesiunea adminului sau din `/f/<firma>/`. Portalul și rezervările sunt la `/f/<firma>/`; în aplicație, `PFX` (din `data-base`) prefixează aceste fetch-uri.
+- **Salvare:** `docs.edit_ver` e versiunea adminului (antet `X-Versiune`, 409 la conflict); rezervările și disponibilitatea cresc doar `version`, deci nu dau conflict adminului.
+- **La pornire,** `selftest()` încearcă toate operațiile pe bază și le anulează; dacă ceva nu merge în Postgres, deploy-ul pică înainte de date reale.
 
 ## MVP-ul pentru investitori
 

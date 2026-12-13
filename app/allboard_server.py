@@ -95,23 +95,30 @@ def _write_locked(raw: bytes):
     _cache["mtime"] = None
 
 
+def merge_for_save(data, cur, book_log):
+    """Ce păstrează serverul când aplicația trimite tot fișierul. Întoarce True dacă a schimbat ceva în data.
+    Folosit și de serverul cloud (cloud/allboard_cloud.py)."""
+    # o rezervare venită cât timp tab-ul avea date vechi nu are voie să se piardă
+    changed = False
+    for en in book_log:
+        changed = book_merge(data, en) or changed
+    # disponibilitatea o scriu doar colaboratorii, din portal: aplicația nu are voie s-o suprascrie cu o copie veche
+    if isinstance(cur, dict) and "avail" in cur and data.get("avail") != cur["avail"]:
+        data["avail"] = cur["avail"]
+        changed = True
+    return changed
+
+
 def save_data(raw: bytes):
     data = json.loads(raw)
     if not isinstance(data, dict) or data.get("app") != "cadru":
         raise ValueError("Nu sunt date Allboard")
     with _data_lock:
-        # aplicația trimite tot fișierul; o rezervare venită cât timp tab-ul avea date vechi nu are voie să se piardă
-        changed = False
-        for en in _book_entries():
-            changed = book_merge(data, en) or changed
-        # disponibilitatea o scriu doar colaboratorii, din portal: aplicația nu are voie s-o suprascrie cu o copie veche
         try:
             cur = _read_locked()
         except (OSError, ValueError):
             cur = None
-        if isinstance(cur, dict) and "avail" in cur and data.get("avail") != cur["avail"]:
-            data["avail"] = cur["avail"]
-            changed = True
+        changed = merge_for_save(data, cur, _book_entries())
         _write_locked(json.dumps(data, ensure_ascii=False).encode() if changed else raw)
 
 
@@ -325,22 +332,29 @@ def avail_clean(req):
 DOWL_RO = ["Luni", "Marți", "Miercuri", "Joi", "Vineri", "Sâmbătă", "Duminică"]
 
 
-def avail_commit(pid, req):
+def avail_apply(d, pid, req):
+    """Pune în d disponibilitatea trimisă de colaborator și o întoarce. Fără scriere pe disc (o folosește și cloud-ul)."""
     week, entry = avail_clean(req)
     oldest = (week_of(dt.date.today()) - dt.timedelta(weeks=AVAIL_KEEP_WEEKS)).isoformat()
+    if not any(m.get("id") == pid for m in d.get("team", [])):
+        raise BookError(401, "Nu ești logat")
+    av = d.get("avail") if isinstance(d.get("avail"), dict) else {}
+    mine = {k: v for k, v in (av.get(pid) or {}).items() if k >= oldest}
+    mine[week] = entry
+    av[pid] = mine
+    d["avail"] = av
+    return mine
+
+
+def avail_commit(pid, req):
+    avail_clean(req)  # o cerere invalidă e refuzată înainte să citim fișierul
     with _data_lock:
         try:
             with open(DATA, encoding="utf-8") as f:
                 d = json.load(f)
         except (OSError, ValueError):
             raise BookError(503, "Studioul nu e disponibil acum")
-        if not any(m.get("id") == pid for m in d.get("team", [])):
-            raise BookError(401, "Nu ești logat")
-        av = d.get("avail") if isinstance(d.get("avail"), dict) else {}
-        mine = {k: v for k, v in (av.get(pid) or {}).items() if k >= oldest}
-        mine[week] = entry
-        av[pid] = mine
-        d["avail"] = av
+        mine = avail_apply(d, pid, req)
         _write_locked(json.dumps(d, ensure_ascii=False).encode())
     return mine
 
@@ -639,8 +653,8 @@ def book_reply(en, t):
     return {"ok": True, "state": e["booking"]["state"], "date": e["date"], "start": e["start"], "end": e["end"], "type": t.get("name", ""), "loc": e["loc"]}
 
 
-def book_commit(req, now=None):
-    """Salvează o rezervare. Tot ce e aici rulează sub același lacăt, deci două cereri simultane nu pot lua același loc."""
+def book_prepare(req):
+    """Verifică cererea înainte de orice citire a datelor. Întoarce (who, date, start)."""
     who = book_validate(req)
     who["rid"] = _clean(req.get("rid"), 40)
     try:
@@ -648,6 +662,12 @@ def book_commit(req, now=None):
         start = _min(req.get("start"))
     except (TypeError, ValueError):
         raise BookError(400, "Alege o zi și o oră")
+    return who, date, start
+
+
+def book_commit(req, now=None):
+    """Salvează o rezervare. Tot ce e aici rulează sub același lacăt, deci două cereri simultane nu pot lua același loc."""
+    prep = book_prepare(req)
     now = now or dt.datetime.now()
     with _data_lock:
         try:
@@ -655,49 +675,58 @@ def book_commit(req, now=None):
                 d = json.load(f)
         except (OSError, ValueError):
             raise BookError(503, "Rezervările nu sunt disponibile acum")
-        cfg = d.get("booking") or {}
-        if not cfg.get("enabled"):
-            raise BookError(403, "Rezervările online nu sunt active")
-        t = book_type(d, _clean(req.get("type"), 40))
-        if not t:
-            raise BookError(400, "Tipul de programare nu mai e disponibil")
-        city = "" if t.get("online") else _clean(req.get("city"), 80)
-        if not t.get("online") and city not in d.get("locations", []):
-            raise BookError(400, "Alege orașul")
         log = _book_entries()
-        if who["rid"]:
-            same = next((x for x in log if x.get("rid") == who["rid"]), None)
-            if same:  # același click trimis de două ori
-                return book_reply(same, t)
-        today_iso = dt.datetime.now(dt.timezone.utc).date().isoformat()
-        if sum(1 for x in log if str(x.get("at", "")).startswith(today_iso)) >= BOOK_PER_DAY:
-            raise BookError(429, "Prea multe rezervări azi. Scrie-ne direct, te rog.")
-        if not t.get("auto") and sum(1 for x in log if str(x.get("at", "")).startswith(today_iso)
-                                     and ((x.get("event") or {}).get("booking") or {}).get("state") == "asteptare") >= BOOK_PENDING_PER_DAY:
-            raise BookError(429, "Am primit multe cereri azi. Scrie-ne direct, te rog.")
-        for x in log:  # dacă serverul s-a oprit între cele două scrieri, recuperăm aici
-            book_merge(d, x)
-        _, horizon, notice = book_limits(cfg)
-        dur = int(t.get("dur") or 0)
-        win = book_day_window(cfg, date)
-        when = dt.datetime.combine(date, dt.time(start // 60, start % 60)) if 0 <= start < 1440 else None
-        taken = BookError(409, "Intervalul tocmai s-a ocupat. Alege altă oră, te rog.")
-        if not win or when is None or dur <= 0 or start < win[0] or start + dur > win[1] or (start - win[0]) % 30:
-            raise taken
-        if when < now + dt.timedelta(hours=notice) or date > now.date() + dt.timedelta(days=horizon):
-            raise taken
-        free = book_free_people(cfg, book_busy(d), book_eligible(d, t, city), date, start, dur, d)
-        need = book_need(t)
-        if len(free) < need:
-            raise taken
-        en = book_entry(t, city, date, start, free[:need], who, "confirmata" if t.get("auto") else "asteptare")
-        cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=BOOK_KEEP_DAYS)).isoformat()
-        log[:] = [x for x in log if str(x.get("at", "")) >= cutoff[:19]]
-        log.append(en)
-        _book_write()
-        book_merge(d, en)
-        _write_locked(json.dumps(d, ensure_ascii=False).encode())
-    return book_reply(en, t)
+        reply, wrote = book_apply(d, log, req, prep, now)
+        if wrote:
+            _book_write()
+            _write_locked(json.dumps(d, ensure_ascii=False).encode())
+    return reply
+
+
+def book_apply(d, log, req, prep, now):
+    """Miezul rezervării, fără disc: modifică d și log pe loc. Întoarce (răspuns, dacă trebuie salvate).
+    Apelantul ține lacătul și scrie (serverul local în fișiere, cloud-ul în baza de date)."""
+    who, date, start = prep
+    cfg = d.get("booking") or {}
+    if not cfg.get("enabled"):
+        raise BookError(403, "Rezervările online nu sunt active")
+    t = book_type(d, _clean(req.get("type"), 40))
+    if not t:
+        raise BookError(400, "Tipul de programare nu mai e disponibil")
+    city = "" if t.get("online") else _clean(req.get("city"), 80)
+    if not t.get("online") and city not in d.get("locations", []):
+        raise BookError(400, "Alege orașul")
+    if who["rid"]:
+        same = next((x for x in log if x.get("rid") == who["rid"]), None)
+        if same:  # același click trimis de două ori
+            return book_reply(same, t), False
+    today_iso = dt.datetime.now(dt.timezone.utc).date().isoformat()
+    if sum(1 for x in log if str(x.get("at", "")).startswith(today_iso)) >= BOOK_PER_DAY:
+        raise BookError(429, "Prea multe rezervări azi. Scrie-ne direct, te rog.")
+    if not t.get("auto") and sum(1 for x in log if str(x.get("at", "")).startswith(today_iso)
+                                 and ((x.get("event") or {}).get("booking") or {}).get("state") == "asteptare") >= BOOK_PENDING_PER_DAY:
+        raise BookError(429, "Am primit multe cereri azi. Scrie-ne direct, te rog.")
+    for x in log:  # dacă serverul s-a oprit între cele două scrieri, recuperăm aici
+        book_merge(d, x)
+    _, horizon, notice = book_limits(cfg)
+    dur = int(t.get("dur") or 0)
+    win = book_day_window(cfg, date)
+    when = dt.datetime.combine(date, dt.time(start // 60, start % 60)) if 0 <= start < 1440 else None
+    taken = BookError(409, "Intervalul tocmai s-a ocupat. Alege altă oră, te rog.")
+    if not win or when is None or dur <= 0 or start < win[0] or start + dur > win[1] or (start - win[0]) % 30:
+        raise taken
+    if when < now + dt.timedelta(hours=notice) or date > now.date() + dt.timedelta(days=horizon):
+        raise taken
+    free = book_free_people(cfg, book_busy(d), book_eligible(d, t, city), date, start, dur, d)
+    need = book_need(t)
+    if len(free) < need:
+        raise taken
+    en = book_entry(t, city, date, start, free[:need], who, "confirmata" if t.get("auto") else "asteptare")
+    cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=BOOK_KEEP_DAYS)).isoformat()
+    log[:] = [x for x in log if str(x.get("at", "")) >= cutoff[:19]]
+    log.append(en)
+    book_merge(d, en)
+    return book_reply(en, t), True
 
 
 def book_too_many(ip):

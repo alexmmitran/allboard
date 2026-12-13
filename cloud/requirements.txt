@@ -1,0 +1,2 @@
+# Doar pentru serverul cloud (Railway). Aplicația de pe laptop nu are nevoie de nimic de aici.
+psycopg[binary]>=3.2,<4

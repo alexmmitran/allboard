@@ -1288,9 +1288,13 @@ const FS={dir:null,name:'',status:'none',lastSaved:null,timer:null,err:'',backup
 function idb(){return new Promise((res,rej)=>{const r=indexedDB.open('cadru-local',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
 async function idbGet(k){try{const db=await idb();return await new Promise(res=>{const q=db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>res(null)})}catch(e){return null}}
 async function idbSet(k,v){try{const db=await idb();await new Promise(res=>{const t=db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=res;t.onerror=res})}catch(e){}}
+// în cloud, portalul și rezervările au adresa firmei (/f/<firma>); pe laptop prefixul e gol
+const PFX=document.documentElement.dataset.base||'';
 async function api(path,opt={}){
  const r=await fetch(path,Object.assign({},opt,{headers:Object.assign({'X-Cadru':'1'},opt.body?{'Content-Type':'application/json'}:{},opt.headers||{})}));
+ const ver=r.headers.get('X-Versiune');if(ver!==null)FS.ver=+ver;
  let j=null;try{j=await r.json()}catch(e){}
+ if(r.status===401&&FS.cloud){location.href='/intra';throw new Error('Sesiunea a expirat')}
  if(!r.ok){const er=new Error((j&&j.error)||`Eroare ${r.status}`);er.status=r.status;throw er}
  return j;
 }
@@ -1332,7 +1336,7 @@ function startMemory(){D=migrate(freshData());FS.status='mem';startApp();toast('
 function save(){if(!FS.dir&&!FS.server){FS.status='mem';renderSave();return}clearTimeout(FS.timer);FS.status='pending';renderSave();FS.timer=setTimeout(saveNow,500)}
 async function saveNow(){
  clearTimeout(FS.timer);
- if(FS.server){try{await api('/api/data',{method:'PUT',body:JSON.stringify(D)});FS.status='saved';FS.lastSaved=Date.now();FS.err=''}catch(e){FS.status='err';FS.err=e.message==='Failed to fetch'?'Serverul Allboard e oprit. Pornește-l din nou cu „Pornește Allboard”.':e.message}renderSave();return}
+ if(FS.server){try{await api('/api/data',{method:'PUT',body:JSON.stringify(D),headers:FS.ver!=null?{'X-Versiune':String(FS.ver)}:{}});FS.status='saved';FS.lastSaved=Date.now();FS.err=''}catch(e){if(e.status===409)return cloudConflict();FS.status='err';FS.err=e.message==='Failed to fetch'?(FS.cloud?'Nu există conexiune la internet sau serverul nu răspunde.':'Serverul Allboard e oprit. Pornește-l din nou cu „Pornește Allboard”.'):e.message}renderSave();return}
  if(!FS.dir){FS.status='mem';renderSave();return}
  try{
   const txt=JSON.stringify(D,null,1);
@@ -1343,13 +1347,15 @@ async function saveNow(){
  }catch(e){console.error(e);FS.status='err';FS.err=e.message}
  renderSave();
 }
+// altcineva din firmă a salvat între timp: luăm datele lui, ca să nu le suprascriem
+async function cloudConflict(){try{D=migrate(await api('/api/data'));FS.status='saved';FS.lastSaved=Date.now();FS.err='';render();toast('Datele s-au actualizat',['Altcineva din firmă a salvat între timp.','Ultima ta modificare nu s-a salvat: refă-o, te rog.'],'Atenție',10000)}catch(e){FS.status='err';FS.err=e.message}renderSave()}
 window.addEventListener('beforeunload',e=>{if(FS.status==='pending'){saveNow();e.preventDefault();e.returnValue=''}});
 function renderSave(){
  const el=$('#saveBox');if(!el)return;
  const m={saved:['','Salvat'],pending:['pending','Se salvează…'],err:['err','Salvarea a eșuat'],mem:['mem','Nesalvat'],none:['mem','—']}[FS.status]||['mem','—'];
  const t=FS.lastSaved?new Date(FS.lastSaved):null;
  el.innerHTML=`<span class="st"><span class="dot ${m[0]}"></span>${m[1]}${FS.status==='saved'&&t?` <span class="muted mono" style="font-weight:400">${pad(t.getHours())}:${pad(t.getMinutes())}</span>`:''}</span>
- <span class="sub2">${FS.server?`Pe laptop, în <b>${esc(FS.name)}</b>`:FS.dir?`Folder: <b>${esc(FS.name)}</b>`:'Fără folder: descarcă o copie din Setări'}${FS.status==='err'?`<br><span style="color:var(--rec)">${esc(FS.err)}</span> <button class="btn sm" data-a="save-now">Reîncearcă</button>`:''}</span>`;
+ <span class="sub2">${FS.cloud?`În cloud · <b>${esc(FS.name)}</b> · <a href="/iesi">Ieși din cont</a>`:FS.server?`Pe laptop, în <b>${esc(FS.name)}</b>`:FS.dir?`Folder: <b>${esc(FS.name)}</b>`:'Fără folder: descarcă o copie din Setări'}${FS.status==='err'?`<br><span style="color:var(--rec)">${esc(FS.err)}</span> <button class="btn sm" data-a="save-now">Reîncearcă</button>`:''}</span>`;
 }
 function download(name,content,type='application/json'){
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);
@@ -1380,12 +1386,13 @@ async function boot(){
  <p id="bootErr" class="small" style="color:var(--rec)"></p></div>`;
 }
 async function serverBoot(info){
- FS.server=true;FS.name=info.folder||'folderul Allboard';
+ FS.server=true;FS.cloud=!!info.cloud;FS.name=info.folder||'folderul Allboard';
  try{if(info.hasData===false){const e=new Error('none');e.status=404;throw e}const d=await api('/api/data');if(d.app!=='cadru')throw new Error('Fișierul de date nu e de la Allboard');D=migrate(d);FS.status='saved';FS.lastSaved=Date.now();startApp();return}
  catch(e){if(e.status!==404){$('#boot').innerHTML=`<div class="boot-card"><h1>Nu pot citi datele</h1><p class="muted">${esc(e.message)}</p><p class="muted small">Verifică fișierul cadru-date.json din folderul ${esc(FS.name)}. Copiile zilnice sunt în backup/.</p></div>`;return}}
  $('#boot').innerHTML=`<div class="boot-card"><div class="brand">${AB_LOGO}</div>
- <h1>Prima pornire cu serverul</h1><p class="muted">De acum datele stau în fișierul <span class="mono">${DATA_FILE}</span> din folderul <b>${esc(FS.name)}</b>, lângă Allboard. Nu am găsit acolo date existente.</p>
- <ol><li>Dacă ai lucrat deja în Allboard, alege fișierul <span class="mono">${DATA_FILE}</span> din folderul folosit până acum.</li><li>Altfel, începe cu date goale.</li></ol>
+ ${FS.cloud?`<h1>Bun venit în Allboard</h1><p class="muted">Firma <b>${esc(FS.name)}</b> nu are încă date în cloud.</p>
+ <ol><li>Dacă ai lucrat deja în Allboard pe laptop, alege fișierul <span class="mono">${DATA_FILE}</span> din folderul Allboard de pe laptop. Îl încarc o singură dată; după asta lucrezi doar aici.</li><li>Altfel, începe cu date goale.</li></ol>`:`<h1>Prima pornire cu serverul</h1><p class="muted">De acum datele stau în fișierul <span class="mono">${DATA_FILE}</span> din folderul <b>${esc(FS.name)}</b>, lângă Allboard. Nu am găsit acolo date existente.</p>
+ <ol><li>Dacă ai lucrat deja în Allboard, alege fișierul <span class="mono">${DATA_FILE}</span> din folderul folosit până acum.</li><li>Altfel, începe cu date goale.</li></ol>`}
  <div class="actions"><button class="btn primary lg" data-a="server-import">${ic('folder')}Alege ${DATA_FILE}</button><button class="btn ghost" data-a="server-fresh">Începe de la zero</button></div>
  <p id="bootErr" class="small" style="color:var(--rec)"></p></div>`;
 }
@@ -1910,8 +1917,8 @@ function portalPanel(){
  const link=t.url||'';
  return`<section class="panel"><div class="panel-h"><h2>Portalul echipei</h2>${st==='on'?'<span class="chip ship">Link activ</span>':st==='starting'?'<span class="chip warn">Se pornește…</span>':st==='error'?'<span class="chip rec">Eroare</span>':'<span class="chip">Doar pe acest laptop</span>'}</div>
   ${st==='on'?`<div class="filebox"><span style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(link)}</span><button class="btn sm" data-a="copy-text" data-text="${esc(link)}">${ic('copy')}Copiază</button></div>
-   <p class="muted small">Trimite link-ul echipei. Merge cât timp laptopul e pornit și Allboard rulează. Când repornești Allboard, link-ul se schimbă și trebuie retrimis.</p>
-   <div class="actions"><button class="btn sm" data-a="tunnel-stop">Oprește link-ul</button></div>`
+   <p class="muted small">${FS.cloud?'Trimite link-ul echipei. E permanent: nu se schimbă.':'Trimite link-ul echipei. Merge cât timp laptopul e pornit și Allboard rulează. Când repornești Allboard, link-ul se schimbă și trebuie retrimis.'}</p>
+   ${FS.cloud?'':'<div class="actions"><button class="btn sm" data-a="tunnel-stop">Oprește link-ul</button></div>'}`
   :st==='starting'?`<p class="muted small">Pornesc link-ul securizat. La prima pornire descarc programul Cloudflare (aprox. 40 MB), deci poate dura un minut.</p>`
   :`<p class="muted small">Colaboratorii intră din telefon sau laptop printr-un link securizat (https), cu utilizatorul și parola setate de tine. Văd doar programul lor, ${W('works')} lor și suma lor.${st==='error'?`<br><span style="color:var(--rec)">${esc(t.error||'Link-ul nu a putut porni.')}</span>`:''}</p>
    <div class="actions"><button class="btn primary sm" data-a="tunnel-start">Pornește link-ul pentru echipă</button><span class="note">Pentru test pe acest laptop: <span class="mono">${esc(t.local||'http://127.0.0.1:8788')}</span></span></div>`}
@@ -3029,7 +3036,7 @@ document.addEventListener('change',e=>{
  if(t.id==='fileIn'){const f=t.files[0];t.value='';if(!f)return;const r=new FileReader();r.onload=()=>{
    if(UI.fileMode==='csv')importCSV(r.result);
    else if(UI.fileMode==='gear-csv'){UI.fileMode='';importGearCSV(r.result)}
-   else if(UI.fileMode==='server-import'){try{const d=JSON.parse(r.result);if(d.app!=='cadru')throw new Error('nu e un fișier Allboard');D=migrate(d);saveNow().then(()=>{startApp();toast('Date importate',['De acum se salvează lângă Allboard, pe laptop'])})}catch(err){bootError('Fișierul nu a putut fi deschis: '+err.message)}}
+   else if(UI.fileMode==='server-import'){try{const d=JSON.parse(r.result);if(d.app!=='cadru')throw new Error('nu e un fișier Allboard');D=migrate(d);saveNow().then(()=>{startApp();toast('Date importate',[FS.cloud?'De acum se salvează în cloud':'De acum se salvează lângă Allboard, pe laptop'])})}catch(err){bootError('Fișierul nu a putut fi deschis: '+err.message)}}
    else{try{const d=JSON.parse(r.result);if(d.app!=='cadru')throw new Error('nu e un fișier Allboard');D=migrate(d);FS.status='mem';startApp();toast('Date încărcate',['Lucrezi fără folder: descarcă o copie înainte să închizi'])}catch(err){toast('Fișierul nu a putut fi deschis',[err.message])}}
   };r.readAsText(f);return}
  if(!D)return;
@@ -3104,8 +3111,8 @@ function bookingLinkPanel(){
  return`<section class="panel"><div class="panel-h"><h2>Pagina de rezervări</h2>${!on?'<span class="chip">Oprită</span>':st==='on'?'<span class="chip ship">Link activ</span>':st==='starting'?'<span class="chip warn">Se pornește…</span>':st==='error'?'<span class="chip rec">Eroare</span>':'<span class="chip warn">Doar pe acest laptop</span>'}</div>
   <p class="muted small">Clienții și lead-urile aleg singuri o oră liberă. Văd doar orele libere: nu văd nume de clienți, proiecte sau oameni din echipă.</p>${sw}
   ${st==='on'?`<div class="filebox"><span id="bk-link" style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(link)}</span><button class="btn sm" data-a="copy-text" data-text="${esc(link)}">${ic('copy')}Copiază linkul</button></div>
-   <div class="warnbox"><b>Merge doar cât laptopul e pornit și Allboard rulează.</b> Când repornești link-ul sau Allboard, adresa se schimbă, deci trebuie trimisă din nou. Pentru un buton permanent pe site e nevoie de versiunea în cloud.</div>
-   <div class="actions"><button class="btn sm" data-a="tunnel-stop">Oprește link-ul</button></div>`
+   ${FS.cloud?'<p class="muted small">Linkul e permanent: îl poți pune pe site sau în semnătura de email.</p>':'<div class="warnbox"><b>Merge doar cât laptopul e pornit și Allboard rulează.</b> Când repornești link-ul sau Allboard, adresa se schimbă, deci trebuie trimisă din nou. Pentru un buton permanent pe site e nevoie de versiunea în cloud.</div>'}
+   ${FS.cloud?'':'<div class="actions"><button class="btn sm" data-a="tunnel-stop">Oprește link-ul</button></div>'}`
   :st==='starting'?`<p class="muted small">Pornesc link-ul securizat. La prima pornire descarc programul Cloudflare (aprox. 40 MB), deci poate dura un minut.</p>`
   :`<p class="muted small">Ca pagina să ajungă la clienți, pornește link-ul securizat. E același link cu portalul echipei.${st==='error'?`<br><span style="color:var(--rec)">${esc(t.error||'Link-ul nu a putut porni.')}</span>`:''}</p>
    <div class="actions"><button class="btn primary sm" data-a="tunnel-start">Pornește link-ul</button><span class="note">Pentru test pe acest laptop: <a class="mono" href="${esc(local)}" target="_blank" rel="noopener" style="overflow-wrap:anywhere">${esc(local)}</a></span></div>`}
@@ -3223,7 +3230,7 @@ const BK={type:null,city:'',days:null,day:'',time:'',showAll:false,loading:false
 const bkEl=()=>$('#portal');
 async function bookingBoot(){
  document.title='Programează-te · Allboard';$('#boot').hidden=true;$('#app').hidden=true;bkEl().hidden=false;bkEl().classList.add('bk');
- try{const r=await fetch('/b/api/config',{cache:'no-store'});if(!r.ok)throw new Error(String(r.status));D=await r.json()}
+ try{const r=await fetch(PFX+'/b/api/config',{cache:'no-store'});if(!r.ok)throw new Error(String(r.status));D=await r.json()}
  catch(e){bkEl().innerHTML=`<section class="panel"><h1>Pagina nu răspunde acum</h1><p class="muted">Încearcă din nou puțin mai târziu.</p><div class="actions"><button class="btn" data-a="bk-retry">Încearcă din nou</button></div></section>`;return}
  applyBrand(D);if(D.studio.nume)document.title=`Programează-te · ${D.studio.nume}`;
  const ts=D.types||[];if(ts.length===1)return bkPick(ts[0]);bkRender();
@@ -3234,7 +3241,7 @@ const bkFoot=()=>brandOf(D).logo?`<div style="justify-self:center">${poweredHTML
 function bkPick(t){BK.type=t;BK.city=t.online?'':(t.cities.length===1?t.cities[0]:'');BK.day='';BK.time='';BK.days=null;BK.msg='';if(t.online||BK.city)return bkLoad();bkRender()}
 async function bkLoad(keepMsg){
  BK.loading=true;BK.days=null;if(!keepMsg)BK.msg='';bkRender();
- try{const q=new URLSearchParams({type:BK.type.id,city:BK.city});const r=await fetch('/b/api/slots?'+q,{cache:'no-store'});if(!r.ok)throw new Error(String(r.status));BK.days=(await r.json()).days}
+ try{const q=new URLSearchParams({type:BK.type.id,city:BK.city});const r=await fetch(PFX+'/b/api/slots?'+q,{cache:'no-store'});if(!r.ok)throw new Error(String(r.status));BK.days=(await r.json()).days}
  catch(e){BK.days=[];BK.msg='Nu am putut încărca orele. Încearcă din nou.'}
  BK.loading=false;if(BK.day&&!BK.days.some(d=>d.date===BK.day))BK.day='';if(!BK.day&&BK.days[0])BK.day=BK.days[0].date;bkRender();
 }
@@ -3285,7 +3292,7 @@ async function bkSubmit(){
  if(!f.email&&!f.phone){err.textContent='Lasă un email sau un număr de telefon, ca să te putem contacta.';$('#bk-email').focus();return}
  BK.busy=true;btn.disabled=true;err.textContent='';BK.rid=BK.rid||uid();
  try{
-  const r=await fetch('/b/api/rezerva',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({type:BK.type.id,city:BK.city,date:BK.day,start:BK.time,rid:BK.rid,website:$('#bk-website').value},f))});
+  const r=await fetch(PFX+'/b/api/rezerva',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({type:BK.type.id,city:BK.city,date:BK.day,start:BK.time,rid:BK.rid,website:$('#bk-website').value},f))});
   const j=await r.json().catch(()=>({}));
   if(r.ok){BK.done=j;bkRender();window.scrollTo(0,0);return}
   if(r.status===409){BK.time='';BK.rid='';BK.msg=j.error||'Intervalul tocmai s-a ocupat. Alege altă oră, te rog.';BK.busy=false;return bkLoad(true)}
@@ -3310,17 +3317,17 @@ function portalShell(){$('#boot').hidden=true;$('#app').hidden=true;$('#portal')
 async function portalBoot(){
  document.title='Portal echipă · Allboard';
  try{
-  const r=await fetch('/p/api/me',{cache:'no-store',credentials:'same-origin'});
+  const r=await fetch(PFX+'/p/api/me',{cache:'no-store',credentials:'same-origin'});
   if(r.status===401)return portalLogin();
   if(!r.ok)throw new Error('Eroare '+r.status);
   D=await r.json();applyBrand(D);if(D.studio&&D.studio.nume)document.title=`${D.studio.nume} · portal echipă`;PT.k=PT.k||curMonth();portalShell();portalRender();
   clearInterval(PT.timer);PT.timer=setInterval(portalRefresh,60000);
  }catch(e){$('#portal').hidden=true;$('#boot').hidden=false;$('#boot').innerHTML=`<div class="boot-card"><div class="brand">${AB_LOGO}</div><h1>Portalul nu răspunde</h1><p class="muted">Laptopul studioului e probabil oprit sau Allboard nu rulează acum. Încearcă puțin mai târziu.</p><div class="actions"><button class="btn" data-a="p-retry">Încearcă din nou</button></div></div>`}
 }
-async function portalRefresh(){if(document.hidden)return;try{const r=await fetch('/p/api/me',{cache:'no-store',credentials:'same-origin'});if(r.status===401){clearInterval(PT.timer);return portalLogin('Sesiunea a expirat. Intră din nou.')}if(r.ok){D=await r.json();applyBrand(D);const a=document.activeElement;if(PT.tab==='disp'&&a&&a.matches('#portal input,#portal textarea'))return;portalRender()}}catch(e){}}
+async function portalRefresh(){if(document.hidden)return;try{const r=await fetch(PFX+'/p/api/me',{cache:'no-store',credentials:'same-origin'});if(r.status===401){clearInterval(PT.timer);return portalLogin('Sesiunea a expirat. Intră din nou.')}if(r.ok){D=await r.json();applyBrand(D);const a=document.activeElement;if(PT.tab==='disp'&&a&&a.matches('#portal input,#portal textarea'))return;portalRender()}}catch(e){}}
 async function portalLogin(msg){
  clearInterval(PT.timer);$('#portal').hidden=true;$('#app').hidden=true;const b=$('#boot');b.hidden=false;
- let BR=null;try{const r=await fetch('/p/api/brand',{cache:'no-store'});if(r.ok){BR=await r.json();applyBrand(BR);if(BR.studio&&BR.studio.nume)document.title=`${BR.studio.nume} · portal echipă`}}catch(e){}
+ let BR=null;try{const r=await fetch(PFX+'/p/api/brand',{cache:'no-store'});if(r.ok){BR=await r.json();applyBrand(BR);if(BR.studio&&BR.studio.nume)document.title=`${BR.studio.nume} · portal echipă`}}catch(e){}
  b.innerHTML=`<div class="boot-card"><div class="brand">${BR?brandLogoHTML(BR):AB_LOGO} <span class="faint" style="font:500 13px var(--f-body)">portal echipă</span></div>
  <h1>Intră în portal</h1><p class="muted">Programul, sarcinile și decontul tău, așa cum le stabilește echipa.</p>
  <form id="p-login" class="form-grid" style="grid-template-columns:1fr" novalidate>
@@ -3335,7 +3342,7 @@ async function portalDoLogin(){
  const user=$('#p-user').value.trim(),pass=$('#p-pass').value,err=$('#p-err'),btn=$('#p-go');
  if(!user||!pass){err.textContent='Completează utilizatorul și parola.';return}
  btn.disabled=true;err.textContent='';
- try{const r=await fetch('/p/api/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({user,pass})});const j=await r.json().catch(()=>({}));
+ try{const r=await fetch(PFX+'/p/api/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({user,pass})});const j=await r.json().catch(()=>({}));
   if(!r.ok){err.textContent=j.error||'Nu am putut intra.';btn.disabled=false;return}
   portalBoot();
  }catch(e){err.textContent='Portalul nu răspunde. Laptopul studioului e oprit?';btn.disabled=false}
@@ -3379,7 +3386,7 @@ function pAvailInput(t){
  if(k==='start'||k==='end')x[k]=t.value;
 }
 async function pAvailPost(body){
- const r=await fetch('/p/api/disponibilitate',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(body)});
+ const r=await fetch(PFX+'/p/api/disponibilitate',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(body)});
  return{status:r.status,ok:r.ok,j:await r.json().catch(()=>({}))};
 }
 async function pAvailSave(){
@@ -3411,7 +3418,7 @@ function portalRender(){
   body+=days.length?days.map(d=>`<section class="pday"><h3><span class="${d===t?'today':''}">${d===t?'Azi':d===addDays(t,1)?'Mâine':esc(DOWL[dow(d)])}</span><span class="faint">${parseD(d).getDate()} ${MONL[parseD(d).getMonth()]}</span></h3>${up.filter(e=>e.date===d).map(e=>pEvent(e,e.date===t&&eventEnded(e))).join('')}</section>`).join('')
    :`<div class="empty-big"><b>Nimic programat</b><span>Când ${W('theBiz')} te programează ${W('toAShoot')}, apare aici.</span></div>`;
   if(past.length)body+=`<details class="panel"><summary class="small muted" style="cursor:pointer">Ultimele 14 zile · ${past.length}</summary><div style="display:grid;gap:8px;margin-top:10px">${past.map(e=>`<div class="small"><span class="mono muted">${fmtDate(e.date)} ${e.start}</span> · ${esc(e.title)}${e.client?` · <span class="muted">${esc(e.client)}</span>`:''}</div>`).join('')}</div></details>`;
-  if(D.icalToken){const http=`${location.origin}/p/ical/${D.icalToken}.ics`;const wc=http.replace(/^https?:/,'webcal:');
+  if(D.icalToken){const http=`${location.origin}${PFX}/p/ical/${D.icalToken}.ics`;const wc=http.replace(/^https?:/,'webcal:');
    body+=`<section class="panel"><h2>Programul în calendarul tău</h2><p class="muted small">Abonează-te o dată și filmările apar singure în calendarul telefonului. Se actualizează automat cât timp laptopul studioului e pornit.</p><div class="actions"><a class="btn primary sm" href="${esc(wc)}">${ic('calendar')}Adaugă în calendar</a><button class="btn sm" data-a="copy-text" data-text="${esc(http)}">${ic('copy')}Copiază link-ul</button></div><p class="note">Pentru Google Calendar: Setări → Adaugă calendar → Din adresă URL, și lipește link-ul.</p></section>`}
  }
  if(PT.tab==='montaj'){
@@ -3442,7 +3449,7 @@ Object.assign(A,{
  'p-month':ds=>{const k=addMonths(PT.k,+ds.n);if(k>curMonth())return;PT.k=k;portalRender()},
  'p-print':()=>{printDoc(statementDoc(statement(D.me,PT.k)))},
  'p-retry':()=>portalBoot(),
- 'p-logout':async()=>{try{await fetch('/p/api/logout',{method:'POST',credentials:'same-origin'})}catch(e){}D=null;portalLogin('Ai ieșit din cont.')}
+ 'p-logout':async()=>{try{await fetch(PFX+'/p/api/logout',{method:'POST',credentials:'same-origin'})}catch(e){}D=null;portalLogin('Ai ieșit din cont.')}
 });
 Object.assign(A,BOOKING_A,BOOKING_PUBLIC_A);
 document.addEventListener('submit',e=>{if(e.target.id==='p-login'){e.preventDefault();portalDoLogin()}if(e.target.id==='bk-form'){e.preventDefault();bkSubmit()}});

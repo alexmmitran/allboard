@@ -15,3 +15,7 @@ app/facturi/
 # sistem
 .DS_Store
 __pycache__/
+
+# baza locală a serverului cloud (doar pentru încercări pe laptop)
+cloud/*.db
+cloud/*.db-*
