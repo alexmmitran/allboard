@@ -356,6 +356,187 @@ def test_hosts(tmp):
         stop(srv)
 
 
+def test_accounts(tmp):
+    """Înscriere, blocarea firmelor fără acces, panoul platformei, expirare și suspendare."""
+    db_path = os.path.join(tmp, "cloud.db")
+    srv = start(db_path, setup=False, extra={"ALLBOARD_TEAM_URL": "https://team.test", "ALLBOARD_BOOK_URL": "https://book.test",
+                                             "ALLBOARD_PLATFORM_ADMINS": "ana@alfa.ro"})
+    team, book = {"Host": "team.test"}, {"Host": "book.test"}
+    ok_form = {"pachet": "echipa", "mod": "platit", "firma": "Gama Studio", "slug": "gama", "nume": "Gelu", "telefon": "0711 111 111",
+               "email": "gelu@gama.ro", "parola": "parola-lunga-gama", "domeniu": "Evenimente", "oameni": "4–10",
+               "unelte": ["WhatsApp"], "problema": "Totul e pe WhatsApp", "acord": True, "website": ""}
+    try:
+        anon = Client()
+        code, _, h = anon.req("/inregistrare", app=False)
+        check(code == 200, "înscriere: pagina se deschide")
+        bad = [("pachet", "gold"), ("slug", "api"), ("slug", "alfa"), ("email", "ana@alfa.ro"), ("parola", "scurta"), ("acord", False), ("website", "x")]
+        res = {f"{k}={v}": anon.req("/api/inregistrare", "POST", dict(ok_form, **{k: v}))[0] for k, v in bad}
+        check(res == {"pachet=gold": 400, "slug=api": 400, "slug=alfa": 409, "email=ana@alfa.ro": 409, "parola=scurta": 400,
+                      "acord=False": 400, "website=x": 400}, f"înscriere: refuză datele greșite ({res})")
+        check(anon.req("/api/inregistrare", "POST", ok_form, app=False)[0] == 403, "înscriere: cere antetul aplicației")
+        g = Client()
+        code, _, _ = g.req("/api/inregistrare", "POST", ok_form)
+        check(code == 200 and "ab_a" in g.cookies, "înscriere: contul se creează și intră direct")
+        code, _, h = g.req("/", app=False)
+        page = urllib.request.urlopen  # doar pentru claritate: corpul îl citim mai jos
+        r = urllib.request.Request(BASE + "/", headers={"Cookie": "; ".join(f"{k}={v}" for k, v in g.cookies.items())})
+        body = OPENER.open(r).read().decode()
+        check("Contul așteaptă activarea" in body and "data-cloud" not in body and "Gama Studio" in body,
+              "înscriere: fără acces, vede pagina de așteptare, nu aplicația")
+        blocked = {p: g.req(p, m, {} if m == "PUT" else None)[0] for p, m in (("/api/ping", "GET"), ("/api/data", "GET"), ("/api/data", "PUT"), ("/api/status", "GET"))}
+        check(set(blocked.values()) == {402}, f"înscriere: API-ul răspunde 402 fără acces ({blocked})")
+        check(Client().req("/gama/", app=False, headers=team)[0] == 404 and Client().req("/gama", app=False, headers=book)[0] == 404,
+              "înscriere: fără acces nu există portal și pagină de rezervări")
+        # panoul platformei: doar pentru adminul platformei
+        check(anon.req("/platforma", app=False)[1] is None and anon.req("/platforma", app=False)[0] == 302, "panou: fără login duce la /intra")
+        check(g.req("/platforma", app=False)[0] == 404 and g.req("/api/platforma/conturi")[0] == 404, "panou: o firmă oarecare nu-l vede")
+        bob = Client()
+        check(bob.req("/api/intra", "POST", {"email": "bob@beta.ro", "parola": "parola-lunga-beta"})[0] == 200, "panou: altă firmă activă intră")
+        check(bob.req("/api/platforma/conturi")[0] == 404 and bob.req("/api/platforma/cont", "POST", {"id": "x", "action": "beta"})[0] == 404,
+              "panou: nici o firmă activă nu-l vede")
+        a = Client()
+        check(a.req("/api/intra", "POST", {"email": "ana@alfa.ro", "parola": "parola-lunga-alfa"})[0] == 200, "panou: adminul platformei intră")
+        check(a.req("/platforma", app=False)[0] == 200, "panou: pagina se deschide pentru admin")
+        check(a.req("/api/platforma/conturi", app=False)[0] == 403, "panou: API-ul cere antetul aplicației")
+        code, L, _ = a.req("/api/platforma/conturi")
+        rows = {r["slug"]: r for r in L["rows"]}
+        gr = rows.get("gama", {})
+        check(code == 200 and gr.get("state") == "asteapta" and gr.get("plan") == "echipa" and gr.get("email") == "gelu@gama.ro"
+              and gr["info"].get("telefon") == "0711 111 111" and gr["info"].get("mod") == "platit" and "ip" not in gr["info"],
+              "panou: vede firma nouă, pachetul, contactul și ce vrea")
+        check(rows.get("alfa", {}).get("state") == "beta" and rows.get("beta", {}).get("state") == "beta",
+              "panou: firmele de dinainte au primit beta, ca să nu rămână blocate")
+        check(gr.get("last") and not any("parola" in json.dumps(r) or "pw" in r for r in L["rows"]), "panou: fără parole în listă")
+        gid = gr["id"]
+        # acces beta
+        code, j, _ = a.req("/api/platforma/cont", "POST", {"id": gid, "action": "beta"})
+        check(code == 200 and j["row"]["state"] == "beta", "panou: dă acces beta")
+        check(g.req("/api/ping")[0] == 200, "beta: firma intră în aplicație")
+        r = urllib.request.Request(BASE + "/", headers={"Cookie": "; ".join(f"{k}={v}" for k, v in g.cookies.items())})
+        check('data-cloud="1"' in OPENER.open(r).read().decode(), "beta: / deschide aplicația")
+        # plătit
+        today = dt.date.today()
+        check(a.req("/api/platforma/cont", "POST", {"id": gid, "action": "platit", "until": (today - dt.timedelta(days=3)).isoformat()})[0] == 400,
+              "panou: nu marchează plătit în trecut")
+        check(a.req("/api/platforma/cont", "POST", {"id": gid, "action": "platit", "until": "nu-e-data"})[0] == 400, "panou: refuză o dată greșită")
+        code, j, _ = a.req("/api/platforma/cont", "POST", {"id": gid, "action": "platit", "until": (today + dt.timedelta(days=30)).isoformat()})
+        check(code == 200 and j["row"]["state"] == "platit" and j["row"]["until"] == (today + dt.timedelta(days=30)).isoformat(), "panou: marchează plătit")
+        code, j, _ = a.req("/api/platforma/cont", "POST", {"id": gid, "action": "plan", "plan": "agentie"})
+        check(code == 200 and j["row"]["plan"] == "agentie", "panou: schimbă pachetul")
+        code, j, _ = a.req("/api/platforma/cont", "POST", {"id": gid, "action": "nota", "note": "Factura 12 trimisă"})
+        check(code == 200 and j["row"]["note"] == "Factura 12 trimisă", "panou: salvează nota")
+        check(a.req("/api/platforma/cont", "POST", {"id": "nu-exista", "action": "beta"})[0] == 404, "panou: un cont inexistent dă 404")
+        # portalul și rezervările merg cu acces activ
+        _, d, h = g.req("/api/data")
+        check(Client().req("/gama", app=False, headers=book)[0] == 200, "plătit: pagina de rezervări există")
+        # expirat: data trece
+        import sqlite3
+        con = sqlite3.connect(db_path)
+        con.execute("UPDATE accounts SET until = ? WHERE tenant_id = ?", ((today - dt.timedelta(days=2)).isoformat(), gid))
+        con.commit()
+        r = urllib.request.Request(BASE + "/", headers={"Cookie": "; ".join(f"{k}={v}" for k, v in g.cookies.items())})
+        body = OPENER.open(r).read().decode()
+        check("Accesul a expirat" in body and g.req("/api/data")[0] == 402 and Client().req("/gama", app=False, headers=book)[0] == 404,
+              "expirat: după dată, firma nu mai intră nicăieri")
+        code, L, _ = a.req("/api/platforma/conturi")
+        check(next(r for r in L["rows"] if r["id"] == gid)["state"] == "expirat", "expirat: panoul arată „expirat”")
+        code, j, _ = a.req("/api/platforma/cont", "POST", {"id": gid, "action": "suspenda"})
+        check(code == 200 and j["row"]["state"] == "suspendat", "panou: suspendă")
+        r = urllib.request.Request(BASE + "/", headers={"Cookie": "; ".join(f"{k}={v}" for k, v in g.cookies.items())})
+        check("Accesul e suspendat" in OPENER.open(r).read().decode(), "suspendat: vede pagina de cont suspendat")
+        acts = [x[0] for x in con.execute("SELECT action FROM audit WHERE tenant_id = ? AND who = 'ana@alfa.ro' ORDER BY ts", (gid,))]
+        check("platforma:beta" in acts and "platforma:suspenda" in acts and any(x.startswith("platforma:platit:") for x in acts),
+              f"panou: fiecare acțiune rămâne în jurnal ({acts})")
+        con.close()
+        # prea multe înscrieri de pe aceeași adresă
+        codes = [Client().req("/api/inregistrare", "POST", dict(ok_form, slug=f"spam-{i}", email=f"s{i}@spam.ro"))[0] for i in range(6)]
+        check(codes[:4] == [200] * 4 and codes[-1] == 429, f"înscriere: limită de conturi noi pe aceeași rețea ({codes})")
+    finally:
+        stop(srv)
+
+
+def test_browser_accounts(tmp):
+    """Înscrierea și panoul platformei în browser, pe telefon (390 px) și în modul dark."""
+    db_path = os.path.join(tmp, "browser-conturi.db")
+    srv = start(db_path, extra={"ALLBOARD_PLATFORM_ADMINS": "admin@allboard.test"})
+    errs = []
+    shots = os.path.join(ROOT, "dist")
+    os.makedirs(shots, exist_ok=True)
+    try:
+        a = Client()
+        check(a.req("/api/configurare", "POST", {"firma": "Allboard", "slug": "allboard-hq", "nume": "Admin", "email": "admin@allboard.test",
+                                                 "parola": "parola-lunga-admin"})[0] == 200, "browser conturi: prima firmă (adminul platformei)")
+        with sync_playwright() as pw:
+            b = pw.chromium.launch()
+            for dark in (False, True):
+                ctx = b.new_context(viewport={"width": 390, "height": 844}, color_scheme="dark" if dark else "light")
+                pg = ctx.new_page()
+                pg.on("pageerror", lambda e: errs.append(str(e)))
+                pg.on("console", lambda m: m.type == "error" and "Failed to load resource" not in m.text and errs.append(m.text))
+                sfx = "-dark" if dark else ""
+                pg.goto(BASE + "/inregistrare?pachet=agentie")
+                check(pg.is_checked("input[name=pachet][value=agentie]"), "browser conturi: pachetul vine din link")
+                check(pg.evaluate("document.documentElement.scrollWidth<=innerWidth"), f"browser conturi: înscrierea fără scroll orizontal{sfx}")
+                pg.screenshot(path=os.path.join(shots, f"cloud-inscriere-telefon{sfx}.png"), full_page=True)
+                pg.click("#b")
+                check("Completează numele firmei" in pg.inner_text("#x"), "browser conturi: spune ce lipsește")
+                slug = "delta-events" + ("-d" if dark else "")
+                pg.fill("#n", "Delta Events" + (" D" if dark else ""))
+                check(pg.input_value("#s") == slug, "browser conturi: adresa se completează din nume")
+                pg.fill("#u", "Dana")
+                pg.fill("#e", f"dana{sfx}@delta.ro")
+                pg.fill("#p", "parola-lunga-delta")
+                pg.fill("#q", "parola-lunga-delta")
+                pg.select_option("#d", "Evenimente")
+                pg.check("#tools input[value=WhatsApp]")
+                pg.click("#b")
+                check("bifează acordul" in pg.inner_text("#x"), "browser conturi: cere acordul")
+                pg.check("#a")
+                pg.click("#b")
+                pg.wait_for_url(BASE + "/")
+                check("Contul așteaptă activarea" in pg.inner_text("body"), "browser conturi: după înscriere, pagina de așteptare")
+                check(pg.evaluate("document.documentElement.scrollWidth<=innerWidth"), f"browser conturi: așteptarea fără scroll orizontal{sfx}")
+                pg.screenshot(path=os.path.join(shots, f"cloud-asteptare-telefon{sfx}.png"))
+                pg.goto(BASE + "/iesi")
+                # panoul
+                pg.goto(BASE + "/intra")
+                pg.fill("#e", "admin@allboard.test")
+                pg.fill("#p", "parola-lunga-admin")
+                pg.click("#b")
+                pg.wait_for_url(BASE + "/")
+                pg.goto(BASE + "/platforma")
+                card = pg.locator(f"article.acc:has(.slug:text-is('{slug}'))")
+                card.wait_for()
+                check("Așteaptă" in card.inner_text() and "Agenție" in card.inner_text() and "WhatsApp" in card.inner_text(),
+                      "browser conturi: panoul arată firma, pachetul și răspunsurile")
+                check(pg.evaluate("document.documentElement.scrollWidth<=innerWidth"), f"browser conturi: panoul fără scroll orizontal{sfx}")
+                pg.screenshot(path=os.path.join(shots, f"cloud-panou-telefon{sfx}.png"), full_page=True)
+                card.locator("button[data-a=beta]").click()
+                pg.wait_for_function(f"[...document.querySelectorAll('article.acc')].some(a=>a.querySelector('.slug').textContent==='{slug}'&&a.querySelector('.b-beta'))")
+                check(True, "browser conturi: „Dă acces beta” schimbă starea pe loc")
+                card.locator("button[data-a=luna]").click()
+                pg.wait_for_function(f"[...document.querySelectorAll('article.acc')].some(a=>a.querySelector('.slug').textContent==='{slug}'&&a.querySelector('.b-platit'))")
+                check("Plătit până pe" in card.inner_text(), "browser conturi: „+1 lună” marchează plătit")
+                pg.click("button[data-f=platit]")
+                n = 2 if dark else 1  # la a doua trecere, și firma din prima e plătită
+                check(pg.locator("article.acc").count() == n, "browser conturi: filtrul „Plătite”")
+                check(f"{119 * n} €" in pg.inner_text("#k"), "browser conturi: venitul lunar adună pachetele plătite")
+                ctx.close()
+            pgd = b.new_page(viewport={"width": 1280, "height": 860})
+            pgd.goto(BASE + "/intra")
+            pgd.fill("#e", "admin@allboard.test")
+            pgd.fill("#p", "parola-lunga-admin")
+            pgd.click("#b")
+            pgd.wait_for_url(BASE + "/")
+            pgd.goto(BASE + "/platforma")
+            pgd.wait_for_selector("article.acc")
+            pgd.screenshot(path=os.path.join(shots, "cloud-panou-desktop.png"), full_page=True)
+            b.close()
+        check(not errs, f"browser conturi: fără erori JavaScript ({errs[:3]})")
+    finally:
+        stop(srv)
+
+
 def test_browser(tmp):
     db_path = os.path.join(tmp, "browser.db")
     srv = start(db_path)
@@ -456,6 +637,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="allboard-cloud-") as tmp:
         test_api(tmp)
         test_hosts(tmp)
+        test_accounts(tmp)
+        test_browser_accounts(tmp)
         test_browser(tmp)
     print()
     if fails:

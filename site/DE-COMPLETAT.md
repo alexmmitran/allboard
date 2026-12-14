@@ -12,14 +12,15 @@ Fișier generat de `scripts/build_site.py`. Nu-l edita de mână: completează v
 - `[Nume, rol]`: /, /pentru-cine/
 - `[adresa sediului]`: /confidentialitate/, /termeni/
 - `[data publicării]`: /confidentialitate/, /termeni/
-- `[De confirmat: destinația aleasă pentru înscrieri și furnizorul de găzduire al site-ului.]`: /confidentialitate/
+- `[De confirmat cu juristul: contractul de prelucrare cu Railway.]`: /confidentialitate/
+- `[De confirmat cu juristul: pentru conturile active, temeiul poate fi contractul, art. 6 alin. (1) lit. b.]`: /confidentialitate/
 - `[De stabilit.]`: /confidentialitate/
 - `[Durata beta-ului.]`: /beta/
 - `[Unde sunt găzduite datele și cum sunt protejate.]`: /beta/
 
 ## Decizii din `scripts/build_site.py`
 
-- **Domeniul** (`DOMENIU`): acum `https://allboard.ro`, provizoriu. Se folosește în canonical, sitemap și imaginea de distribuire.
-- **Unde ajung înscrierile** (`FORM_ENDPOINT`): **gol**. Până nu publici Apps Script-ul din `site/forms/inscriere_beta.gs`, formularele afișează mesajul de eroare.
+- **Domeniul** (`DOMENIU`): acum `https://allboard.ro`. Se folosește în canonical, sitemap și imaginea de distribuire.
+- **Unde ajung înscrierile** (`APP_URL`): în aplicație, la `https://app.allboard.ro/inregistrare`. Le vezi și le activezi în panoul `/platforma`.
 - **Butonul „Încearcă demo-ul”** (`DEMO_URL`): **ascuns**, până decizi dacă demo-ul devine public.
 - **Paginile legale** (`/confidentialitate/`, `/termeni/`): ciorne, marcate ca atare și ascunse de motoarele de căutare (`noindex`). Nu se publică fără verificarea unui jurist.

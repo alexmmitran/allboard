@@ -1295,6 +1295,8 @@ async function api(path,opt={}){
  const ver=r.headers.get('X-Versiune');if(ver!==null)FS.ver=+ver;
  let j=null;try{j=await r.json()}catch(e){}
  if(r.status===401&&FS.cloud){location.href='/intra';throw new Error('Sesiunea a expirat')}
+ // în cloud, o firmă fără acces activ (așteaptă, expirat, suspendat) vede pagina contului, nu aplicația
+ if(r.status===402&&document.documentElement.dataset.cloud){location.href='/';throw new Error('Contul nu e activ')}
  if(!r.ok){const er=new Error((j&&j.error)||`Eroare ${r.status}`);er.status=r.status;throw er}
  return j;
 }

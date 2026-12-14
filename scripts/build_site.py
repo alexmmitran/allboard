@@ -34,9 +34,12 @@ CUI = '[CUI]'
 EMAIL = '[email]'
 FORM_ENDPOINT = ''   # adresa /exec a Apps Script-ului din site/forms/inscriere_beta.gs
 DEMO_URL = os.environ.get('ALLBOARD_DEMO_URL', '')   # gol = butonul „Încearcă demo-ul” e ascuns
+# aplicația: butoanele de beta și de prețuri duc la înscrierea de acolo (contul așteaptă până îl activează Alex)
+APP_URL = (os.environ.get('ALLBOARD_APP_URL') or 'https://app.allboard.ro').rstrip('/')
 
 CONSTANTE = {'DOMENIU': DOMENIU, 'FIRMA': FIRMA, 'CUI': CUI, 'EMAIL': EMAIL,
-             'FORM_ENDPOINT': FORM_ENDPOINT, 'DEMO_URL': DEMO_URL}
+             'FORM_ENDPOINT': FORM_ENDPOINT, 'DEMO_URL': DEMO_URL,
+             'INSCRIERE': APP_URL + '/inregistrare', 'INTRA': APP_URL + '/intra'}
 
 PLACEHOLDER_RE = re.compile(r'\[([^\[\]<>{}\n]{2,200})\]')
 
@@ -123,12 +126,10 @@ def de_completat(pagini):
         rows.append('Nimic. Toate textele sunt completate.')
 
     rows += ['', '## Decizii din `scripts/build_site.py`', '']
-    rows.append(f'- **Domeniul** (`DOMENIU`): acum `{DOMENIU}`, provizoriu. Se folosește în canonical, '
+    rows.append(f'- **Domeniul** (`DOMENIU`): acum `{DOMENIU}`. Se folosește în canonical, '
                 'sitemap și imaginea de distribuire.')
-    rows.append('- **Unde ajung înscrierile** (`FORM_ENDPOINT`): ' +
-                (f'`{FORM_ENDPOINT}`.' if FORM_ENDPOINT else
-                 '**gol**. Până nu publici Apps Script-ul din `site/forms/inscriere_beta.gs`, '
-                 'formularele afișează mesajul de eroare.'))
+    rows.append(f'- **Unde ajung înscrierile** (`APP_URL`): în aplicație, la `{APP_URL}/inregistrare`. '
+                'Le vezi și le activezi în panoul `/platforma`.')
     rows.append('- **Butonul „Încearcă demo-ul”** (`DEMO_URL`): ' +
                 (f'`{DEMO_URL}`.' if DEMO_URL else '**ascuns**, până decizi dacă demo-ul devine public.'))
     rows.append('- **Paginile legale** (`/confidentialitate/`, `/termeni/`): ciorne, marcate ca atare și '

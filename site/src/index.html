@@ -12,7 +12,7 @@ design: Main.dc.html
 <h1 class="h1">De la primul mesaj la bani încasați, într-un singur loc.</h1>
 <p class="lead mw-520">Allboard leagă clienții, contractele, echipa, echipamentele și facturile. Ce scrii o dată în fișa clientului ajunge singur în contract, în calendar și în factură.</p>
 <div class="row g-12 pt-8">
-<a class="btn btn--blue" href="/beta/">Intră gratuit în beta</a>
+<a class="btn btn--blue" href="{{INSCRIERE}}?mod=beta">Intră gratuit în beta</a>
 <!--demo--><a class="btn btn--soft" href="{{DEMO_URL}}">Încearcă demo-ul</a><!--/demo-->
 </div>
 <p class="fs-14 c-subtle">Gratuit pe toată durata beta-ului · fără card</p>
@@ -153,26 +153,13 @@ design: Main.dc.html
 <div class="container pt-96 pb-96 row g-48 ai-start">
 <div class="fb-400 col g-16">
 <h2 class="h2-xl">Intră în beta. Gratuit.</h2>
-<p class="fs-17 lh-16 c-on-dark">Primim un număr mic de echipe, ca să le putem ajuta personal la pornire. Îți scriem în câteva zile ca să stabilim o discuție scurtă.</p>
+<p class="fs-17 lh-16 c-on-dark">Primim un număr mic de echipe, ca să le putem ajuta personal la pornire. Îți faci contul acum, iar noi îți scriem în câteva zile ca să stabilim o discuție scurtă.</p>
 </div>
 <div class="form-card fb-440">
-<form class="form" data-form="acasa" data-endpoint="{{FORM_ENDPOINT}}" novalidate>
-<div class="col g-6"><label class="field">Nume<input class="input" type="text" name="nume" autocomplete="name" required data-msg="Scrie-ne numele tău."></label></div>
-<div class="col g-6"><label class="field">Email de serviciu<input class="input" type="email" name="email" autocomplete="email" required data-msg="Scrie o adresă de email validă, de exemplu nume@firma.ro."></label></div>
-<div class="grid cols-2 g-12">
-<div class="col g-6"><label class="field">Firma<input class="input" type="text" name="firma" autocomplete="organization" required data-msg="Scrie numele firmei."></label></div>
-<div class="col g-6"><label class="field">Domeniul<select class="input" name="domeniu"><option>Studio creativ</option><option>Evenimente</option><option>Altceva</option></select></label></div>
-</div>
-<div class="hp" aria-hidden="true"><label>Nu completa acest câmp<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
-<p class="form-alert" role="alert" data-form-error hidden>Nu am putut trimite. Încearcă din nou sau scrie-ne la <a href="mailto:{{EMAIL}}">{{EMAIL}}</a>.</p>
-<button class="btn-submit" type="submit">Vreau acces la beta</button>
-<p class="form-note">Folosim datele doar ca să te contactăm despre beta. Detalii în <a href="/confidentialitate/">politica de confidențialitate</a>.</p>
-</form>
-<div class="thanks thanks--short" role="status" tabindex="-1" data-form-thanks hidden>
-<svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#2F5BEA" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M7.5 12.5l3 3L16.5 9"></path></svg>
-<p class="thanks__title">Mulțumim, ești pe listă.</p>
-<p class="fs-17 lh-155 c-muted">Îți scriem personal în câteva zile, ca să stabilim o discuție scurtă.</p>
-</div>
+<p class="head fw-700 fs-24">Creează contul firmei</p>
+<p class="fs-17 lh-155 c-muted">Alegi pachetul și ne spui câteva lucruri despre firmă. Durează două minute. Activăm contul după o discuție scurtă.</p>
+<a class="btn btn--blue self-start" href="{{INSCRIERE}}?mod=beta">Creează contul</a>
+<p class="fs-15 c-muted">Ai deja cont? <a href="{{INTRA}}">Intră în cont</a></p>
 </div>
 </div>
 </section>

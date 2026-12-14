@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Test pentru site-ul public Allboard: paginile, meniul de pe telefon și formularele.
+"""Test pentru site-ul public Allboard: paginile, meniul de pe telefon și legăturile spre înscriere.
 
 Rulează:  python3 tests/site_smoke.py
 Cere:     pip install playwright && python3 -m playwright install chromium
 
 Construiește site-ul cu scripts/build_site.py, îl servește local pe un port liber și îl verifică.
-Formularele nu trimit nimic în afară: adresa Apps Script e simulată în Playwright.
 La final face capturi ale fiecărei pagini (1440 și 390 px) în dist/site-screenshots/,
 ca să le compari cu designul din site/design/.
 """
@@ -151,109 +150,25 @@ def test_menu(b, base):
     pg.close()
 
 
-def fill_beta(pg):
-    pg.fill('form[data-form="beta"] [name=nume]', "Maria Pavel")
-    pg.fill('form[data-form="beta"] [name=email]', "maria@studio.ro")
-    pg.fill('form[data-form="beta"] [name=firma]', "Studio Test SRL")
-    pg.check('form[data-form="beta"] [name=azi][value=excel]')
-    pg.check('form[data-form="beta"] [name=azi][value=whatsapp]')
-    pg.check('form[data-form="beta"] [name=acord]')
-
-
-def test_forms(b, base):
+def test_signup_links(b, base):
+    """Butoanele de beta și de pachete duc la înscrierea din aplicație (app.allboard.ro/inregistrare)."""
     pg = b.new_page(viewport={"width": 1280, "height": 900})
-    sent = []
-
-    def ok_route(route):
-        sent.append(parse_qs(route.request.post_data or ""))
-        route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True}))
-
-    pg.goto(base + "/beta/?utm_source=linkedin&utm_campaign=lansare")
-    pg.evaluate(f"document.querySelectorAll('form[data-form]').forEach(f => f.dataset.endpoint = '{FAKE_ENDPOINT}')")
-    pg.route(FAKE_ENDPOINT, ok_route)
-
-    pg.click('form[data-form="beta"] button[type=submit]')
-    errs = pg.locator('form[data-form="beta"] .field-error:visible').count()
-    focused = pg.evaluate("document.activeElement.name")
-    described = pg.get_attribute('form[data-form="beta"] [name=nume]', "aria-describedby") or ""
-    check(errs == 4 and focused == "nume" and described.startswith("eroare-") and not sent,
-          f"formularul gol afișează erorile lângă câmpuri ({errs} erori, focus pe „{focused}”) și nu trimite nimic")
-
-    fill_beta(pg)
-    pg.fill('form[data-form="beta"] [name=email]', "maria@")
-    pg.click('form[data-form="beta"] button[type=submit]')
-    check(pg.locator('form[data-form="beta"] .field-error:visible').count() == 1 and not sent,
-          "un email greșit e oprit înainte de trimitere")
-
-    pg.fill('form[data-form="beta"] [name=email]', "maria@studio.ro")
-    pg.click('form[data-form="beta"] button[type=submit]')
-    pg.wait_for_selector("[data-form-thanks]:visible")
-    d = sent[0] if sent else {}
-    payload_ok = (d.get("formular") == ["beta"] and d.get("pagina") == ["/beta/"] and d.get("azi") == ["whatsapp, excel"]
-                  and d.get("utm_source") == ["linkedin"] and d.get("utm_campaign") == ["lansare"]
-                  and "website" not in d and d.get("trimis_la") and d.get("durata_ms"))
-    thanks_focus = pg.evaluate("document.activeElement.hasAttribute('data-form-thanks')")
-    check(len(sent) == 1 and payload_ok, "formularul completat trimite datele, cu pagina, utm-urile și ora")
-    check(not pg.locator('form[data-form="beta"]').is_visible() and thanks_focus,
-          "după trimitere apare mesajul de mulțumire, cu focus pe el")
-    check(pg.evaluate("localStorage.length + sessionStorage.length") == 0, "nimic salvat în browser (localStorage)")
-
-    # destinația căzută: mesaj de eroare, datele rămân
-    pg.goto(base + "/beta/")
-    pg.evaluate(f"document.querySelectorAll('form[data-form]').forEach(f => f.dataset.endpoint = '{FAKE_ENDPOINT}')")
-    pg.unroute(FAKE_ENDPOINT)
-    pg.route(FAKE_ENDPOINT, lambda r: r.fulfill(status=500, body="eroare"))
-    fill_beta(pg)
-    pg.click('form[data-form="beta"] button[type=submit]')
-    pg.wait_for_selector('form[data-form="beta"] [data-form-error]:visible')
-    kept = pg.input_value('form[data-form="beta"] [name=nume]') == "Maria Pavel"
-    btn = pg.locator('form[data-form="beta"] button[type=submit]')
-    check(kept and btn.is_enabled() and btn.inner_text() == "Vreau acces la beta"
-          and not pg.locator("[data-form-thanks]").is_visible(),
-          "cu destinația căzută apare mesajul de eroare, iar datele rămân completate")
-
-    # fără rețea deloc
-    pg.unroute(FAKE_ENDPOINT)
-    pg.route(FAKE_ENDPOINT, lambda r: r.abort())
-    pg.click('form[data-form="beta"] button[type=submit]')
-    pg.wait_for_timeout(300)
-    check(pg.locator('form[data-form="beta"] [data-form-error]').is_visible(), "fără conexiune apare tot mesajul de eroare")
-
-    # robotul care completează câmpul ascuns vede „succes”, dar nu se trimite nimic
-    sent.clear()
-    pg.goto(base + "/")
-    pg.evaluate(f"document.querySelectorAll('form[data-form]').forEach(f => f.dataset.endpoint = '{FAKE_ENDPOINT}')")
-    pg.unroute(FAKE_ENDPOINT)
-    pg.route(FAKE_ENDPOINT, ok_route)
-    pg.fill('form[data-form="acasa"] [name=nume]', "Robot")
-    pg.fill('form[data-form="acasa"] [name=email]', "robot@spam.ro")
-    pg.fill('form[data-form="acasa"] [name=firma]', "Spam")
-    pg.evaluate("document.querySelector('form[data-form=acasa] [name=website]').value = 'http://spam'")
-    pg.click('form[data-form="acasa"] button[type=submit]')
-    pg.wait_for_timeout(300)
-    check(not sent and pg.locator('[data-form-thanks]').is_visible(), "capcana pentru roboți: nu se trimite nimic")
-
-    # formularul scurt de pe Acasă
-    pg.goto(base + "/")
-    pg.evaluate(f"document.querySelectorAll('form[data-form]').forEach(f => f.dataset.endpoint = '{FAKE_ENDPOINT}')")
-    pg.fill('form[data-form="acasa"] [name=nume]', "Ion Pop")
-    pg.fill('form[data-form="acasa"] [name=email]', "ion@firma.ro")
-    pg.fill('form[data-form="acasa"] [name=firma]', "Firma SRL")
-    pg.select_option('form[data-form="acasa"] [name=domeniu]', "Evenimente")
-    pg.click('form[data-form="acasa"] button[type=submit]')
-    pg.wait_for_selector("[data-form-thanks]:visible")
-    d = sent[0] if sent else {}
-    check(d.get("formular") == ["acasa"] and d.get("domeniu") == ["Evenimente"],
-          "formularul scurt de pe Acasă trimite și afișează mulțumirea")
-
-    # fără adresă de trimitere configurată, utilizatorul vede eroarea, nu o pagină blocată
-    pg.goto(base + "/beta/")
-    endpoint = pg.get_attribute('form[data-form="beta"]', "data-endpoint")
-    if not endpoint:
-        fill_beta(pg)
-        pg.click('form[data-form="beta"] button[type=submit]')
-        check(pg.locator('form[data-form="beta"] [data-form-error]').is_visible(),
-              "fără FORM_ENDPOINT setat, formularul arată mesajul de eroare")
+    app = "https://app.allboard.ro"
+    pg.goto(base + "/preturi/")
+    hrefs = pg.eval_on_selector_all("a.btn--card", "els => els.map(e => e.getAttribute('href'))")
+    check(hrefs == [f"{app}/inregistrare?pachet={p}" for p in ("start", "echipa", "agentie")],
+          f"prețuri: fiecare pachet duce la înscriere cu pachetul ales ({hrefs})")
+    for path in ("/", "/beta/"):
+        pg.goto(base + path)
+        check(pg.locator("form[data-form]").count() == 0, f"{path}: fără formularul vechi (înscrierea e în aplicație)")
+        check(pg.locator(f'a[href="{app}/inregistrare?mod=beta"]').count() >= 1, f"{path}: butonul „Creează contul” duce la înscriere")
+    check(pg.locator(f'header a[href="{app}/intra"]').count() == 1, "meniul are „Intră în cont”")
+    left = []
+    for path in MAIN_PAGES + ["/404.html"]:
+        pg.goto(base + path)
+        left += [path + " " + h for h in pg.eval_on_selector_all("a", "els => els.map(e => e.getAttribute('href'))")
+                 if h and ("script.google" in h)]
+    check(not left, f"nicio legătură spre formularul vechi ({left})")
     pg.close()
 
 
@@ -282,7 +197,7 @@ if __name__ == "__main__":
                 b = pw.chromium.launch()
                 test_pages(b, base)
                 test_menu(b, base)
-                test_forms(b, base)
+                test_signup_links(b, base)
                 screenshots(b, base)
                 b.close()
         finally:
