@@ -202,18 +202,74 @@ def check_password(member, pw):
     return hmac.compare_digest(got, want)
 
 
+# încercările de logare: pe IP, pe cont, pe colaborator. Totul sub un lacăt, ca cererile trimise deodată
+# să nu treacă toate de verificare înainte să fie numărate.
 _fails = {}
+_fails_lock = threading.Lock()
+FAIL_WINDOW = 900  # 15 minute
 
 
-def too_many_fails(ip):
+def _recent(key, now):
+    lst = [t for t in _fails.get(key, []) if now - t < FAIL_WINDOW]
+    if lst:
+        _fails[key] = lst
+    else:
+        _fails.pop(key, None)
+    if len(_fails) > 50000:  # memoria nu crește fără limită
+        for k in [k for k, v in _fails.items() if not v or now - v[-1] >= FAIL_WINDOW]:
+            del _fails[k]
+    return lst
+
+
+def too_many_fails(key, limit=10):
+    with _fails_lock:
+        return len(_recent(key, time.time())) >= limit
+
+
+def note_fail(key):
+    with _fails_lock:
+        _fails.setdefault(key, []).append(time.time())
+
+
+def take_attempt(limits):
+    """limits = [(cheie, maxim)]. Dintr-o bucată: dacă vreo cheie e la limită, refuză; altfel numără încercarea
+    pe toate cheile, ÎNAINTE de verificarea parolei. La reușită, give_back() o șterge."""
     now = time.time()
-    lst = [t for t in _fails.get(ip, []) if now - t < 900]
-    _fails[ip] = lst
-    return len(lst) >= 10
+    with _fails_lock:
+        if any(len(_recent(k, now)) >= n for k, n in limits):
+            return False
+        for k, _ in limits:
+            _fails.setdefault(k, []).append(now)
+        return True
 
 
-def note_fail(ip):
-    _fails.setdefault(ip, []).append(time.time())
+def give_back(keys):
+    with _fails_lock:
+        for k in keys:
+            lst = _fails.get(k)
+            if lst:
+                lst.pop()
+
+
+# pentru un utilizator inexistent verificăm o parolă falsă, ca răspunsul să dureze la fel
+_dummy_salt = secrets.token_bytes(16)
+DUMMY_MEMBER = {"auth": {"salt": base64.b64encode(_dummy_salt).decode(), "iter": 150000,
+                         "hash": base64.b64encode(hashlib.pbkdf2_hmac("sha256", secrets.token_bytes(16), _dummy_salt, 150000)).decode()}}
+PORTAL_IP_TRIES, PORTAL_USER_TRIES = 10, 30  # încercări la 15 minute: de pe un IP / pe un colaborator, din toate IP-urile
+
+
+def portal_check_login(d, user, pw, ip, scope=""):
+    """Logarea în portal: (colaboratorul, None) sau (None, (cod, mesaj)). Folosită de serverul local și de cloud."""
+    keys = [("pip:" + ip, PORTAL_IP_TRIES), ("pu:" + scope + ":" + user[:80], PORTAL_USER_TRIES)]
+    if not take_attempt(keys):
+        return None, (429, "Prea multe încercări. Mai încearcă peste 15 minute.")
+    m = next((t for t in d.get("team", []) if (t.get("login") or "").lower() == user and t.get("auth")), None)
+    ok = check_password(m or DUMMY_MEMBER, pw)
+    if not m or not pw or not ok:
+        time.sleep(0.6)
+        return None, (401, "Utilizator sau parolă greșită")
+    give_back([k for k, _ in keys])
+    return m, None
 
 
 # ---------------------------------------------------------------- vederea colaboratorului
@@ -397,6 +453,8 @@ BOOK_KEEP_DAYS = 120
 BOOK_MAX_DAYS = 180
 BOOK_MAX_BODY = 8192
 BOOK_IP_PER_HOUR = 20
+BOOK_IP_PER_DAY_FIRM = 8      # rezervări de pe un IP la aceeași firmă, într-o zi
+BOOK_PER_CONTACT_DAY = 3      # rezervări cu același email sau telefon la aceeași firmă, într-o zi
 BOOK_PER_DAY = 40
 BOOK_MAX_PEOPLE = 40   # câți oameni dintr-un tip de programare intră în calculul orelor libere (calculul e pe 180 de zile)
 HHMM_RE = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d|24:00")
@@ -716,6 +774,14 @@ def book_apply(d, log, req, prep, now):
     today_iso = dt.datetime.now(dt.timezone.utc).date().isoformat()
     if sum(1 for x in log if str(x.get("at", "")).startswith(today_iso)) >= BOOK_PER_DAY:
         raise BookError(429, "Prea multe rezervări azi. Scrie-ne direct, te rog.")
+    # un singur om (același email sau telefon) nu poate ocupa singur plafonul zilnic al firmei
+    mail, tel = (who.get("email") or "").lower(), re.sub(r"\D", "", who.get("phone") or "")
+
+    def same_contact(x):
+        bk = (x.get("event") or {}).get("booking") or {}
+        return (mail and (bk.get("email") or "").lower() == mail) or (len(tel) >= 6 and re.sub(r"\D", "", bk.get("phone") or "") == tel)
+    if sum(1 for x in log if str(x.get("at", "")).startswith(today_iso) and same_contact(x)) >= BOOK_PER_CONTACT_DAY:
+        raise BookError(429, "Ai deja câteva programări azi. Pentru altele, scrie-ne direct, te rog.")
     if not t.get("auto") and sum(1 for x in log if str(x.get("at", "")).startswith(today_iso)
                                  and ((x.get("event") or {}).get("booking") or {}).get("state") == "asteptare") >= BOOK_PENDING_PER_DAY:
         raise BookError(429, "Am primit multe cereri azi. Scrie-ne direct, te rog.")
@@ -742,17 +808,19 @@ def book_apply(d, log, req, prep, now):
     return book_reply(en, t), True
 
 
-def book_too_many(ip):
+def book_too_many(ip, scope=""):
+    """Limita de rezervări de pe un IP: pe oră, oriunde, și pe zi, la aceeași firmă (scope)."""
     now = time.time()
+    day_key = "zi:" + scope + ":" + ip
     with _book_hits_lock:
-        for k in [k for k, v in _book_hits.items() if not v or now - v[-1] > 3600]:
+        for k in [k for k, v in _book_hits.items() if not v or now - v[-1] > 86400]:
             del _book_hits[k]
         hits = [x for x in _book_hits.get(ip, []) if now - x < 3600]
-        if len(hits) >= BOOK_IP_PER_HOUR:
-            _book_hits[ip] = hits
+        day = [x for x in _book_hits.get(day_key, []) if now - x < 86400]
+        if len(hits) >= BOOK_IP_PER_HOUR or len(day) >= BOOK_IP_PER_DAY_FIRM:
+            _book_hits[ip], _book_hits[day_key] = hits, day
             return True
-        hits.append(now)
-        _book_hits[ip] = hits
+        _book_hits[ip], _book_hits[day_key] = hits + [now], day + [now]
         return False
 
 
@@ -781,11 +849,16 @@ def ical_for(d, m):
 
 # ---------------------------------------------------------------- ANAF
 def ask_anaf(payload: bytes) -> bytes:
-    with _anaf_lock:
+    # ANAF primește o cerere pe secundă; dacă așteptarea la rând ar fi lungă, renunțăm în loc să blocăm pe toată lumea
+    if not _anaf_lock.acquire(timeout=8):
+        raise RuntimeError("ANAF e ocupat")
+    try:
         wait = 1.05 - (time.time() - _anaf_last[0])
         if wait > 0:
             time.sleep(wait)
         _anaf_last[0] = time.time()
+    finally:
+        _anaf_lock.release()
     req = urllib.request.Request(ANAF, data=payload, headers={"Content-Type": "application/json", "User-Agent": "Allboard/1.0"})
     try:
         with urllib.request.urlopen(req, timeout=15) as r:
@@ -1108,19 +1181,16 @@ class Portal(Base):
             return self.book_post()
         if path == "/p/api/login":
             ip = self.ip()
-            if too_many_fails(ip):
+            if too_many_fails("pip:" + ip, PORTAL_IP_TRIES):
                 return self.send_json(429, {"error": "Prea multe încercări. Mai încearcă peste 15 minute."})
             try:
                 req = json.loads(self.body(LOGIN_MAX_BODY))
                 user, pw = str(req.get("user", "")).strip().lower(), str(req.get("pass", ""))
             except Exception:
                 return self.send_json(400, {"error": "Cerere invalidă"})
-            d = load_data() or {}
-            m = next((t for t in d.get("team", []) if (t.get("login") or "").lower() == user and t.get("auth")), None)
-            if not m or not pw or not check_password(m, pw):
-                note_fail(ip)
-                time.sleep(0.6)
-                return self.send_json(401, {"error": "Utilizator sau parolă greșită"})
+            m, err = portal_check_login(load_data() or {}, user, pw, ip)
+            if err:
+                return self.send_json(err[0], {"error": err[1]})
             tok = sess_new(m["id"], m["auth"].get("v"))
             return self.send_json(200, {"ok": True}, self.cookie(tok, SESSION_DAYS * 86400))
         if path == "/p/api/disponibilitate":

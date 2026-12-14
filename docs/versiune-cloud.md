@@ -90,4 +90,10 @@ Versiunea online a aplicației: aceeași interfață ca pe laptop, dar datele st
 - **Înscrierea** refuză emailurile din `ALLBOARD_PLATFORM_ADMINS`: panoul se dă după email, deci nimeni nu-și poate face cont nou cu ele.
 - **Fișierele salvate** (contracte, facturi): maximum 5 MB pe fișier, 5.000 de fișiere și 300 MB pe firmă.
 - **Orele libere** de pe pagina de rezervări: 120 de cereri pe IP la 10 minute, și cel mult 40 de oameni pe tip de programare în calcul.
-- Raportul complet al auditului nu e în repo (are detaliile atacurilor); rămân de reparat problemele mici: limitele de încercări la logare și înscriere, blocarea logării prin emailul altcuiva, ieșirea din cont prin GET, plafonul zilnic de rezervări pe firmă, coada ANAF comună.
+- **Încercările de logare** se numără înainte de verificarea parolei, sub un lacăt (cererile trimise deodată nu trec peste limită). Admin: 10 pe rețea și 50 pe cont la 15 minute, ca un străin să nu poată bloca singur contul cuiva. Portal: 10 pe rețea și 30 pe colaborator, iar un utilizator inexistent durează la fel de mult ca unul real.
+- **Înscrierea** numără și încercările refuzate; mesajul nu spune dacă emailul sau adresa firmei e cea luată.
+- **Ieșirea din cont** (`/iesi`) nu merge dintr-un link de pe alt site (`Sec-Fetch-Site: cross-site`).
+- **Rezervările:** cel mult 3 pe zi cu același email sau telefon și 8 pe zi de pe aceeași rețea, la aceeași firmă, ca un singur om să nu ocupe plafonul zilnic.
+- **ANAF:** 30 de căutări la 10 minute pe firmă; o căutare renunță după 8 secunde la rând, în loc să țină serverul.
+- **IP-ul vizitatorului** se ia din `X-Real-IP`, pe care Railway îl rescrie la fiecare cerere. Railway nu garantează asta în scris, de aceea limitele pe cont și pe colaborator rămân plasa de siguranță.
+- Raportul complet al auditului nu e în repo (are detaliile atacurilor).

@@ -372,21 +372,9 @@ def sess_drop(c, tok):
         c.run("DELETE FROM sessions WHERE key = ?", (sess_key(tok),))
 
 
-_fails = {}
-_fails_lock = threading.Lock()
-
-
-def too_many_fails(key):
-    now = time.time()
-    with _fails_lock:
-        lst = [t for t in _fails.get(key, []) if now - t < 900]
-        _fails[key] = lst
-        return len(lst) >= 10
-
-
-def note_fail(key):
-    with _fails_lock:
-        _fails.setdefault(key, []).append(time.time())
+# încercările de logare și înscriere: aceleași funcții ca serverul local (numărate sub lacăt, înainte de parolă)
+too_many_fails, note_fail, take_attempt, give_back = core.too_many_fails, core.note_fail, core.take_attempt, core.give_back
+ADMIN_IP_TRIES, ADMIN_EMAIL_TRIES = 10, 50  # la 15 minute; un cont se blochează doar după încercări din mai multe rețele
 
 
 # ================================================================ pagini
@@ -633,23 +621,28 @@ FILE_MAX = 5 * 1024 * 1024        # un contract sau o factură salvată (HTML); 
 FILES_MAX_COUNT = 5000            # fișiere salvate pe firmă
 FILES_MAX_TOTAL = 300 * 1024 * 1024  # spațiu pe firmă pentru fișiere, în baza comună tuturor firmelor
 SLOTS_PER_WINDOW, SLOTS_WINDOW = 120, 600  # cereri de ore libere pe IP în 10 minute (calculul e greu: 180 de zile)
-_slot_hits = {}
-_slot_lock = threading.Lock()
+ANAF_PER_WINDOW, ANAF_WINDOW = 30, 600     # căutări ANAF pe firmă în 10 minute (ANAF e comun tuturor firmelor)
+_hits = {}
+_hits_lock = threading.Lock()
+
+
+def rate_hit(key, limit, window):
+    """True dacă cheia a atins limita în fereastră; altfel numără cererea."""
+    now = time.time()
+    with _hits_lock:
+        if len(_hits) > 20000:  # memoria nu crește fără limită
+            for k in [k for k, v in _hits.items() if not v or now - v[-1] > 86400]:
+                del _hits[k]
+        lst = [t for t in _hits.get(key, []) if now - t < window]
+        if len(lst) >= limit:
+            _hits[key] = lst
+            return True
+        _hits[key] = lst + [now]
+        return False
 
 
 def slots_too_many(ip):
-    now = time.time()
-    with _slot_lock:
-        if len(_slot_hits) > 20000:  # memoria nu crește fără limită
-            for k in [k for k, v in _slot_hits.items() if not v or now - v[-1] > SLOTS_WINDOW]:
-                del _slot_hits[k]
-        lst = [t for t in _slot_hits.get(ip, []) if now - t < SLOTS_WINDOW]
-        if len(lst) >= SLOTS_PER_WINDOW:
-            _slot_hits[ip] = lst
-            return True
-        lst.append(now)
-        _slot_hits[ip] = lst
-        return False
+    return rate_hit("slots:" + ip, SLOTS_PER_WINDOW, SLOTS_WINDOW)
 
 
 FILE_RE = re.compile(r"[\w .,()&+-]{1,120}\.html", re.UNICODE)
@@ -683,6 +676,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         super().end_headers()
 
     def ip(self):
+        # Railway rescrie X-Real-IP la fiecare cerere publică (un client nu-l poate falsifica); ultimul element din
+        # X-Forwarded-For poate fi un server intern Railway, comun tuturor vizitatorilor
+        real = (self.headers.get("X-Real-IP") or "").strip()
+        if real:
+            return real[:64]
         xff = self.headers.get("X-Forwarded-For") or ""
         return (xff.split(",")[-1].strip() if xff else self.client_address[0])[:64]
 
@@ -866,6 +864,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.redirect("/")
             return self.send_html(LOGIN_PAGE)
         if path == "/iesi":
+            # un link de pe alt site nu te poate scoate din cont (browserul spune de unde vine cererea)
+            if (self.headers.get("Sec-Fetch-Site") or "") == "cross-site":
+                return self.redirect("/")
             tok = self.cookie_val("ab_a")
             a = self.admin()
             with db.tx() as c:
@@ -928,9 +929,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             return self.platform_update(a)
         if path == "/anaf":
-            if not self.api_admin():
+            a = self.api_admin()
+            if not a:
                 return
-            return self.anaf()
+            return self.anaf(a)
         if path in ("/api/tunnel/start", "/api/tunnel/stop"):  # în cloud linkul e mereu pornit
             if not self.api_admin():
                 return
@@ -1020,18 +1022,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if email in PLATFORM_ADMINS:  # panoul platformei se dă după email: nimeni nu-și face cont nou cu el
             note_fail("signup:" + ip)
             time.sleep(0.4)
-            return self.send_json(409, {"error": "Există deja un cont cu acest email. Intră în cont."})
+            return self.send_json(409, {"error": "Adresa firmei sau emailul sunt deja folosite. Dacă ai cont, intră în cont."})
         if len(pw) < PW_MIN:
             return self.send_json(400, {"error": f"Parola trebuie să aibă minimum {PW_MIN} caractere."})
         if req.get("acord") is not True:
             return self.send_json(400, {"error": "Ca să creezi contul, bifează acordul cu termenii."})
+        # de aici, orice încercare se numără (și cele refuzate), ca nimeni să nu poată verifica emailuri la nesfârșit
+        if not take_attempt([("signup:" + ip, 10)]):
+            return self.send_json(429, {"error": "Prea multe conturi noi de pe această rețea. Mai încearcă peste 15 minute."})
+        with db.tx() as c:  # verificare rapidă înainte de calculul greu al parolei; cea sigură e mai jos, în tranzacție
+            if c.one("SELECT 1 FROM tenants WHERE slug = ?", (slug,)) or c.one("SELECT 1 FROM users WHERE email = ?", (email,)):
+                return self.send_json(409, {"error": "Adresa firmei sau emailul sunt deja folosite. Dacă ai cont, intră în cont."})
         h = pw_hash(pw)
         try:
             with db.tx() as c:
-                if c.one("SELECT 1 FROM tenants WHERE slug = ?", (slug,)):
-                    return self.send_json(409, {"error": "Adresa aceasta e deja luată. Alege alta."})
-                if c.one("SELECT 1 FROM users WHERE email = ?", (email,)):
-                    return self.send_json(409, {"error": "Există deja un cont cu acest email. Intră în cont."})
+                if c.one("SELECT 1 FROM tenants WHERE slug = ?", (slug,)) or c.one("SELECT 1 FROM users WHERE email = ?", (email,)):
+                    return self.send_json(409, {"error": "Adresa firmei sau emailul sunt deja folosite. Dacă ai cont, intră în cont."})
                 tid, uid = str(uuid.uuid4()), str(uuid.uuid4())
                 c.run("INSERT INTO tenants (id, slug, name, created) VALUES (?, ?, ?, ?)", (tid, slug, firma, now_s()))
                 c.run("INSERT INTO users (id, tenant_id, email, name, pw, pw_v, role, created) VALUES (?, ?, ?, ?, ?, 1, 'owner', ?)",
@@ -1044,8 +1050,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if "unique" in str(e).lower() or "duplicate" in str(e).lower():
                 return self.send_json(409, {"error": "Adresa sau emailul sunt deja folosite."})
             raise
-        note_fail("signup:" + ip)  # de două ori: 5 conturi noi la 15 minute de pe aceeași adresă IP
-        note_fail("signup:" + ip)
+        note_fail("signup:" + ip)  # încă o dată la reușită: 5 conturi noi la 15 minute de pe aceeași adresă IP
         return self.send_json(200, {"ok": True}, [self.set_cookie("ab_a", tok, SESSION_DAYS * 86400)])
 
     # ---------- panoul platformei: toate firmele, pachetul, accesul
@@ -1125,14 +1130,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             email, pw = str(req.get("email", "")).strip().lower()[:254], str(req.get("parola", ""))[:1024]
         except Exception:
             return self.send_json(400, {"error": "Cerere invalidă"})
-        if too_many_fails("ip:" + ip) or too_many_fails("em:" + email):
+        keys = [("ip:" + ip, ADMIN_IP_TRIES), ("em:" + email, ADMIN_EMAIL_TRIES)]
+        if not take_attempt(keys):
             return self.send_json(429, {"error": "Prea multe încercări. Mai încearcă peste 15 minute."})
         with db.tx() as c:
             u = c.one("SELECT id, tenant_id, pw, pw_v FROM users WHERE email = ?", (email,))
         ok = pw_check(u[2] if u else _DUMMY, pw) and bool(u) and bool(pw)
+        if ok:
+            give_back([k for k, _ in keys])
         if not ok:
-            note_fail("ip:" + ip)
-            note_fail("em:" + email)
             with db.tx() as c:
                 audit(c, u[1] if u else "", email, "login-esuat", ip)
             time.sleep(0.4)
@@ -1225,7 +1231,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                   (a["tid"], parts[0], parts[1], content, now_s()))
         return self.send_json(200, {"ok": True})
 
-    def anaf(self):
+    def anaf(self, a):
+        if rate_hit("anaf:" + a["tid"], ANAF_PER_WINDOW, ANAF_WINDOW):
+            return self.send_json(429, {"error": "Prea multe căutări ANAF. Mai încearcă peste câteva minute."})
         try:
             payload = json.loads(self.body(4096))
             assert isinstance(payload, list) and 0 < len(payload) <= 10
@@ -1339,19 +1347,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
                 return self.send_json(415, {"error": "Cerere invalidă"})
             ip = self.ip()
-            if core.too_many_fails(ip):
+            if too_many_fails("pip:" + ip, core.PORTAL_IP_TRIES):
                 return self.send_json(429, {"error": "Prea multe încercări. Mai încearcă peste 15 minute."})
             try:
                 req = json.loads(self.body(core.LOGIN_MAX_BODY))
                 user, pw = str(req.get("user", "")).strip().lower(), str(req.get("pass", ""))
             except Exception:
                 return self.send_json(400, {"error": "Cerere invalidă"})
-            d = self.tenant_data(t["tid"]) or {}
-            m = next((x for x in d.get("team", []) if (x.get("login") or "").lower() == user and x.get("auth")), None)
-            if not m or not pw or not core.check_password(m, pw):
-                core.note_fail(ip)
-                time.sleep(0.6)
-                return self.send_json(401, {"error": "Utilizator sau parolă greșită"})
+            m, err = core.portal_check_login(self.tenant_data(t["tid"]) or {}, user, pw, ip, t["tid"])
+            if err:
+                return self.send_json(err[0], {"error": err[1]})
             with db.tx() as c:
                 tok = sess_new(c, "portal", t["tid"], m["id"], m["auth"].get("v"))
             return self.send_json(200, {"ok": True}, [self.portal_cookie(base, tok, SESSION_DAYS * 86400)])
@@ -1388,7 +1393,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self.not_found()
 
     def book(self, t):
-        if core.book_too_many(self.ip()):
+        if core.book_too_many(self.ip(), t["tid"]):
             return self.send_json(429, {"error": "Prea multe încercări. Mai încearcă peste o oră."})
         if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
             return self.send_json(415, {"error": "Cerere invalidă"})

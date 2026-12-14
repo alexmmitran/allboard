@@ -450,7 +450,7 @@ def test_accounts(tmp):
         con.close()
         # prea multe înscrieri de pe aceeași adresă
         codes = [Client().req("/api/inregistrare", "POST", dict(ok_form, slug=f"spam-{i}", email=f"s{i}@spam.ro"))[0] for i in range(6)]
-        check(codes[:4] == [200] * 4 and codes[-1] == 429, f"înscriere: limită de conturi noi pe aceeași rețea ({codes})")
+        check(codes[0] == 200 and codes.count(200) <= 5 and codes[-1] == 429, f"înscriere: limită de conturi noi pe aceeași rețea ({codes})")
     finally:
         stop(srv)
 
@@ -626,6 +626,72 @@ def test_security(tmp):
         stop(srv)
 
 
+def test_limits(tmp):
+    """Problemele mici din audit: limitele de încercări, ieșirea din cont, rezervările, ANAF."""
+    db_path = os.path.join(tmp, "cloud.db")  # firmele alfa și beta din test_api, cu rezervările pornite
+    srv = start(db_path, setup=False)
+    ip = lambda n: {"X-Real-IP": f"10.9.0.{n}"}
+    try:
+        # logarea adminului: o rețea care greșește parola nu blochează contul pentru ceilalți
+        codes = [Client().req("/api/intra", "POST", {"email": "ana@alfa.ro", "parola": "gresita"}, ip(1))[0] for _ in range(11)]
+        check(codes[:10] == [401] * 10 and codes[-1] == 429, f"limite: rețeaua care ghicește parole e oprită ({codes[-3:]})")
+        a = Client()
+        check(a.req("/api/intra", "POST", {"email": "ana@alfa.ro", "parola": "parola-lunga-alfa"}, ip(2))[0] == 200,
+              "limite: Ana intră de pe altă rețea (contul nu se blochează de la un străin)")
+
+        # înscrierea: și încercările refuzate se numără (nimeni nu poate verifica emailuri la nesfârșit)
+        form = {"pachet": "echipa", "mod": "beta", "firma": "Alfa 2", "slug": "alfa", "nume": "X", "email": "ana@alfa.ro",
+                "parola": "parola-lunga-x1", "acord": True, "website": ""}
+        codes = [Client().req("/api/inregistrare", "POST", dict(form, slug=f"x-{i}"), ip(3))[0] for i in range(11)]
+        check(codes[:10] == [409] * 10 and codes[-1] == 429, f"limite: înscrierile refuzate se numără ({codes[-3:]})")
+        _, r, _ = Client().req("/api/inregistrare", "POST", dict(form, slug="slug-nou-liber"), ip(4))
+        check("emailul" in (r.get("error") or "") and "Adresa firmei" in (r.get("error") or ""),
+              "limite: mesajul nu spune dacă emailul sau adresa e luată")
+
+        # portalul: limită pe IP, iar colaboratorul intră în continuare de pe rețeaua lui
+        codes = [Client().req("/f/alfa/p/api/login", "POST", {"user": "vlad", "pass": "gresit"}, ip(5), app=False)[0] for _ in range(11)]
+        check(codes[:10] == [401] * 10 and codes[-1] == 429, "limite: portalul oprește rețeaua care ghicește")
+        check(Client().req("/f/alfa/p/api/login", "POST", {"user": "vlad", "pass": "parola-vlad"}, ip(6), app=False)[0] == 200,
+              "limite: colaboratorul intră de pe rețeaua lui")
+        codes = [Client().req("/f/alfa/p/api/login", "POST", {"user": "vlad", "pass": "gresit"}, ip(10 + i // 9), app=False)[0] for i in range(31)]
+        check(codes[-1] == 429, "limite: un colaborator are și o limită a lui, din toate rețelele")
+        check(Client().req("/f/beta/p/api/login", "POST", {"user": "vlad", "pass": "x"}, ip(20), app=False)[0] == 401,
+              "limite: limita colaboratorului e doar la firma lui")
+        sys.path.insert(0, os.path.join(ROOT, "app"))
+        import allboard_server as core
+        import threading
+        got = []
+        ths = [threading.Thread(target=lambda: got.append(core.take_attempt([("test:concurent", 10)]))) for _ in range(60)]
+        [t.start() for t in ths]
+        [t.join() for t in ths]
+        check(got.count(True) == 10, f"limite: cererile trimise deodată nu trec peste limită ({got.count(True)})")
+        t0 = time.time()
+        core.check_password(core.DUMMY_MEMBER, "x")
+        check(time.time() - t0 > 0.02, "limite: utilizatorul inexistent primește o verificare de parolă la fel de lungă")
+
+        # ieșirea din cont: doar din Allboard
+        code, _, h = a.req("/iesi", headers={"Sec-Fetch-Site": "cross-site"}, app=False)
+        check(code == 302 and a.req("/api/data")[0] == 200, "limite: un link de pe alt site nu te scoate din cont")
+        code, _, h = a.req("/iesi", headers={"Sec-Fetch-Site": "same-origin"}, app=False)
+        check(code == 302 and a.req("/api/data")[0] == 401, "limite: butonul de ieșire din Allboard merge")
+        check(a.req("/api/intra", "POST", {"email": "ana@alfa.ro", "parola": "parola-lunga-alfa"}, ip(2))[0] == 200, "limite: Ana intră din nou")
+
+        # rezervări: un om nu ia singur toate rezervările zilei
+        day = (dt.date.today() + dt.timedelta(days=4)).isoformat()
+        bk = lambda i, **kw: dict({"type": "call", "date": day, "start": f"{12 + i // 2}:{'30' if i % 2 else '00'}", "name": "Om", "email": "acelasi@client.ro",
+                                   "rid": f"lim{i}"}, **kw)
+        codes = [Client().req("/f/alfa/b/api/rezerva", "POST", bk(i), ip(30 + i), app=False)[0] for i in range(4)]
+        check(codes == [200, 200, 200, 429], f"limite: cel mult 3 rezervări pe zi cu același email ({codes})")
+        codes = [Client().req("/f/alfa/b/api/rezerva", "POST", bk(4 + i, email=f"om{i}@client.ro"), ip(40), app=False)[0] for i in range(9)]
+        check(codes[-1] == 429 and codes.count(429) <= 2, f"limite: o rețea are un plafon zilnic de rezervări la o firmă ({codes})")
+
+        # ANAF: o firmă nu ocupă căutările tuturor (cereri invalide: nu ajung la ANAF)
+        codes = [a.req("/anaf", "POST", [])[0] for _ in range(31)]
+        check(codes[:30] == [400] * 30 and codes[-1] == 429, "limite: căutările ANAF au o limită pe firmă")
+    finally:
+        stop(srv)
+
+
 def test_browser(tmp):
     db_path = os.path.join(tmp, "browser.db")
     srv = start(db_path)
@@ -728,6 +794,7 @@ def main():
         test_hosts(tmp)
         test_accounts(tmp)
         test_security(tmp)
+        test_limits(tmp)
         test_browser_accounts(tmp)
         test_browser(tmp)
     print()
