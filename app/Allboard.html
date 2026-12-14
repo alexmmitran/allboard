@@ -3338,13 +3338,13 @@ async function portalBoot(){
  document.title='Portal echipă · Allboard';
  try{
   const r=await fetch(PFX+'/p/api/me',{cache:'no-store',credentials:'same-origin'});
-  if(r.status===401)return portalLogin();
+  if(r.status===401){r.text().catch(()=>{});return portalLogin()}
   if(!r.ok)throw new Error('Eroare '+r.status);
   D=await r.json();applyBrand(D);if(D.studio&&D.studio.nume)document.title=`${D.studio.nume} · portal echipă`;PT.k=PT.k||curMonth();portalShell();portalRender();
   clearInterval(PT.timer);PT.timer=setInterval(portalRefresh,60000);
  }catch(e){$('#portal').hidden=true;$('#boot').hidden=false;$('#boot').innerHTML=`<div class="boot-card"><div class="brand">${AB_LOGO}</div><h1>Portalul nu răspunde</h1><p class="muted">Laptopul studioului e probabil oprit sau Allboard nu rulează acum. Încearcă puțin mai târziu.</p><div class="actions"><button class="btn" data-a="p-retry">Încearcă din nou</button></div></div>`}
 }
-async function portalRefresh(){if(document.hidden)return;try{const r=await fetch(PFX+'/p/api/me',{cache:'no-store',credentials:'same-origin'});if(r.status===401){clearInterval(PT.timer);return portalLogin('Sesiunea a expirat. Intră din nou.')}if(r.ok){D=await r.json();applyBrand(D);const a=document.activeElement;if(PT.tab==='disp'&&a&&a.matches('#portal input,#portal textarea'))return;portalRender()}}catch(e){}}
+async function portalRefresh(){if(document.hidden)return;try{const r=await fetch(PFX+'/p/api/me',{cache:'no-store',credentials:'same-origin'});if(r.status===401){r.text().catch(()=>{});clearInterval(PT.timer);return portalLogin('Sesiunea a expirat. Intră din nou.')}if(r.ok){D=await r.json();applyBrand(D);const a=document.activeElement;if(PT.tab==='disp'&&a&&a.matches('#portal input,#portal textarea'))return;portalRender()}}catch(e){}}
 async function portalLogin(msg){
  clearInterval(PT.timer);$('#portal').hidden=true;$('#app').hidden=true;const b=$('#boot');b.hidden=false;
  let BR=null;try{const r=await fetch(PFX+'/p/api/brand',{cache:'no-store'});if(r.ok){BR=await r.json();applyBrand(BR);if(BR.studio&&BR.studio.nume)document.title=`${BR.studio.nume} · portal echipă`}}catch(e){}
