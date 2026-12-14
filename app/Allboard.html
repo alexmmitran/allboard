@@ -1349,6 +1349,15 @@ async function saveNow(){
 }
 // altcineva din firmă a salvat între timp: luăm datele lui, ca să nu le suprascriem
 async function cloudConflict(){try{D=migrate(await api('/api/data'));FS.status='saved';FS.lastSaved=Date.now();FS.err='';render();toast('Datele s-au actualizat',['Altcineva din firmă a salvat între timp.','Ultima ta modificare nu s-a salvat: refă-o, te rog.'],'Atenție',10000)}catch(e){FS.status='err';FS.err=e.message}renderSave()}
+// importul din Setări, în cloud: fișierul de pe laptop înlocuiește tot, apoi recitim ce a păstrat serverul
+async function cloudReplace(d){
+ clearTimeout(FS.timer);FS.status='pending';renderSave();
+ try{await api('/api/data',{method:'PUT',body:JSON.stringify(d),headers:{'X-Versiune':String(FS.ver),'X-Import':'1'}});
+  D=migrate(await api('/api/data'));FS.status='saved';FS.lastSaved=Date.now();FS.err='';render();
+  toast('Date importate',[`${D.deals.length} clienți, ${D.projects.length} proiecte, ${D.events.length} programări`,'De acum se salvează în cloud'])}
+ catch(e){if(e.status===409)return cloudConflict();FS.status='err';FS.err=e.message;toast('Importul nu a reușit',[e.message])}
+ renderSave();
+}
 window.addEventListener('beforeunload',e=>{if(FS.status==='pending'){saveNow();e.preventDefault();e.returnValue=''}});
 function renderSave(){
  const el=$('#saveBox');if(!el)return;
@@ -2054,13 +2063,21 @@ function vSetari(){
  }
  if(tab==='date'){
   body=`<section class="panel"><h2>Unde stau datele</h2>
-   ${FS.dir?`<div class="filebox">${ic('folder')}<span>${esc(FS.name)}/${DATA_FILE}</span></div>
+   ${FS.cloud?`<p class="muted small">Datele firmei <b>${esc(FS.name)}</b> stau în cloud, într-o bază de date din Uniunea Europeană. Serverul păstrează câte o copie pe zi, 30 de zile.</p>
+   <div class="actions"><button class="btn" data-a="save-now">Salvează acum</button></div>`
+   :FS.server?`<div class="filebox">${ic('folder')}<span>${esc(FS.name)}/${DATA_FILE}</span></div>
+   <p class="muted small">Serverul Allboard salvează datele în acest fișier, lângă aplicație.</p>
+   <div class="actions"><button class="btn" data-a="save-now">Salvează acum</button></div>`
+   :FS.dir?`<div class="filebox">${ic('folder')}<span>${esc(FS.name)}/${DATA_FILE}</span></div>
    <p class="muted small">În același folder: <b>backup/</b> cu câte o copie pe zi și <b>contracte/</b> și <b>facturi/</b> cu fiecare document salvat. Pentru siguranță, poți pune folderul în iCloud Drive sau Google Drive.</p>
    <div class="actions"><button class="btn" data-a="save-now">Salvează acum</button><button class="btn" data-a="pick">Schimbă folderul</button></div>`
    :`<p class="muted small">Lucrezi fără folder. Datele se pierd la închiderea paginii dacă nu descarci o copie.</p>${FS.supported?`<div class="actions"><button class="btn primary" data-a="pick">${ic('folder')}Alege un folder</button></div>`:''}`}</section>
   <section class="panel"><h2>Import și export</h2>
    <div class="actions"><button class="btn" data-a="export-json">${ic('download')}Descarcă o copie (JSON)</button><button class="btn" data-a="import-csv">Importă clienți din CSV</button></div>
    <p class="note">CSV-ul se salvează din Excel cu „Save As → CSV”. Coloane recunoscute: Firmă, Contact, Email, Telefon, Oraș, Valoare, Serviciu, Note.</p></section>
+  ${FS.cloud?`<section class="panel"><h2>Datele de pe laptop</h2>
+   <p class="muted small">Dacă ai lucrat în Allboard pe laptop, adu aici fișierul <span class="mono">${DATA_FILE}</span> din folderul Allboard. Înlocuiește tot ce e acum în cloud: clienți, proiecte, echipă, programări, facturi. Ce e acum în cloud rămâne în copia de siguranță de azi.</p>
+   <div class="actions"><button class="btn ${UI.replArmed?'danger armed':''}" data-a="cloud-replace">${UI.replArmed?'Confirmă: înlocuiește datele din cloud':`${ic('folder')}Înlocuiește cu ${DATA_FILE}`}</button>${UI.replArmed?'<button class="btn ghost" data-a="cloud-replace-no">Anulează</button>':''}</div></section>`:''}
   <section class="panel"><h2>Statistici</h2><dl class="kv"><dt>Clienți</dt><dd>${D.deals.length}</dd><dt>Proiecte</dt><dd>${D.projects.length}</dd><dt>Programări</dt><dd>${D.events.length}</dd><dt>Contracte</dt><dd>${D.contracts.length}</dd><dt>Emailuri</dt><dd>${D.emails.length}</dd><dt>Creat</dt><dd>${D.created?fmtStamp(D.created):'—'}</dd></dl></section>`;
  }
  return`<header class="page-h"><div><p class="eyebrow">Setări</p><h1>Setări</h1></div></header>
@@ -2597,6 +2614,8 @@ const A={
  pick:()=>pickFolder(),reopen:()=>reopenFolder(),mem:()=>startMemory(),
  'open-json':()=>{UI.fileMode='json';$('#fileIn').click()},
  'save-now':()=>saveNow().then(()=>FS.status==='saved'&&toast('Salvat')),
+ 'cloud-replace':()=>{if(!UI.replArmed){UI.replArmed=true;render();return}UI.replArmed=false;UI.fileMode='cloud-replace';render();$('#fileIn').click()},
+ 'cloud-replace-no':()=>{UI.replArmed=false;render()},
  'export-json':()=>download(`allboard-date-${today()}.json`,JSON.stringify(D,null,1)),
  'import-csv':()=>{UI.fileMode='csv';$('#fileIn').click()},
  go:ds=>go(ds.view),
@@ -3036,6 +3055,7 @@ document.addEventListener('change',e=>{
  if(t.id==='fileIn'){const f=t.files[0];t.value='';if(!f)return;const r=new FileReader();r.onload=()=>{
    if(UI.fileMode==='csv')importCSV(r.result);
    else if(UI.fileMode==='gear-csv'){UI.fileMode='';importGearCSV(r.result)}
+   else if(UI.fileMode==='cloud-replace'){UI.fileMode='';try{const d=JSON.parse(r.result);if(d.app!=='cadru')throw new Error('nu e un fișier Allboard');cloudReplace(migrate(d))}catch(err){toast('Fișierul nu a putut fi deschis',[err.message])}}
    else if(UI.fileMode==='server-import'){try{const d=JSON.parse(r.result);if(d.app!=='cadru')throw new Error('nu e un fișier Allboard');D=migrate(d);saveNow().then(()=>{startApp();toast('Date importate',[FS.cloud?'De acum se salvează în cloud':'De acum se salvează lângă Allboard, pe laptop'])})}catch(err){bootError('Fișierul nu a putut fi deschis: '+err.message)}}
    else{try{const d=JSON.parse(r.result);if(d.app!=='cadru')throw new Error('nu e un fișier Allboard');D=migrate(d);FS.status='mem';startApp();toast('Date încărcate',['Lucrezi fără folder: descarcă o copie înainte să închizi'])}catch(err){toast('Fișierul nu a putut fi deschis',[err.message])}}
   };r.readAsText(f);return}

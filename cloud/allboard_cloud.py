@@ -689,15 +689,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except Exception:
             return self.send_json(400, {"error": "Nu sunt date Allboard"})
         hv = self.headers.get("X-Versiune")
+        # importul din Setări înlocuiește tot, inclusiv disponibilitatea: fișierul de pe laptop e sursa
+        imp = self.headers.get("X-Import") == "1"
         with db.tx() as c:
             cur, ver, ev = doc_get(c, tid, "data")
             if cur is not None and (hv is None or not hv.isdigit() or int(hv) != ev):
                 return self.send_json(409, {"error": "Altcineva din firmă a salvat între timp.", "conflict": True})
             log, _, _ = doc_get(c, tid, "bookings")
-            changed = core.merge_for_save(data, cur, log or [])
+            changed = core.merge_for_save(data, None if imp else cur, log or [])
             backup_today(c, tid)
+            if imp and cur is not None:
+                # starea dinaintea importului rămâne copia zilei, ca să se poată reveni
+                c.run("INSERT INTO backups (tenant_id, day, body) VALUES (?, ?, ?) "
+                      "ON CONFLICT (tenant_id, day) DO UPDATE SET body = excluded.body",
+                      (tid, dt.date.today().isoformat(), json.dumps(cur, ensure_ascii=False)))
             doc_put(c, tid, "data", json.dumps(data, ensure_ascii=False) if changed else raw.decode("utf-8"), ver, edit_bump=True)
-            if cur is None:
+            if cur is None or imp:
                 audit(c, tid, a["email"], "import-date", self.ip())
         return self.send_json(200, {"ok": True, "ver": ev + 1}, [("X-Versiune", str(ev + 1))])
 

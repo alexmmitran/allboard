@@ -260,6 +260,26 @@ def test_api(tmp):
         [t.join() for t in th]
         check(results.count(200) == 1 and results.count(409) == 5, f"rezervări: din 6 simultane trece una ({results})")
 
+        # importul din Setări: fișierul de pe laptop înlocuiește tot, inclusiv disponibilitatea
+        _, _, h = a.req("/api/data")
+        lap = {"app": "cadru", "studio": {"nume": "De pe laptop"}, "deals": [{"id": "L1", "company": "LAPTOP SRL"}],
+               "events": [], "avail": {"vlad": {"2026-01-05": {"note": "de pe laptop"}}}}
+        check(a.req("/api/data", "PUT", lap, {"X-Import": "1"})[0] == 409, "import: cere și el versiunea curentă")
+        code, _, _ = a.req("/api/data", "PUT", lap, {"X-Versiune": h["X-Versiune"], "X-Import": "1"})
+        _, got, _ = a.req("/api/data")
+        check(code == 200 and got["studio"]["nume"] == "De pe laptop" and got["avail"] == lap["avail"],
+              "import: înlocuiește datele, cu disponibilitatea din fișier")
+        check(any((e.get("booking") or {}).get("email") == "nou@client.ro" for e in got["events"]),
+              "import: rezervările primite deja în cloud nu se pierd")
+        import sqlite3
+        con = sqlite3.connect(db_path)
+        snap = con.execute("SELECT b.body FROM backups b JOIN tenants t ON t.id = b.tenant_id WHERE t.slug = 'alfa' AND b.day = ?",
+                           (dt.date.today().isoformat(),)).fetchone()
+        con.close()
+        check(snap and "SECRET-ALFA" in snap[0] and "LAPTOP SRL" not in snap[0], "import: starea dinainte rămâne în copia zilei")
+        check("SECRET-ALFA" not in json.dumps(b.req("/api/data")[1]) and b.req("/api/data")[1]["studio"]["nume"] != "De pe laptop",
+              "import: nu atinge altă firmă")
+
         # ieșirea din cont
         code, _, h = a.req("/iesi", app=False)
         check(code == 302 and "ab_a" not in a.cookies, "ieșire: sesiunea se șterge")
@@ -316,6 +336,22 @@ def test_browser(tmp):
             pg.wait_for_function("FS.status==='saved' && D.studio.nume==='Din tabul 2'")
             check(pg.evaluate("D.studio.nume") == "Din tabul 2", "browser: conflictul ia datele salvate de celălalt tab")
             pg2.close()
+            # importul din Setări → Date: confirmare, apoi fișierul înlocuiește tot
+            pg.evaluate("UI.setTab='date';go('setari')")
+            pg.wait_for_selector("[data-a=cloud-replace]")
+            check("Lucrezi fără folder" not in pg.inner_text("main"), "browser: Setări → Date nu mai zice „fără folder” în cloud")
+            pg.click("[data-a=cloud-replace]")
+            check("Confirmă" in pg.inner_text("[data-a=cloud-replace]"), "browser: importul cere confirmare")
+            lap = {"app": "cadru", "studio": {"nume": "Firma de pe laptop"}, "deals": [{"id": "L1", "company": "LAPTOP SRL", "stage": "lead"}]}
+            with pg.expect_file_chooser() as fc:
+                pg.click("[data-a=cloud-replace]")
+            fc.value.set_files({"name": "allboard-date.json", "mimeType": "application/json", "buffer": json.dumps(lap).encode()})
+            pg.wait_for_function("D.studio.nume==='Firma de pe laptop' && FS.status==='saved'")
+            pg3 = ctx.new_page()
+            pg3.goto(BASE + "/")
+            pg3.wait_for_selector("#app:not([hidden])")
+            check(pg3.evaluate("D.studio.nume") == "Firma de pe laptop" and pg3.evaluate("D.deals.length") == 1, "browser: importul din Setări ajunge în cloud")
+            pg3.close()
             # telefon, fără scroll orizontal; și modul dark
             for path in ("/", "/f/studio-test/"):
                 m = b.new_context(viewport={"width": 390, "height": 844}, color_scheme="dark", storage_state=ctx.storage_state())
@@ -324,6 +360,13 @@ def test_browser(tmp):
                 mp.goto(BASE + path)
                 mp.wait_for_timeout(800)
                 check(mp.evaluate("document.documentElement.scrollWidth<=window.innerWidth+1"), f"browser: {path} fără scroll orizontal pe telefon")
+                if path == "/":
+                    mp.evaluate("UI.setTab='date';go('setari')")
+                    mp.wait_for_selector("[data-a=cloud-replace]")
+                    mp.wait_for_timeout(300)
+                    check(mp.evaluate("document.documentElement.scrollWidth<=window.innerWidth+1"), "browser: Setări → Date fără scroll orizontal pe telefon")
+                    mp.locator("[data-a=cloud-replace]").scroll_into_view_if_needed()
+                    mp.screenshot(path=os.path.join(ROOT, "dist", "cloud-setari-date-telefon-dark.png"))
                 m.close()
             m = b.new_context(viewport={"width": 390, "height": 844}, color_scheme="dark")
             mp = m.new_page()
