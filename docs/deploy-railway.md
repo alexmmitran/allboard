@@ -66,15 +66,15 @@ Domeniul e cumpărat la Romarg; DNS-ul e la Cloudflare (planul gratuit), cu name
 | `allboard.ro` | site | CNAME `@` → ținta dată de Railway, **DNS only** (nor gri) |
 | `app.allboard.ro` | app (Allboard în cloud) | CNAME `app` → ținta dată de Railway, DNS only |
 | `demo.allboard.ro` | demo | CNAME `demo` → ținta dată de Railway, DNS only |
-| `team.allboard.ro` | team (același cod ca app) | CNAME `team` → ținta dată de Railway, DNS only |
+| `team.allboard.ro` | app (al doilea domeniu al serviciului) | CNAME `team` → ținta dată de Railway, DNS only |
 | `book.allboard.ro` | book (același cod ca app) | CNAME `book` → ținta dată de Railway, DNS only |
 | `www.allboard.ro` | — | CNAME `www` → `allboard.ro`, **Proxied** (nor portocaliu) + regula „Redirect from WWW to root” |
 
 - Fiecare domeniu are și un TXT `_railway-verify…`, cerut de Railway. Valorile sunt în Railway, la **Settings → Networking** din serviciul respectiv.
-- Cât timp contul Railway e în perioada de probă, fiecare serviciu poate avea **un singur** domeniu propriu. De aceea www e rezolvat în Cloudflare, nu în Railway.
+- Contul Railway e pe planul Hobby: cel mult 2 domenii proprii pe serviciu. www e rezolvat în Cloudflare, nu în Railway.
 - Certificatele HTTPS le face Railway, singur. Nu pune proxy-ul Cloudflare pe înregistrările Railway: certificatul nu s-ar mai putea reînnoi.
-- **team** și **book** sunt copii ale serviciului app (`RAILWAY_DOCKERFILE_PATH=Dockerfile.cloud`, aceeași bază de date). Serverul se uită la adresa cererii: pe team.allboard.ro răspunde doar portalul echipei, pe book.allboard.ro doar rezervările, fără nimic din partea de admin.
-- Variabile după mutare: la site `ALLBOARD_DOMENIU=https://allboard.ro` și `ALLBOARD_DEMO_URL=https://demo.allboard.ro`; la app, team și book: `ALLBOARD_PUBLIC_URL=https://app.allboard.ro`, `ALLBOARD_TEAM_URL=https://team.allboard.ro`, `ALLBOARD_BOOK_URL=https://book.allboard.ro`. Portalul unei firme e la `team.allboard.ro/<firma>/`, rezervările la `book.allboard.ro/<firma>`; adresele vechi `/f/<firma>/` duc acolo.
+- **team.allboard.ro** e al doilea domeniu al serviciului app (planul Hobby permite 2 domenii pe serviciu). **book** e un serviciu separat, cu același cod ca app (`RAILWAY_DOCKERFILE_PATH=Dockerfile.cloud`, `DATABASE_URL=${{Postgres.DATABASE_URL}}`, regiunea EU West). Serverul se uită la adresa cererii: pe team.allboard.ro răspunde doar portalul echipei, pe book.allboard.ro doar rezervările, fără nimic din partea de admin.
+- Variabile după mutare: la site `ALLBOARD_DOMENIU=https://allboard.ro` și `ALLBOARD_DEMO_URL=https://demo.allboard.ro`; la app și book: `ALLBOARD_PUBLIC_URL=https://app.allboard.ro`, `ALLBOARD_TEAM_URL=https://team.allboard.ro`, `ALLBOARD_BOOK_URL=https://book.allboard.ro`. Portalul unei firme e la `team.allboard.ro/<firma>/`, rezervările la `book.allboard.ro/<firma>`; adresele vechi `/f/<firma>/` duc acolo.
 
 ## Variabile (serviciul „site” → Variables)
 
