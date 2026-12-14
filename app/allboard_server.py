@@ -184,6 +184,9 @@ def member_for_session(s):
     return d, m
 
 
+PW_ITER_MIN, PW_ITER_MAX = 1_000, 1_000_000  # aplicația scrie 150.000; în cloud, datele le scrie firma: doar limita de sus contează
+
+
 def check_password(member, pw):
     a = member.get("auth") or {}
     try:
@@ -191,6 +194,9 @@ def check_password(member, pw):
         want = base64.b64decode(a["hash"])
         it = int(a.get("iter", 150000))
     except Exception:
+        return False
+    # o valoare uriașă ar ține procesorul ocupat ore întregi la fiecare încercare de logare
+    if not (PW_ITER_MIN <= it <= PW_ITER_MAX and len(want) == 32 and 8 <= len(salt) <= 64):
         return False
     got = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, it, dklen=len(want))
     return hmac.compare_digest(got, want)
@@ -240,8 +246,12 @@ def portal_view(d, pid):
     events = []
     for e in d.get("events", []):
         if pid in (e.get("people") or []) and (e.get("booking") or {}).get("state") != "asteptare":
-            events.append({k: e.get(k, "") for k in ("id", "title", "type", "date", "start", "end", "loc", "notes", "shootType", "projectId")}
-                          | {"people": e.get("people", []), "client": client_of(e), "ref": ref_of(e)})
+            ev = {k: e.get(k, "") for k in ("id", "title", "type", "date", "start", "end", "loc", "notes", "shootType", "projectId")}
+            # ora și data ajung în portal doar în formatul lor (HH:MM, AAAA-LL-ZZ), nu ca text liber
+            for k, rx in (("start", HHMM_RE), ("end", HHMM_RE), ("date", DATE_RE)):
+                if not (isinstance(ev[k], str) and rx.fullmatch(ev[k])):
+                    ev[k] = ""
+            events.append(ev | {"people": e.get("people", []), "client": client_of(e), "ref": ref_of(e)})
     projects = []
     for p in d.get("projects", []):
         dl = [x for x in (p.get("deliverables") or []) if x.get("editor") == pid]
@@ -388,6 +398,9 @@ BOOK_MAX_DAYS = 180
 BOOK_MAX_BODY = 8192
 BOOK_IP_PER_HOUR = 20
 BOOK_PER_DAY = 40
+BOOK_MAX_PEOPLE = 40   # câți oameni dintr-un tip de programare intră în calculul orelor libere (calculul e pe 180 de zile)
+HHMM_RE = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d|24:00")
+DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 # rezervările „de confirmat” țin locul până le refuzi; peste atâtea pe zi, pagina cere clientului să scrie direct
 BOOK_PENDING_PER_DAY = 10
 _book_log = {"loaded": False, "items": []}
@@ -479,7 +492,7 @@ def book_eligible(d, t, city):
     """Oamenii aleși pentru acest tip care lucrează în orașul cerut. Cine nu are oraș setat merge oriunde."""
     team = {m.get("id"): m for m in d.get("team", [])}
     out = []
-    for pid in t.get("people") or []:
+    for pid in (t.get("people") or [])[:BOOK_MAX_PEOPLE]:
         m = team.get(pid)
         if m and (t.get("online") or not m.get("loc") or m.get("loc") == city):
             out.append(pid)

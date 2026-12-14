@@ -294,6 +294,9 @@ def selftest():
                       "ON CONFLICT (tenant_id, folder, name) DO UPDATE SET body = excluded.body, updated = excluded.updated",
                       (tid, "contracte", "x.html", body, now_s()))
             assert c.one("SELECT body FROM files WHERE tenant_id = ?", (tid,))[0] == "b"
+            n, total = c.one("SELECT COUNT(*), COALESCE(SUM(LENGTH(body)), 0) FROM files WHERE tenant_id = ? AND NOT (folder = ? AND name = ?)",
+                             (tid, "x", "y"))
+            assert int(n) >= 1 and int(total) >= 1
             tok = sess_new(c, "portal", tid, "p1", "1")
             assert sess_get(c, "portal", tok)["subject"] == "p1"
             c.run("INSERT INTO accounts (tenant_id, plan, status, until, info, note, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -390,6 +393,18 @@ def note_fail(key):
 def app_html():
     with open(core.APP, "rb") as f:
         return f.read()
+
+
+def page_csp(body):
+    """Politica de conținut pentru portal și rezervări: rulează doar scriptul aplicației (după amprenta lui),
+    nimic injectat. Toate firmele au portalul pe aceeași adresă, deci un script străin n-are voie să pornească."""
+    a = body.find(b"<script>")
+    b = body.find(b"</script>", a)
+    digest = base64.b64encode(hashlib.sha256(body[a + 8:b]).digest()).decode()
+    return ("default-src 'self'; script-src 'sha256-" + digest + "'; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; "
+            "img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; "
+            "form-action 'self'; frame-ancestors 'none'")
 
 
 def page_for(mode, base=""):
@@ -614,6 +629,29 @@ $('q').addEventListener('input',()=>{S.q=$('q').value;render()});load();
 
 
 # ================================================================ HTTP
+FILE_MAX = 5 * 1024 * 1024        # un contract sau o factură salvată (HTML); cele reale au zeci sau sute de KB
+FILES_MAX_COUNT = 5000            # fișiere salvate pe firmă
+FILES_MAX_TOTAL = 300 * 1024 * 1024  # spațiu pe firmă pentru fișiere, în baza comună tuturor firmelor
+SLOTS_PER_WINDOW, SLOTS_WINDOW = 120, 600  # cereri de ore libere pe IP în 10 minute (calculul e greu: 180 de zile)
+_slot_hits = {}
+_slot_lock = threading.Lock()
+
+
+def slots_too_many(ip):
+    now = time.time()
+    with _slot_lock:
+        if len(_slot_hits) > 20000:  # memoria nu crește fără limită
+            for k in [k for k, v in _slot_hits.items() if not v or now - v[-1] > SLOTS_WINDOW]:
+                del _slot_hits[k]
+        lst = [t for t in _slot_hits.get(ip, []) if now - t < SLOTS_WINDOW]
+        if len(lst) >= SLOTS_PER_WINDOW:
+            _slot_hits[ip] = lst
+            return True
+        lst.append(now)
+        _slot_hits[ip] = lst
+        return False
+
+
 FILE_RE = re.compile(r"[\w .,()&+-]{1,120}\.html", re.UNICODE)
 PORTAL_RE = re.compile(r"/f/([a-z0-9-]{3,40})(/.*)?")
 SLUG_PATH_RE = re.compile(r"/([a-z0-9-]{3,40})(/.*)?")
@@ -693,6 +731,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def send_json(self, code, obj, headers=()):
         self.send_bytes(code, json.dumps(obj, ensure_ascii=False).encode(), "application/json; charset=utf-8", headers)
+
+    def send_public(self, body):
+        """Portalul și pagina de rezervări: aceeași pagină, cu politica de conținut strictă."""
+        return self.send_html(body, [("Content-Security-Policy", page_csp(body))])
 
     def send_html(self, body, headers=(), robots=True):
         h = [("X-Frame-Options", "DENY")] + ([("X-Robots-Tag", "noindex")] if robots else []) + list(headers)
@@ -975,6 +1017,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(400, {"error": "Adresa firmei: 3–40 de litere mici, cifre sau cratimă (și nu poate fi un cuvânt rezervat)."})
         if not EMAIL_RE.fullmatch(email):
             return self.send_json(400, {"error": "Emailul nu pare corect."})
+        if email in PLATFORM_ADMINS:  # panoul platformei se dă după email: nimeni nu-și face cont nou cu el
+            note_fail("signup:" + ip)
+            time.sleep(0.4)
+            return self.send_json(409, {"error": "Există deja un cont cu acest email. Intră în cont."})
         if len(pw) < PW_MIN:
             return self.send_json(400, {"error": f"Parola trebuie să aibă minimum {PW_MIN} caractere."})
         if req.get("acord") is not True:
@@ -1166,10 +1212,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             ok = False
         if not ok:
             return self.send_json(400, {"error": "Cale nepermisă"})
+        content = str(req.get("content", ""))
+        if len(content) > FILE_MAX:
+            return self.send_json(413, {"error": "Fișierul e prea mare."})
         with db.tx() as c:
+            n, total = c.one("SELECT COUNT(*), COALESCE(SUM(LENGTH(body)), 0) FROM files WHERE tenant_id = ? AND NOT (folder = ? AND name = ?)",
+                             (a["tid"], parts[0], parts[1]))
+            if n >= FILES_MAX_COUNT or total + len(content) > FILES_MAX_TOTAL:
+                return self.send_json(507, {"error": "Spațiul pentru fișiere al firmei e plin. Scrie-ne și îl mărim."})
             c.run("INSERT INTO files (tenant_id, folder, name, body, updated) VALUES (?, ?, ?, ?, ?) "
                   "ON CONFLICT (tenant_id, folder, name) DO UPDATE SET body = excluded.body, updated = excluded.updated",
-                  (a["tid"], parts[0], parts[1], str(req.get("content", "")), now_s()))
+                  (a["tid"], parts[0], parts[1], content, now_s()))
         return self.send_json(200, {"ok": True})
 
     def anaf(self):
@@ -1234,18 +1287,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not t:
             return self.not_found()
         if role == "book" and rest in ("", "/"):
-            return self.send_html(page_for("booking", base))
+            return self.send_public(page_for("booking", base))
         if rest == "":
             return self.redirect(base + "/")
         if rest in ("/", "/portal"):
-            return self.send_html(page_for("portal", base))
+            return self.send_public(page_for("portal", base))
         if rest == "/rezerva":
             if role == "team":
                 return self.not_found()
-            return self.send_html(page_for("booking", base))
+            return self.send_public(page_for("booking", base))
         if rest == "/b/api/config":
             return self.send_json(200, core.booking_public(self.tenant_data(t["tid"]) or {}))
         if rest == "/b/api/slots":
+            if slots_too_many(self.ip()):
+                return self.send_json(429, {"error": "Prea multe cereri. Mai încearcă peste câteva minute."})
             q = urllib.parse.parse_qs(self.path.partition("?")[2])
             d = self.tenant_data(t["tid"]) or {}
             bt = core.book_type(d, (q.get("type") or [""])[0]) if (d.get("booking") or {}).get("enabled") else None
@@ -1280,6 +1335,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if rest == "/b/api/rezerva":
             return self.book(t)
         if rest == "/p/api/login":
+            # doar cereri JSON trimise de aplicație: un formular de pe alt site nu poate loga pe cineva în portal
+            if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
+                return self.send_json(415, {"error": "Cerere invalidă"})
             ip = self.ip()
             if core.too_many_fails(ip):
                 return self.send_json(429, {"error": "Prea multe încercări. Mai încearcă peste 15 minute."})

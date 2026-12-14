@@ -537,6 +537,95 @@ def test_browser_accounts(tmp):
         stop(srv)
 
 
+def test_security(tmp):
+    """Reparațiile din auditul de securitate: portalul, logarea, parolele echipei, înscrierea, fișierele, orele libere."""
+    db_path = os.path.join(tmp, "cloud.db")  # firmele alfa și beta din test_api
+    srv = start(db_path, setup=False, extra={"ALLBOARD_PLATFORM_ADMINS": "ana@alfa.ro,alex@allboard.test"})
+    errs = []
+    try:
+        a = Client()
+        check(a.req("/api/intra", "POST", {"email": "ana@alfa.ro", "parola": "parola-lunga-alfa"})[0] == 200, "securitate: adminul Alfa intră")
+        _, d, h = a.req("/api/data")
+        evil_auth = dict(member_auth("parola-evil"), iter=2_000_000_000)
+        d["team"] = [m for m in d["team"] if m["id"] != "evil"] + [{"id": "evil", "name": "Evil", "login": "evil", "auth": evil_auth}]
+        today = dt.date.today().isoformat()
+        d["events"] = [{"id": "x1", "title": "Filmare XSS", "type": "filmare", "date": today, "start": "<img src=x onerror=window.__xss=1>",
+                        "end": "12:00", "people": ["vlad"], "loc": "Timișoara"},
+                       {"id": "x2", "title": "Filmare normală", "type": "filmare", "date": today, "start": "14:00", "end": "24:00", "people": ["vlad"], "loc": "Arad"}]
+        check(a.req("/api/data", "PUT", d, {"X-Versiune": h["X-Versiune"]})[0] == 200, "securitate: datele de test se salvează")
+
+        # 2. logarea în portal primește doar JSON (un formular de pe alt site nu poate loga pe nimeni)
+        raw = json.dumps({"user": "vlad", "pass": "parola-vlad"}).encode()
+        f = Client()
+        check(f.req("/f/alfa/p/api/login", "POST", raw, {"Content-Type": "text/plain"}, app=False)[0] == 415 and "ab_p" not in f.cookies,
+              "securitate: logarea în portal refuză formularele text/plain")
+        check(f.req("/f/alfa/p/api/login", "POST", raw, {"Content-Type": "application/x-www-form-urlencoded"}, app=False)[0] == 415,
+              "securitate: logarea în portal refuză formularele clasice")
+
+        # 1. orele ajung în portal doar ca HH:MM; pagina are politica de conținut
+        p = Client()
+        check(p.req("/f/alfa/p/api/login", "POST", {"user": "vlad", "pass": "parola-vlad"}, app=False)[0] == 200, "securitate: colaboratorul intră cu JSON")
+        _, me, _ = p.req("/f/alfa/p/api/me", app=False)
+        evs = {e["id"]: e for e in me["events"]}
+        check(evs["x1"]["start"] == "" and evs["x1"]["end"] == "12:00" and evs["x2"]["start"] == "14:00" and evs["x2"]["end"] == "24:00",
+              "securitate: portalul primește orele doar în format HH:MM")
+        for path in ("/f/alfa/", "/f/alfa/rezerva"):
+            code, _, h = Client().req(path, app=False)
+            csp = h.get("Content-Security-Policy") or ""
+            check(code == 200 and "script-src 'sha256-" in csp and "unsafe-inline' https://fonts" in csp and "frame-ancestors 'none'" in csp,
+                  f"securitate: {path} are politica de conținut strictă")
+        code, _, h = a.req("/", app=False)
+        check(code == 200 and "data-cloud" in OPENER.open(urllib.request.Request(BASE + "/", headers={"Cookie": "ab_a=" + a.cookies["ab_a"]})).read().decode(),
+              "securitate: aplicația adminului se deschide ca înainte")
+
+        # 3. o parolă de echipă cu un număr uriaș de iterații nu ține serverul ocupat
+        t0 = time.time()
+        code = Client().req("/f/alfa/p/api/login", "POST", {"user": "evil", "pass": "parola-evil"}, app=False)[0]
+        check(code == 401 and time.time() - t0 < 3, f"securitate: iterațiile uriașe sunt refuzate pe loc ({time.time() - t0:.1f} s)")
+        sys.path.insert(0, os.path.join(ROOT, "app"))
+        import allboard_server as core
+        ok_auth = member_auth("abc")
+        check(core.check_password({"auth": ok_auth}, "abc") and not core.check_password({"auth": dict(ok_auth, hash=base64.b64encode(b"x" * 4096).decode())}, "abc"),
+              "securitate: hash-urile de altă lungime decât 32 de octeți sunt refuzate")
+
+        # 4. emailurile adminilor platformei nu se pot folosi la înscriere
+        form = {"pachet": "echipa", "mod": "beta", "firma": "Impostor", "slug": "impostor", "nume": "I", "email": "alex@allboard.test",
+                "parola": "parola-impostor-1", "acord": True, "website": ""}
+        code, r, _ = Client().req("/api/inregistrare", "POST", form)
+        check(code == 409, "securitate: înscrierea cu emailul adminului platformei e refuzată")
+        check(Client().req("/api/intra", "POST", {"email": "alex@allboard.test", "parola": "parola-impostor-1"})[0] == 401,
+              "securitate: contul impostor nu există")
+
+        # 5. fișierele au o limită de mărime
+        check(a.req("/api/file", "PUT", {"path": ["contracte", "Mare.html"], "content": "x" * (5 * 1024 * 1024 + 1)})[0] == 413,
+              "securitate: un fișier de peste 5 MB e refuzat")
+        check(a.req("/api/file", "PUT", {"path": ["contracte", "Normal.html"], "content": "<p>ok</p>"})[0] == 200, "securitate: un fișier normal trece")
+
+        # browser: portalul merge sub politica de conținut și scriptul injectat nu rulează
+        with sync_playwright() as pw:
+            b = pw.chromium.launch()
+            pg = b.new_page(viewport={"width": 390, "height": 844})
+            pg.on("pageerror", lambda e: errs.append(str(e)))
+            pg.on("console", lambda m: m.type == "error" and "Failed to load resource" not in m.text and errs.append(m.text))
+            pg.goto(BASE + "/f/alfa/")
+            pg.fill("#p-user", "vlad")
+            pg.fill("#p-pass", "parola-vlad")
+            pg.click("#p-go")
+            pg.wait_for_selector("text=Filmare normală")
+            check(pg.evaluate("window.__xss") is None and "Filmare XSS" in pg.inner_text("#portal"), "securitate (browser): portalul merge, scriptul injectat nu")
+            pg.goto(BASE + "/f/alfa/rezerva")
+            pg.wait_for_selector("text=Call")
+            check(True, "securitate (browser): pagina de rezervări merge sub politica de conținut")
+            b.close()
+        check(not errs, f"securitate (browser): fără erori, nici de politica de conținut ({errs[:3]})")
+
+        # 6. orele libere au o limită de cereri pe IP
+        codes = [Client().req("/f/alfa/b/api/slots?type=call", app=False)[0] for _ in range(121)]
+        check(codes[0] == 200 and codes[-1] == 429, f"securitate: orele libere au limită de cereri ({codes[0]}, {codes[-1]})")
+    finally:
+        stop(srv)
+
+
 def test_browser(tmp):
     db_path = os.path.join(tmp, "browser.db")
     srv = start(db_path)
@@ -638,6 +727,7 @@ def main():
         test_api(tmp)
         test_hosts(tmp)
         test_accounts(tmp)
+        test_security(tmp)
         test_browser_accounts(tmp)
         test_browser(tmp)
     print()

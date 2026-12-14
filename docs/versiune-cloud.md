@@ -10,7 +10,7 @@ Versiunea online a aplicației: aceeași interfață ca pe laptop, dar datele st
 | Serverul | `cloud/allboard_cloud.py`, Python, refolosește logica din `app/allboard_server.py` (portal, rezervări, disponibilitate, ANAF) | Regulile deja testate (mai ales `portal_view`, granița de securitate) nu se scriu de două ori. |
 | Datele | Postgres pe Railway. Fiecare firmă are documentul ei de date (JSON), cu număr de versiune | Aceeași formă a datelor ca local, deci mutarea SpaceSheep e un import, nu o conversie. Versiunea oprește suprascrierea tăcută când doi oameni salvează în același timp. |
 | Teste | SQLite local (din biblioteca standard), Postgres doar online | Testele rulează fără nimic instalat în plus; codul SQL e același. |
-| Login admin | Email + parolă (PBKDF2, 310.000 iterații), sesiune în cookie `HttpOnly`, `Secure`, `SameSite=Strict`, 14 zile, blocare după 10 încercări greșite în 15 minute | Standardul minim pentru date reale. Autentificarea în doi pași e următorul pas (vezi mai jos). |
+| Login admin | Email + parolă (PBKDF2, 310.000 iterații), sesiune în cookie `HttpOnly`, `Secure`, `SameSite=Lax` (cu `Strict`, un link din email ar deschide pagina de login), 14 zile; API-ul cere antetul `X-Cadru`; blocare după 10 încercări greșite în 15 minute | Standardul minim pentru date reale. Autentificarea în doi pași e următorul pas (vezi mai jos). |
 | Firme | Fiecare cerere e legată de firma utilizatorului logat; portalul și rezervările au adresa firmei: `/f/<firma>/` | O firmă nu poate ajunge niciodată la datele alteia: firma vine din sesiune, nu din cerere. |
 | Portalul echipei | `https://<domeniu>/f/<firma>/` și rezervările la `/f/<firma>/rezerva` | Nu mai e nevoie de tunelul Cloudflare. Colaboratorii își păstrează parolele (sunt în datele firmei). |
 | Regiunea | EU West (Amsterdam) pentru server și baza de date | GDPR: datele clienților rămân în UE. |
@@ -80,3 +80,14 @@ Versiunea online a aplicației: aceeași interfață ca pe laptop, dar datele st
 - Firmele care existau înainte de abonamente (SpaceSheep) au primit automat „beta fără termen”, pachetul Agenție.
 - Cine vede `/platforma`: variabila `ALLBOARD_PLATFORM_ADMINS` pe serviciul app de pe Railway, cu emailurile de login separate prin virgulă. Opțional, `ALLBOARD_CONTACT_EMAIL` apare pe pagina de așteptare, ca firma să știe unde să scrie.
 - Site-ul trimite la înscriere: butoanele de pe Prețuri au `?pachet=start|echipa|agentie`, iar „Intră în beta” are `?mod=beta`. Adresa aplicației se schimbă în `scripts/build_site.py` (`ALLBOARD_APP_URL`).
+
+## Protecții după auditul de securitate (14 decembrie 2026)
+
+- **Portalul și rezervările** au o politică de conținut (CSP) strictă: rulează doar scriptul aplicației, recunoscut după amprenta lui (`page_csp`). Toate firmele au portalul pe aceeași adresă (team.allboard.ro), deci un script injectat de o firmă n-are voie să pornească.
+- **`portal_view`** trimite orele și datele programărilor doar în format `HH:MM` și `AAAA-LL-ZZ`; în aplicație, portalul le trece și prin `esc()`.
+- **Logarea în portal** primește doar cereri JSON (`415` altfel), ca un formular de pe alt site să nu poată loga pe cineva.
+- **Parolele echipei** (`check_password`) se verifică doar cu 1.000–1.000.000 de iterații și o cheie de 32 de octeți. Datele le scrie firma, deci o valoare uriașă nu mai poate ține serverul ocupat.
+- **Înscrierea** refuză emailurile din `ALLBOARD_PLATFORM_ADMINS`: panoul se dă după email, deci nimeni nu-și poate face cont nou cu ele.
+- **Fișierele salvate** (contracte, facturi): maximum 5 MB pe fișier, 5.000 de fișiere și 300 MB pe firmă.
+- **Orele libere** de pe pagina de rezervări: 120 de cereri pe IP la 10 minute, și cel mult 40 de oameni pe tip de programare în calcul.
+- Raportul complet al auditului nu e în repo (are detaliile atacurilor); rămân de reparat problemele mici: limitele de încercări la logare și înscriere, blocarea logării prin emailul altcuiva, ieșirea din cont prin GET, plafonul zilnic de rezervări pe firmă, coada ANAF comună.

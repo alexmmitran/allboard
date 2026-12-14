@@ -3372,7 +3372,7 @@ async function portalDoLogin(){
 function pEvent(e,past){
  const t=ET[e.type]||ET.intalnire;const others=(e.people||[]).filter(x=>x!==D.me).map(firstName);
  return`<article class="pev ${t.c} ${past?'past':''}"><span class="bar"></span><div style="display:grid;gap:6px;min-width:0">
-  <div class="tm"><span>${e.start}–${e.end}</span><span class="chip ${t.c}">${t.name}</span></div>
+  <div class="tm"><span>${esc(e.start)}–${esc(e.end)}</span><span class="chip ${t.c}">${t.name}</span></div>
   <div class="ti">${esc(e.title)}</div>
   <div class="meta">${e.client?`<span>${esc(e.client)}${e.ref?` · ${esc(e.ref)}`:''}</span>`:e.ref?`<span>${esc(e.ref)}</span>`:''}<span>${esc(e.loc||'')}</span>${others.length?`<span>Cu ${esc(others.join(', '))}</span>`:''}</div>
   ${e.notes?`<div class="notes">${esc(e.notes)}</div>`:''}${(()=>{const gb=(D.gearOnShoots||D.gearBookings||[]).filter(b=>e.projectId&&b.projectId===e.projectId&&b.from<=e.date&&b.to>=e.date&&b.state!=='returnat'&&gearItem(b.gid));return gb.length?`<div class="meta"><span>${ic('echipamente','i14')} Echipament: ${esc(gb.map(b=>gearItem(b.gid).name).join(', '))}</span></div>`:''})()}</div></article>`;
@@ -3439,7 +3439,7 @@ function portalRender(){
   body=avNow?'':`<section class="panel avnudge"><div><b>Când poți lucra săptămâna asta?</b><p class="small muted" style="margin:2px 0 0">Trece-ți disponibilitatea și ${W('theBiz')} te programează direct, fără să te mai întrebe.</p></div><button class="btn primary sm" data-a="p-tab" data-tab="disp">Trece disponibilitatea</button></section>`;
   body+=days.length?days.map(d=>`<section class="pday"><h3><span class="${d===t?'today':''}">${d===t?'Azi':d===addDays(t,1)?'Mâine':esc(DOWL[dow(d)])}</span><span class="faint">${parseD(d).getDate()} ${MONL[parseD(d).getMonth()]}</span></h3>${up.filter(e=>e.date===d).map(e=>pEvent(e,e.date===t&&eventEnded(e))).join('')}</section>`).join('')
    :`<div class="empty-big"><b>Nimic programat</b><span>Când ${W('theBiz')} te programează ${W('toAShoot')}, apare aici.</span></div>`;
-  if(past.length)body+=`<details class="panel"><summary class="small muted" style="cursor:pointer">Ultimele 14 zile · ${past.length}</summary><div style="display:grid;gap:8px;margin-top:10px">${past.map(e=>`<div class="small"><span class="mono muted">${fmtDate(e.date)} ${e.start}</span> · ${esc(e.title)}${e.client?` · <span class="muted">${esc(e.client)}</span>`:''}</div>`).join('')}</div></details>`;
+  if(past.length)body+=`<details class="panel"><summary class="small muted" style="cursor:pointer">Ultimele 14 zile · ${past.length}</summary><div style="display:grid;gap:8px;margin-top:10px">${past.map(e=>`<div class="small"><span class="mono muted">${fmtDate(e.date)} ${esc(e.start)}</span> · ${esc(e.title)}${e.client?` · <span class="muted">${esc(e.client)}</span>`:''}</div>`).join('')}</div></details>`;
   if(D.icalToken){const http=`${location.origin}${PFX}/p/ical/${D.icalToken}.ics`;const wc=http.replace(/^https?:/,'webcal:');
    body+=`<section class="panel"><h2>Programul în calendarul tău</h2><p class="muted small">Abonează-te o dată și filmările apar singure în calendarul telefonului. Se actualizează automat cât timp laptopul studioului e pornit.</p><div class="actions"><a class="btn primary sm" href="${esc(wc)}">${ic('calendar')}Adaugă în calendar</a><button class="btn sm" data-a="copy-text" data-text="${esc(http)}">${ic('copy')}Copiază link-ul</button></div><p class="note">Pentru Google Calendar: Setări → Adaugă calendar → Din adresă URL, și lipește link-ul.</p></section>`}
  }
@@ -3460,7 +3460,7 @@ function portalRender(){
   <p class="note">Se socotește automat: ${W('shootsEnded')}${paid&&me.rate?` (${fmtMoney(me.rate)}/oră)`:''} și ${W('itemsChecked')}. Dacă lipsește ceva, scrie-i ${W('theBizGen')}.</p></section>`;
  }
  $('#portal').innerHTML=`<header class="pt-h"><div class="brand">${brandLogoHTML(D)}</div><div class="pt-user">${av(D.me,'sm')}<span>${esc(me.name)}</span><button class="btn ghost sm" data-a="p-logout">Ieși</button></div></header>
- <div><p class="eyebrow">${esc((D.studio||{}).nume||'')} · ${esc(fmtDay(t))}</p><h1>Salut, ${esc(first)}</h1><p class="sub">${nextShoot?`${W('nextShoot')}: ${esc(nextShoot.date===t?'azi':nextShoot.date===addDays(t,1)?'mâine':fmtDay(nextShoot.date).toLowerCase())}, ${nextShoot.start}, ${esc(nextShoot.loc)}.`:W('noShootPlanned')}${todo.length?` ${todo.length} ${todo.length===1?W('workIP1'):W('workIPn')}.`:''}</p></div>
+ <div><p class="eyebrow">${esc((D.studio||{}).nume||'')} · ${esc(fmtDay(t))}</p><h1>Salut, ${esc(first)}</h1><p class="sub">${nextShoot?`${W('nextShoot')}: ${esc(nextShoot.date===t?'azi':nextShoot.date===addDays(t,1)?'mâine':fmtDay(nextShoot.date).toLowerCase())}, ${esc(nextShoot.start)}, ${esc(nextShoot.loc)}.`:W('noShootPlanned')}${todo.length?` ${todo.length} ${todo.length===1?W('workIP1'):W('workIPn')}.`:''}</p></div>
  <div class="tabs" role="tablist">${tabs.map(([k,n])=>`<button role="tab" aria-selected="${PT.tab===k}" data-a="p-tab" data-tab="${k}">${n}</button>`).join('')}</div>
  <div style="display:grid;gap:16px">${body}</div>${brandOf(D).logo?`<footer style="display:flex;justify-content:center;padding:8px 0 24px">${poweredHTML()}</footer>`:''}`;
 }
