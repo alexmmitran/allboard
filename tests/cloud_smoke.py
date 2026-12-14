@@ -12,6 +12,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -78,9 +79,11 @@ class Client:
         return code, js, hdrs
 
 
-def start(db_path, setup=True):
+def start(db_path, setup=True, extra=None):
     env = dict(os.environ, PORT=str(PORT), HOST="127.0.0.1", DATABASE_URL="sqlite:///" + db_path)
-    env.pop("ALLBOARD_PUBLIC_URL", None)
+    for k in ("ALLBOARD_PUBLIC_URL", "ALLBOARD_TEAM_URL", "ALLBOARD_BOOK_URL"):
+        env.pop(k, None)
+    env.update(extra or {})
     if setup:
         env["ALLBOARD_SETUP"] = "1"
     else:
@@ -294,6 +297,65 @@ def test_api(tmp):
     return db_path
 
 
+def test_hosts(tmp):
+    """team.* are doar portalul, book.* doar rezervările; adresele vechi /f/<firma>/ duc acolo."""
+    db_path = os.path.join(tmp, "cloud.db")
+    srv = start(db_path, setup=False, extra={"ALLBOARD_TEAM_URL": "https://team.test", "ALLBOARD_BOOK_URL": "https://book.test"})
+    team, book = {"Host": "team.test"}, {"Host": "book.test"}
+    try:
+        a = Client()
+        check(a.req("/api/intra", "POST", {"email": "ana@alfa.ro", "parola": "parola-lunga-alfa"})[0] == 200, "adrese: adminul intră")
+        _, d, h = a.req("/api/data")
+        d["team"] = [{"id": "vlad", "name": "Vlad", "login": "vlad", "auth": member_auth("parola-vlad"), "icalToken": "T" * 32}]
+        d["locations"] = ["Timișoara"]
+        d["booking"] = {"enabled": True, "buffer": 0, "horizon": 30, "notice": 0,
+                        "days": [{"on": True, "start": "10:00", "end": "18:00"} for _ in range(7)],
+                        "types": [{"id": "call", "name": "Call", "dur": 30, "online": True, "auto": True, "on": True, "et": "intalnire", "people": ["vlad"]}]}
+        check(a.req("/api/data", "PUT", d, {"X-Versiune": h["X-Versiune"]})[0] == 200, "adrese: datele de test se salvează")
+        _, st, _ = a.req("/api/status")
+        check(st["url"] == "https://team.test/alfa" and st["bookUrl"] == "https://book.test/alfa", "adrese: aplicația arată linkurile team și book")
+        # portalul pe team.*
+        x = Client()
+        check(x.req("/alfa/", app=False, headers=team)[0] == 200, "team: portalul se deschide la /<firma>/")
+        code, _, h2 = x.req("/alfa", app=False, headers=team)
+        check(code == 302 and h2["Location"] == "/alfa/", "team: /<firma> duce la /<firma>/")
+        code, _, h2 = x.req("/alfa/p/api/login", "POST", {"user": "vlad", "pass": "parola-vlad"}, app=False, headers=team)
+        check(code == 200 and re.search(r"Path=/alfa(;|$)", h2.get("Set-Cookie") or ""), "team: colaboratorul intră, cookie pe /<firma>")
+        code, me, _ = x.req("/alfa/p/api/me", app=False, headers=team)
+        check(code == 200 and me["me"] == "vlad", "team: vede programul lui")
+        check(x.req("/alfa/p/ical/" + "T" * 32 + ".ics", app=False, headers=team)[0] == 200, "team: calendarul iCal merge")
+        check(x.req("/alfa/rezerva", app=False, headers=team)[0] == 404 and x.req("/alfa/b/api/config", app=False, headers=team)[0] == 404,
+              "team: nu are pagina de rezervări")
+        # rezervările pe book.*
+        y = Client()
+        code, _, h2 = y.req("/alfa", app=False, headers=book)
+        check(code == 200 and "text/html" in h2.get("Content-Type", ""), "book: pagina de rezervări e la /<firma>")
+        code, cfg, _ = y.req("/alfa/b/api/config", app=False, headers=book)
+        check(code == 200 and cfg["enabled"], "book: setările publice se citesc")
+        day = (dt.date.today() + dt.timedelta(days=4)).isoformat()
+        bk = {"type": "call", "date": day, "start": "15:00", "name": "Client Book", "email": "book@client.ro", "rid": "hb1"}
+        code, r, _ = y.req("/alfa/b/api/rezerva", "POST", bk, app=False, headers=book)
+        check(code == 200 and r.get("state") == "confirmata", "book: o rezervare se confirmă")
+        check(y.req("/alfa/p/api/login", "POST", {"user": "vlad", "pass": "parola-vlad"}, app=False, headers=book)[0] == 404,
+              "book: nu are loginul portalului")
+        # pe team.* și book.* nu există nimic din admin
+        for hh, nm in ((team, "team"), (book, "book")):
+            z = Client()
+            bad = [p for p, m in (("/", "GET"), ("/intra", "GET"), ("/api/ping", "GET"), ("/api/data", "GET"), ("/configurare", "GET"),
+                                  ("/api/intra", "POST"), ("/api/data", "PUT")) if z.req(p, m, {} if m != "GET" else None, headers=hh)[0] != 404]
+            check(not bad, f"{nm}: fără admin, login sau date ({bad})")
+            check(Client().req("/nimeni", app=False, headers=hh)[0] == 404, f"{nm}: o firmă inexistentă dă 404")
+            check(Client().req("/healthz", app=False, headers=hh)[0] == 200, f"{nm}: /healthz merge")
+        # adresele vechi
+        code, _, h2 = Client().req("/f/alfa/", app=False)
+        check(code == 302 and h2["Location"] == "https://team.test/alfa/", "vechi: /f/<firma>/ duce la team")
+        code, _, h2 = Client().req("/f/alfa/rezerva", app=False)
+        check(code == 302 and h2["Location"] == "https://book.test/alfa", "vechi: /f/<firma>/rezerva duce la book")
+        check(Client().req("/f/alfa/p/ical/" + "T" * 32 + ".ics", app=False)[0] == 200, "vechi: calendarele abonate pe adresa veche merg în continuare")
+    finally:
+        stop(srv)
+
+
 def test_browser(tmp):
     db_path = os.path.join(tmp, "browser.db")
     srv = start(db_path)
@@ -393,6 +455,7 @@ def test_browser(tmp):
 def main():
     with tempfile.TemporaryDirectory(prefix="allboard-cloud-") as tmp:
         test_api(tmp)
+        test_hosts(tmp)
         test_browser(tmp)
     print()
     if fails:

@@ -28,7 +28,7 @@ OUT = ROOT / 'dist' / 'site'
 # Cât timp o valoare e între paranteze drepte, apare așa pe site și în site/DE-COMPLETAT.md.
 # DOMENIU și DEMO_URL se pot schimba și din variabilele ALLBOARD_DOMENIU / ALLBOARD_DEMO_URL
 # (le folosește Dockerfile-ul pentru Railway, vezi docs/deploy-railway.md).
-DOMENIU = (os.environ.get('ALLBOARD_DOMENIU') or 'https://allboard.ro').rstrip('/')   # provizoriu: domeniul final e încă de ales
+DOMENIU = (os.environ.get('ALLBOARD_DOMENIU') or 'https://allboard.ro').rstrip('/')
 FIRMA = '[Allboard SRL]'
 CUI = '[CUI]'
 EMAIL = '[email]'

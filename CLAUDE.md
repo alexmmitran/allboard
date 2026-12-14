@@ -141,7 +141,7 @@ Utilizatorul nu le vede, dar datele și sesiunile existente depind de ele. Dacă
 
 - **Ce e:** aceeași `Allboard.html`, servită cu `data-cloud="1"`; serverul cloud înlocuiește fișierul de date cu Postgres (SQLite în teste). Detalii: `docs/versiune-cloud.md`.
 - **Refolosește din `app/allboard_server.py`:** `portal_view`, `merge_for_save`, `avail_apply`, `book_prepare`/`book_apply`, `check_password`, `ical_for`, `ask_anaf`. Când schimbi o regulă acolo, se schimbă și în cloud; rulează ambele teste.
-- **Firme:** `tenant_id` vine doar din sesiunea adminului sau din `/f/<firma>/`. Portalul și rezervările sunt la `/f/<firma>/`; în aplicație, `PFX` (din `data-base`) prefixează aceste fetch-uri.
+- **Firme:** `tenant_id` vine doar din sesiunea adminului sau din adresa firmei. Portalul și rezervările sunt la `/f/<firma>/`; cu `ALLBOARD_TEAM_URL` / `ALLBOARD_BOOK_URL` setate, portalul e la `team.allboard.ro/<firma>/` și rezervările la `book.allboard.ro/<firma>` (serverul alege după antetul Host, iar pe acele adrese nu există nimic din admin). În aplicație, `PFX` (din `data-base`) prefixează aceste fetch-uri.
 - **Salvare:** `docs.edit_ver` e versiunea adminului (antet `X-Versiune`, 409 la conflict); rezervările și disponibilitatea cresc doar `version`, deci nu dau conflict adminului.
 - **La pornire,** `selftest()` încearcă toate operațiile pe bază și le anulează; dacă ceva nu merge în Postgres, deploy-ul pică înainte de date reale.
 

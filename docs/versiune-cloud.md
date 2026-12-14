@@ -63,6 +63,6 @@ Versiunea online a aplicației: aceeași interfață ca pe laptop, dar datele st
 - **Înscrierea firmelor noi pentru beta**, dintr-o pagină a lui Alex (acum doar prin `/configurare`).
 - **Emailuri trimise din aplicație**, printr-un serviciu dedicat, cu domeniul Allboard.
 - **Backup în afara Railway** (de ex. un export zilnic criptat).
-- **Domeniul propriu** (`app.allboard.ro`).
+- **Domeniul propriu:** gata, `app.allboard.ro` (vezi docs/deploy-railway.md).
 - **RO e-Factura, semnătura electronică, Meta Lead Ads** (`docs/integrare-meta-lead-ads.md`), abonamentele plătite.
 - **Juridic:** DPA cu fiecare firmă, termeni și politică de confidențialitate verificate de un jurist, înainte de prima firmă din afara SpaceSheep.

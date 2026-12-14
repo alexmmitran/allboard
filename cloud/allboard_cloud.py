@@ -41,6 +41,17 @@ HOST = os.environ.get("HOST", "0.0.0.0")
 DB_URL = os.environ.get("DATABASE_URL") or ("sqlite:///" + os.path.join(HERE, "allboard-cloud.db"))
 SETUP_OPEN = os.environ.get("ALLBOARD_SETUP") == "1"
 PUBLIC_URL = (os.environ.get("ALLBOARD_PUBLIC_URL") or "").rstrip("/")
+# portalul echipei și rezervările pot avea adresele lor (ex. https://team.allboard.ro/<firma>,
+# https://book.allboard.ro/<firma>); pe acele adrese nu există nimic din partea de admin
+TEAM_URL = (os.environ.get("ALLBOARD_TEAM_URL") or "").rstrip("/")
+BOOK_URL = (os.environ.get("ALLBOARD_BOOK_URL") or "").rstrip("/")
+
+
+def _host_of(url):
+    return (urllib.parse.urlsplit(url).hostname or "") if url else ""
+
+
+TEAM_HOST, BOOK_HOST = _host_of(TEAM_URL), _host_of(BOOK_URL)
 SESSION_DAYS = 14
 BACKUP_DAYS = 30
 PW_ITER = 310000
@@ -369,6 +380,8 @@ const j=await r.json().catch(()=>({}));if(r.ok){location.replace('/');return}x.t
 # ================================================================ HTTP
 FILE_RE = re.compile(r"[\w .,()&+-]{1,120}\.html", re.UNICODE)
 PORTAL_RE = re.compile(r"/f/([a-z0-9-]{3,40})(/.*)?")
+SLUG_PATH_RE = re.compile(r"/([a-z0-9-]{3,40})(/.*)?")
+PORTAL_RESTS = ("", "/", "/portal", "/p/api/")  # ce ține de portalul echipei (restul e rezervări)
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -407,6 +420,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return PUBLIC_URL
         host = re.sub(r"[^A-Za-z0-9.:-]", "", self.headers.get("Host") or "localhost")
         return ("https://" if self.https() else "http://") + host
+
+    def host(self):
+        return (self.headers.get("Host") or "").split(":")[0].strip().lower()
+
+    def site_role(self):
+        """Pe ce adresă a venit cererea: team (portal), book (rezervări) sau admin."""
+        h = self.host()
+        if TEAM_HOST and h == TEAM_HOST:
+            return "team"
+        if BOOK_HOST and h == BOOK_HOST:
+            return "book"
+        return "admin"
 
     def cookie_val(self, name):
         for part in (self.headers.get("Cookie") or "").split(";"):
@@ -527,9 +552,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_bytes(200, b"ok", "text/plain")
         if path == "/robots.txt":
             return self.send_bytes(200, b"User-agent: *\nDisallow: /\n", "text/plain")
+        role = self.site_role()
+        if role != "admin":
+            m = SLUG_PATH_RE.fullmatch(path)
+            if not m:
+                return self.not_found()
+            return self.portal_get(m.group(1), m.group(2) or "", f"/{m.group(1)}", role)
         m = PORTAL_RE.fullmatch(path)
         if m:
-            return self.portal_get(m.group(1), m.group(2) or "")
+            rest = m.group(2) or ""
+            # adresele vechi /f/<firma>/ duc la adresele noi, dacă există; API-urile merg în continuare
+            if TEAM_URL and rest in ("/", "/portal"):
+                return self.redirect(f"{TEAM_URL}/{m.group(1)}/")
+            if BOOK_URL and rest == "/rezerva":
+                return self.redirect(f"{BOOK_URL}/{m.group(1)}")
+            return self.portal_get(m.group(1), rest, f"/f/{m.group(1)}", "f")
         if path == "/intra":
             if self.admin():
                 return self.redirect("/")
@@ -558,9 +595,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def route_post(self):
         path = self.path.split("?", 1)[0]
+        role = self.site_role()
+        if role != "admin":
+            m = SLUG_PATH_RE.fullmatch(path)
+            if not m:
+                return self.not_found()
+            return self.portal_post(m.group(1), m.group(2) or "", f"/{m.group(1)}", role)
         m = PORTAL_RE.fullmatch(path)
         if m:
-            return self.portal_post(m.group(1), m.group(2) or "")
+            return self.portal_post(m.group(1), m.group(2) or "", f"/f/{m.group(1)}", "f")
         if path == "/api/intra":
             return self.login()
         if path == "/api/configurare":
@@ -577,6 +620,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def route_put(self):
         path = self.path.split("?", 1)[0]
+        if self.site_role() != "admin":
+            return self.not_found()
         a = self.api_admin()
         if not a:
             return
@@ -675,8 +720,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 d, _, _ = doc_get(c, tid, "data")
             return self.send_json(200, {"avail": (d or {}).get("avail") or {}})
         if path == "/api/status":
-            url = f"{self.origin()}/f/{a['slug']}"
-            return self.send_json(200, {"tunnel": "on", "url": url, "error": "", "local": url, "hasCloudflared": True, "cloud": True})
+            url = f"{TEAM_URL}/{a['slug']}" if TEAM_URL else f"{self.origin()}/f/{a['slug']}"
+            book = f"{BOOK_URL}/{a['slug']}" if BOOK_URL else url + "/rezerva"
+            return self.send_json(200, {"tunnel": "on", "url": url, "bookUrl": book, "error": "", "local": url,
+                                        "hasCloudflared": True, "cloud": True})
         return self.not_found()
 
     def save(self, a):
@@ -762,19 +809,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return d, None
         return d, m
 
-    def portal_cookie(self, t, tok, max_age):
-        return self.set_cookie("ab_p", tok, max_age, path=f"/f/{t['slug']}", same="Strict")
+    def portal_cookie(self, base, tok, max_age):
+        return self.set_cookie("ab_p", tok, max_age, path=base, same="Strict")
 
-    def portal_get(self, slug, rest):
+    @staticmethod
+    def allowed(role, rest):
+        """Pe team.* merge doar portalul, pe book.* doar rezervările; pe /f/<firma>/ amândouă."""
+        if role == "f":
+            return True
+        is_portal = rest in PORTAL_RESTS[:3] or rest.startswith("/p/")
+        if role == "team":
+            return is_portal
+        return not is_portal or rest in ("", "/")
+
+    def portal_get(self, slug, rest, base, role):
+        if not self.allowed(role, rest):
+            return self.not_found()
         t = self.tenant(slug)
         if not t:
             return self.not_found()
-        base = f"/f/{slug}"
+        if role == "book" and rest in ("", "/"):
+            return self.send_html(page_for("booking", base))
         if rest == "":
             return self.redirect(base + "/")
         if rest in ("/", "/portal"):
             return self.send_html(page_for("portal", base))
         if rest == "/rezerva":
+            if role == "team":
+                return self.not_found()
             return self.send_html(page_for("booking", base))
         if rest == "/b/api/config":
             return self.send_json(200, core.booking_public(self.tenant_data(t["tid"]) or {}))
@@ -804,7 +866,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_bytes(200, core.ical_for(d, m), "text/calendar; charset=utf-8")
         return self.not_found()
 
-    def portal_post(self, slug, rest):
+    def portal_post(self, slug, rest, base, role):
+        if not self.allowed(role, rest):
+            return self.not_found()
         t = self.tenant(slug)
         if not t:
             return self.not_found()
@@ -827,7 +891,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(401, {"error": "Utilizator sau parolă greșită"})
             with db.tx() as c:
                 tok = sess_new(c, "portal", t["tid"], m["id"], m["auth"].get("v"))
-            return self.send_json(200, {"ok": True}, [self.portal_cookie(t, tok, SESSION_DAYS * 86400)])
+            return self.send_json(200, {"ok": True}, [self.portal_cookie(base, tok, SESSION_DAYS * 86400)])
         if rest == "/p/api/disponibilitate":
             _, m = self.member(t)
             if not m:
@@ -857,7 +921,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if rest == "/p/api/logout":
             with db.tx() as c:
                 sess_drop(c, self.cookie_val("ab_p"))
-            return self.send_json(200, {"ok": True}, [self.portal_cookie(t, "", 0)])
+            return self.send_json(200, {"ok": True}, [self.portal_cookie(base, "", 0)])
         return self.not_found()
 
     def book(self, t):

@@ -3127,7 +3127,7 @@ function bookingLinkPanel(){
  const on=D.booking.enabled;
  const sw=`<div class="rule"><div><div class="nm">Primește rezervări online</div><div class="ds">Cât e oprită, pagina le spune clienților că programările online nu sunt active.</div></div><button class="switch" role="switch" aria-checked="${!!on}" aria-label="${on?'Oprește':'Pornește'} rezervările online" data-a="bk-toggle"></button></div>`;
  if(!FS.server)return`<section class="panel"><h2>Pagina de rezervări</h2><p class="muted small">Pagina pentru clienți merge doar când pornești Allboard cu <b>Pornește Allboard</b>. Acum Allboard e deschis direct din fișier.</p>${sw}</section>`;
- const t=UI.tunnel||{},st=t.tunnel||'off',link=t.url?`${t.url}/rezerva`:'',local=`${t.local||'http://127.0.0.1:8788'}/rezerva`;
+ const t=UI.tunnel||{},st=t.tunnel||'off',link=t.bookUrl||(t.url?`${t.url}/rezerva`:''),local=`${t.local||'http://127.0.0.1:8788'}/rezerva`;
  return`<section class="panel"><div class="panel-h"><h2>Pagina de rezervări</h2>${!on?'<span class="chip">Oprită</span>':st==='on'?'<span class="chip ship">Link activ</span>':st==='starting'?'<span class="chip warn">Se pornește…</span>':st==='error'?'<span class="chip rec">Eroare</span>':'<span class="chip warn">Doar pe acest laptop</span>'}</div>
   <p class="muted small">Clienții și lead-urile aleg singuri o oră liberă. Văd doar orele libere: nu văd nume de clienți, proiecte sau oameni din echipă.</p>${sw}
   ${st==='on'?`<div class="filebox"><span id="bk-link" style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(link)}</span><button class="btn sm" data-a="copy-text" data-text="${esc(link)}">${ic('copy')}Copiază linkul</button></div>
