@@ -34,6 +34,15 @@ fails = []
 NOPROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
+def aspect(target, light):
+    """Alege aspectul ca butonul cu soare/lună: ținut minte pe dispozitiv, nu după setarea sistemului.
+    Merge pe un context nou (înainte de prima pagină) sau pe o pagină deja deschisă."""
+    v = "luminos" if light else "inchis"
+    if hasattr(target, "new_page"):
+        target.add_init_script("try{localStorage.setItem('allboard-aspect','%s')}catch(e){}" % v)
+    else:
+        target.evaluate("l=>{if(l)document.documentElement.dataset.theme='light';else delete document.documentElement.dataset.theme}", light)
+
 def check(ok, what):
     print(("OK   " if ok else "FAIL ") + what)
     if not ok:
@@ -387,6 +396,7 @@ def test_booking(pw):
         # ecranele schimbate: fluxul de client în browser, pe telefon, în luminos și dark
         for scheme in ("light", "dark"):
             cm = b.new_context(viewport={"width": 390, "height": 844}, color_scheme=scheme)
+            aspect(cm, scheme == "light")
             pg = cm.new_page()
             e2 = []
             watch(pg, e2, f"rezerva-{scheme}")
@@ -420,12 +430,19 @@ def test_booking(pw):
             check("Ne vedem atunci" in pg.inner_text("#portal"), f"booking {scheme}: pagina confirmă rezervarea")
             check(not wide, f"booking {scheme}: fără scroll orizontal la 390 px" + ("" if not wide else ": " + ", ".join(wide)))
             bg = pg.evaluate("getComputedStyle(document.body).backgroundColor")
-            check((bg != "rgb(238, 242, 248)") == (scheme == "dark"), f"booking {scheme}: tema e corectă")
+            check(bg == ("rgb(5, 7, 15)" if scheme == "dark" else "rgb(241, 244, 252)"), f"booking {scheme}: tema e corectă")
+            pg.evaluate("localStorage.clear()")
+            before = pg.evaluate("document.documentElement.dataset.theme||'dark'")
+            pg.click("[data-a=tema]")
+            after = pg.evaluate("[document.documentElement.dataset.theme||'dark',localStorage.getItem('allboard-aspect')]")
+            check(before == scheme and after == (["light", "luminos"] if scheme == "dark" else ["dark", "inchis"]),
+                  f"booking {scheme}: butonul schimbă aspectul și îl ține minte")
             check(not e2, f"booking {scheme}: fără erori în pagină" + ("" if not e2 else ": " + " | ".join(e2[:3])))
             cm.close()
 
             # setările și alertele, pe același telefon
             ca = b.new_context(viewport={"width": 390, "height": 844}, color_scheme=scheme)
+            aspect(ca, scheme == "light")
             pa = ca.new_page()
             e3 = []
             watch(pa, e3, f"setari-{scheme}")
@@ -668,6 +685,7 @@ def test_automations(pw):
         # telefon și mod dark: fără scroll orizontal, în Setări și în formular
         for scheme in ("light", "dark"):
             mctx = b.new_context(viewport={"width": 390, "height": 844}, color_scheme=scheme)
+            aspect(mctx, scheme == "light")
             m = mctx.new_page()
             m.goto(f"http://127.0.0.1:{ADMIN}/")
             m.wait_for_selector("#app:not([hidden])")
@@ -799,6 +817,7 @@ def test_availability(pw):
         # portalul, pe telefon, în ambele teme
         for scheme in ("light", "dark"):
             pc = b.new_context(viewport={"width": 390, "height": 844}, color_scheme=scheme)
+            aspect(pc, scheme == "light")
             pg = pc.new_page()
             perr = []
             watch(pg, perr, "portal")
@@ -830,6 +849,7 @@ def test_availability(pw):
             pc.close()
         for scheme in ("light", "dark"):
             mc = b.new_context(viewport={"width": 390, "height": 844}, color_scheme=scheme)
+            aspect(mc, scheme == "light")
             mp = mc.new_page()
             mp.goto(f"http://127.0.0.1:{ADMIN}/")
             mp.wait_for_selector("#app:not([hidden])")

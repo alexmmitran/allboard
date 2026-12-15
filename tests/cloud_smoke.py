@@ -40,6 +40,15 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
 
 
+def aspect(target, light):
+    """Alege aspectul ca butonul cu soare/lună: ținut minte pe dispozitiv, nu după setarea sistemului.
+    Merge pe un context nou (înainte de prima pagină) sau pe o pagină deja deschisă."""
+    v = "luminos" if light else "inchis"
+    if hasattr(target, "new_page"):
+        target.add_init_script("try{localStorage.setItem('allboard-aspect','%s')}catch(e){}" % v)
+    else:
+        target.evaluate("l=>{if(l)document.documentElement.dataset.theme='light';else delete document.documentElement.dataset.theme}", light)
+
 def check(ok, what):
     print(("OK   " if ok else "FAIL ") + what)
     if not ok:
@@ -800,7 +809,7 @@ def test_modules(tmp):
             for dark in (False, True):
                 sfx = "-dark" if dark else ""
                 pg.set_viewport_size({"width": 390, "height": 844})
-                pg.emulate_media(color_scheme="dark" if dark else "light")
+                aspect(pg, not dark)
                 for view in ("setari", "azi"):
                     pg.evaluate(f"go('{view}')")
                     check(pg.evaluate("document.documentElement.scrollWidth<=innerWidth"), f"module: {view} fără scroll orizontal pe telefon{sfx}")
@@ -1172,7 +1181,7 @@ def test_client_browser(tmp):
             check("Bună, Ioana" in txt and "Film de prezentare" in txt and "Reels de primăvară" in txt and "Material nou de văzut: Film v1" in txt and "5.000" not in txt and "Intern" not in txt, "portal: clientul vede proiectele și noutatea")
             check("(1)" in cl.title(), "portal: titlul filei arată câte noutăți sunt")
             for scheme in ("light", "dark"):
-                cl.emulate_media(color_scheme=scheme)
+                aspect(cl, scheme == "light")
                 for tab in ("proiecte", "materiale", "noutati", "mesaje"):
                     if scheme == "light" and tab == "noutati":
                         continue
@@ -1183,7 +1192,7 @@ def test_client_browser(tmp):
                     fit(f"{tab} ({scheme})")
                     cl.wait_for_timeout(150)
                     cl.screenshot(path=os.path.join(shots, f"client-{tab}-{scheme}.png"), full_page=True)
-            cl.emulate_media(color_scheme="light")
+            aspect(cl, False)
             cl.click("#cl-tabs [data-tab=materiale]")
             cl.click("[data-a=cl-prev]")
             check(cl.get_attribute("iframe.clp-fr", "src") == "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/preview", "portal: previzualizarea din Drive se deschide în pagină")
@@ -1236,7 +1245,7 @@ def test_client_browser(tmp):
             pg.evaluate("document.querySelector('#toasts').innerHTML=''")
             for scheme in ("light", "dark"):
                 pg.set_viewport_size({"width": 390, "height": 844})
-                pg.emulate_media(color_scheme=scheme)
+                aspect(pg, scheme == "light")
                 check(pg.evaluate("document.documentElement.scrollWidth<=innerWidth"), f"firmă: Setări fără scroll orizontal ({scheme})")
                 pg.screenshot(path=os.path.join(shots, f"client-firma-setari-{scheme}.png"), full_page=True)
                 pg.evaluate("A.project({id:'p1'})")
@@ -1313,10 +1322,10 @@ def test_browser(tmp):
             pg.evaluate("UI.modal={kind:'deal'};renderModal();closeModal();openEvent({people:[D.me]});closeModal()")
             pg.set_viewport_size({"width": 390, "height": 844})
             for scheme in ("light", "dark"):
-                pg.emulate_media(color_scheme=scheme)
+                aspect(pg, scheme == "light")
                 check(pg.evaluate("document.documentElement.scrollWidth<=innerWidth"), f"firmă nouă: Azi fără scroll orizontal pe telefon ({scheme})")
                 pg.screenshot(path=os.path.join(ROOT, "dist", f"cloud-firma-noua-{scheme}.png"), full_page=True)
-            pg.emulate_media(color_scheme="light")
+            aspect(pg, False)
             pg.set_viewport_size({"width": 1280, "height": 860})
             check("În cloud" in pg.inner_text("#saveBox") and "Ieși din cont" in pg.inner_text("#saveBox"), "browser: salvarea arată „În cloud” și ieșirea")
             pg.evaluate("go('echipa')")

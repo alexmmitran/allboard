@@ -563,18 +563,35 @@ def page_for(mode, base=""):
     return b.replace(b'<html lang="ro">', b'<html lang="ro"' + attrs + b'>', 1)
 
 
-FORM_CSS = """*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#f4f3f8;color:#1b1a22}
-.card{width:min(420px,calc(100vw - 32px));background:#fff;border:1px solid #e4e2ec;border-radius:16px;padding:28px}
-h1{font-size:22px;margin:0 0 4px}p{margin:0 0 18px;color:#5d5a6b;font-size:14px}label{display:block;font-size:13px;font-weight:600;margin:12px 0 4px}
-input{width:100%;font:inherit;padding:10px 12px;border:1px solid #d6d3e0;border-radius:10px;background:#fff;color:inherit}
-button{margin-top:18px;width:100%;font:inherit;font-weight:600;padding:11px;border:0;border-radius:10px;background:#5b4bd5;color:#fff;cursor:pointer}
-button:disabled{opacity:.6}.err{color:#c0392b;font-size:14px;min-height:1.5em;margin-top:10px}.brand{font-weight:800;font-size:20px;margin-bottom:18px}
-.hint{font-size:12px;color:#77738a;margin-top:4px}a{color:#5b4bd5}.alt{margin:16px 0 0;text-align:center}
-@media (prefers-color-scheme:dark){body{background:#121118;color:#ecebf2}.card{background:#1b1a23;border-color:#2c2a37}p,.hint{color:#a29fb3}input,select,textarea{background:#121118;border-color:#34313f}a{color:#a99cff}}"""
+def font_css():
+    """Fontul aplicației (Outfit), luat din Allboard.html: paginile de aici nu cer nimic de la alt server."""
+    faces = re.findall(r"@font-face\{font-family:'Outfit'[^}]*\}", app_html().decode("utf-8"))
+    if len(faces) != 2:
+        raise SystemExit("Fontul Outfit lipsește din app/Allboard.html")
+    return "".join(faces)
+
+
+# Culorile site-ului (site/assets/css/site.css), aceleași ca în Allboard.html.
+TEMA_CSS = font_css() + """:root{color-scheme:dark;--bg:#05070f;--sf:#0a0f1f;--sf2:#111933;--line:#1d2540;--line2:#33406e;--fg:#fff;--mut:#aab4cf;--sky:#8ba6ff;--cor:#ff6a3d;--cor2:#ff9a73;--cta:linear-gradient(180deg,#ff7c50,#ffa27e);--pe-cta:#240b02;--rau:#ff9aa2}
+*{box-sizing:border-box}html{background:var(--bg)}body{margin:0;min-height:100vh;color:var(--fg);font:400 16px/1.5 Outfit,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;background:radial-gradient(760px 420px at 88% -60px,rgba(47,91,234,.36),transparent 70%),radial-gradient(520px 320px at 4% -40px,rgba(255,106,61,.18),transparent 70%),var(--bg);background-repeat:no-repeat}
+a{color:var(--sky)}:focus-visible{outline:2px solid var(--cor2);outline-offset:2px}
+.brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:24px;letter-spacing:-.04em}.brand svg{width:32px;height:32px;flex:none}
+input,select,textarea{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line2);border-radius:10px}::placeholder{color:#8490b2}input[type=radio],input[type=checkbox]{accent-color:var(--cor)}"""
+MARCA = ('<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="18" cy="16" r="7" fill="#fff"/><circle cx="32" cy="16" r="7" fill="#FF6A3D"/>'
+         '<circle cx="46" cy="16" r="7" fill="#fff"/><rect x="5" y="27" width="54" height="32" rx="9" fill="#2F5BEA"/>'
+         '<rect x="14" y="37" width="36" height="3.5" rx="1.75" fill="#fff" fill-opacity=".8"/><rect x="14" y="46" width="22" height="3.5" rx="1.75" fill="#fff" fill-opacity=".8"/></svg>allboard')
+
+FORM_CSS = TEMA_CSS + """
+body{display:grid;place-items:center;padding:24px 0}.card{width:min(440px,calc(100vw - 32px));background:var(--sf);border:1px solid var(--line);border-radius:20px;padding:30px;box-shadow:0 24px 70px rgba(0,0,0,.5)}
+h1{font-size:26px;line-height:1.2;font-weight:600;letter-spacing:-.02em;margin:0 0 6px}p{margin:0 0 18px;color:var(--mut);font-size:15px}label{display:block;font-size:14px;font-weight:500;margin:14px 0 5px}
+input,select,textarea{width:100%;padding:11px 12px}
+button{margin-top:20px;width:100%;font:inherit;font-weight:600;min-height:48px;padding:11px;border:0;border-radius:99px;background:var(--cta);color:var(--pe-cta);cursor:pointer}button:hover{filter:brightness(1.06)}
+button:disabled{opacity:.6}.err{color:var(--rau);font-size:14px;min-height:1.5em;margin-top:10px}.brand{margin-bottom:22px}
+.hint{font-size:13px;color:var(--mut);margin-top:5px}.alt{margin:16px 0 0;text-align:center}"""
 
 LOGIN_PAGE = """<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>Intră în Allboard</title><style>""" + FORM_CSS + """</style></head><body>
-<form class="card" id="f"><div class="brand">allboard</div><h1>Intră în cont</h1><p>Contul firmei tale în Allboard.</p>
+<form class="card" id="f"><div class="brand">""" + MARCA + """</div><h1>Intră în cont</h1><p>Contul firmei tale în Allboard.</p>
 <label for="e">Email</label><input id="e" type="email" autocomplete="username" required>
 <label for="p">Parolă</label><input id="p" type="password" autocomplete="current-password" required>
 <button id="b">Intră</button><div class="err" id="x" role="alert"></div>
@@ -587,7 +604,7 @@ const j=await r.json().catch(()=>({}));if(r.ok){location.replace('/');return}x.t
 
 SETUP_PAGE = """<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>Configurare Allboard</title><style>""" + FORM_CSS + """</style></head><body>
-<form class="card" id="f"><div class="brand">allboard</div><h1>Prima firmă</h1><p>Creezi firma și contul tău de administrator. Pagina se închide după asta.</p>
+<form class="card" id="f"><div class="brand">""" + MARCA + """</div><h1>Prima firmă</h1><p>Creezi firma și contul tău de administrator. Pagina se închide după asta.</p>
 <label for="n">Numele firmei</label><input id="n" required maxlength="120">
 <label for="s">Adresa firmei în Allboard</label><input id="s" required pattern="[a-z0-9][a-z0-9\\-]{1,38}[a-z0-9]" maxlength="40"><div class="hint">Litere mici, cifre și cratimă. Apare în linkul portalului: /f/<b id="sv">firma</b>/</div>
 <label for="u">Numele tău</label><input id="u" required maxlength="120" autocomplete="name">
@@ -607,21 +624,19 @@ const j=await r.json().catch(()=>({}));if(r.ok){location.replace('/');return}x.t
 
 
 SIGNUP_CSS = FORM_CSS + """
-body{place-items:start center;padding:32px 0}.card.wide{width:min(560px,calc(100vw - 24px))}
-select,textarea{width:100%;font:inherit;padding:10px 12px;border:1px solid #d6d3e0;border-radius:10px;background:#fff;color:inherit}
-textarea{min-height:76px;resize:vertical}fieldset{border:0;padding:0;margin:14px 0 0}legend{font-size:13px;font-weight:600;margin-bottom:6px;padding:0}
-.plans{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.plan{position:relative;margin:0;border:1px solid #d6d3e0;border-radius:12px;padding:10px;cursor:pointer;font-weight:400}
-.plan input{position:absolute;opacity:0;pointer-events:none}.plan b{display:block;font-size:15px}.plan span{font-size:12px;color:#77738a}.plan:has(input:checked){border-color:#5b4bd5;box-shadow:0 0 0 2px #5b4bd5 inset}
-.plan:has(input:focus-visible){outline:2px solid #5b4bd5;outline-offset:2px}
-.row{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.chk{display:flex;gap:8px;align-items:flex-start;font-weight:400;font-size:14px;margin:6px 0}.chk input{width:auto;margin-top:4px}
+body{place-items:start center;padding:32px 0}.card.wide{width:min(580px,calc(100vw - 24px))}
+textarea{min-height:76px;resize:vertical}fieldset{border:0;padding:0;margin:16px 0 0;min-width:0}legend{font-size:14px;font-weight:500;margin-bottom:6px;padding:0}
+.plans{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.plan{position:relative;margin:0;border:1px solid var(--line2);border-radius:14px;padding:12px;cursor:pointer;font-weight:400;background:var(--bg)}
+.plan input{position:absolute;opacity:0;pointer-events:none}.plan b{display:block;font-size:16px;font-weight:600}.plan span{font-size:13px;color:var(--mut)}.plan:has(input:checked){border-color:var(--cor);box-shadow:0 0 0 1px var(--cor) inset;background:#1d1012}
+.plan:has(input:focus-visible){outline:2px solid var(--cor2);outline-offset:2px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.chk{display:flex;gap:8px;align-items:flex-start;font-weight:400;font-size:15px;margin:6px 0}.chk input{width:auto;flex:none;margin-top:4px}
 .opts{display:flex;flex-wrap:wrap;gap:4px 16px}.hp{position:absolute;left:-5000px;width:1px;height:1px;overflow:hidden}
-.note{background:#f4f3f8;border-radius:10px;padding:10px 12px;font-size:13px;color:#5d5a6b;margin-top:14px}
-@media (max-width:480px){.plans{grid-template-columns:1fr}.row{grid-template-columns:1fr}}
-@media (prefers-color-scheme:dark){.plan{border-color:#34313f}.plan span{color:#a29fb3}.note{background:#121118;color:#a29fb3}select,textarea{background:#121118;border-color:#34313f}.plan:has(input:checked){border-color:#a99cff;box-shadow:0 0 0 2px #a99cff inset}}"""
+.note{background:var(--sf2);border-radius:10px;padding:10px 12px;font-size:14px;color:var(--mut);margin-top:14px}
+@media (max-width:480px){.card{padding:24px 20px}.plans{grid-template-columns:1fr}.row{grid-template-columns:1fr}}"""
 
 SIGNUP_PAGE = """<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>Creează contul · Allboard</title><style>""" + SIGNUP_CSS + """</style></head><body>
-<form class="card wide" id="f" novalidate><div class="brand">allboard</div><h1>Creează contul firmei</h1>
+<form class="card wide" id="f" novalidate><div class="brand">""" + MARCA + """</div><h1>Creează contul firmei</h1>
 <p>Alegi pachetul și ne spui câteva lucruri despre firmă. Activăm contul noi, după o discuție scurtă; până atunci, contul așteaptă.</p>
 <fieldset><legend>Pachetul</legend><div class="plans">
 <label class="plan"><input type="radio" name="pachet" value="start"><b>Start</b><span>29 € / lună · până la 3 oameni</span></label>
@@ -685,9 +700,8 @@ def wait_page(a):
     else:
         h, t = "Accesul e suspendat", f"Accesul firmei <b>{e(a['name'])}</b> e oprit acum. Datele rămân păstrate."
     return ("""<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><title>""" + h + """ · Allboard</title><style>""" + FORM_CSS + """.btns{display:flex;gap:8px;margin-top:6px}.btns a{flex:1;text-align:center;padding:11px;border-radius:10px;font-weight:600;text-decoration:none;border:1px solid #d6d3e0;color:inherit}.btns a.pri{background:#5b4bd5;border-color:#5b4bd5;color:#fff}
-@media (prefers-color-scheme:dark){.btns a{border-color:#34313f}}</style></head><body>
-<main class="card"><div class="brand">allboard</div><h1>""" + h + """</h1><p>""" + t + contact + """</p>
+<meta name="robots" content="noindex"><title>""" + h + """ · Allboard</title><style>""" + FORM_CSS + """.btns{display:flex;gap:8px;margin-top:6px}.btns a{flex:1;text-align:center;padding:12px;border-radius:99px;font-weight:600;text-decoration:none;border:1px solid var(--line2);color:inherit}.btns a.pri{background:var(--cta) border-box;border-color:transparent;color:var(--pe-cta)}</style></head><body>
+<main class="card"><div class="brand">""" + MARCA + """</div><h1>""" + h + """</h1><p>""" + t + contact + """</p>
 <div class="btns"><a class="pri" href="/">Verifică din nou</a><a href="/iesi">Ieși din cont</a></div></main></body></html>""")
 
 
@@ -697,34 +711,31 @@ def html_esc(v):
 
 PLATFORM_PAGE = r"""<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>Dashboard · Allboard</title><style>
-*{box-sizing:border-box}body{margin:0;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#f4f3f8;color:#1b1a22}
-header{display:flex;align-items:center;gap:12px;padding:14px 20px;background:#fff;border-bottom:1px solid #e4e2ec;position:sticky;top:0;z-index:2}
-header b{font-weight:800;font-size:18px}header span{color:#77738a;font-size:14px}header nav{margin-left:auto;display:flex;gap:14px;font-size:14px}
-a{color:#5b4bd5}main{max-width:1100px;margin:0 auto;padding:20px}
-.kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}.kpi{background:#fff;border:1px solid #e4e2ec;border-radius:14px;padding:12px 14px}
-.kpi small{display:block;color:#77738a;font-size:12px}.kpi b{font-size:22px}
-.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:18px 0 12px}.tabs{display:flex;flex-wrap:wrap;gap:6px}
-.tabs button{font:inherit;font-size:14px;padding:6px 12px;border-radius:99px;border:1px solid #d6d3e0;background:#fff;color:inherit;cursor:pointer}
-.tabs button[aria-pressed=true]{background:#1b1a22;color:#fff;border-color:#1b1a22}
-#q{margin-left:auto;font:inherit;padding:8px 12px;border:1px solid #d6d3e0;border-radius:10px;min-width:220px;background:#fff;color:inherit}
-.list{display:grid;gap:10px}.acc{background:#fff;border:1px solid #e4e2ec;border-radius:14px;padding:14px 16px}
-.top{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline}.top h2{font-size:17px;margin:0}.top .slug{color:#77738a;font-size:13px}
-.badge{font-size:12px;font-weight:600;padding:2px 9px;border-radius:99px;background:#eceaf3;color:#4a4658}
-.b-asteapta{background:#fff1d6;color:#8a5a00}.b-beta{background:#e3f0ff;color:#1d4f91}.b-platit{background:#ddf5e6;color:#17633a}.b-expirat{background:#fde2e1;color:#9b2c2c}.b-suspendat{background:#e8e6ee;color:#55516a}
-.meta{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px 16px;margin:10px 0 0;font-size:14px}.meta div{min-width:0;overflow-wrap:anywhere}.meta small{display:block;color:#77738a;font-size:12px}
-.more{margin-top:8px;font-size:14px;color:#4a4658;overflow-wrap:anywhere}.acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:12px;padding-top:12px;border-top:1px solid #eceaf3}
-.acts button,.acts select,.acts input{font:inherit;font-size:14px;padding:6px 10px;border-radius:9px;border:1px solid #d6d3e0;background:#fff;color:inherit}
-.acts button{cursor:pointer;font-weight:600}.acts .pri{background:#5b4bd5;border-color:#5b4bd5;color:#fff}.acts .ok{background:#17803d;border-color:#17803d;color:#fff}.acts .warn{color:#9b2c2c}
-.acts .grp{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.note{width:100%;margin-top:8px;display:flex;gap:6px}.note input{flex:1;min-width:0}
-.empty{padding:40px;text-align:center;color:#77738a}.err{color:#c0392b;margin:10px 0}.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1b1a22;color:#fff;padding:9px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}.toast.on{opacity:1}
+__TEMA__
+body{font-size:15px}
+header{display:flex;align-items:center;gap:12px;padding:12px 20px;background:rgba(5,7,15,.82);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2}
+header span{color:var(--mut)}header nav{margin-left:auto;display:flex;gap:18px}header nav a{color:var(--fg);text-decoration:none;padding:8px 0}header nav a:hover{color:var(--cor2)}
+main{max-width:1140px;margin:0 auto;padding:24px 20px 60px}
+.kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}.kpi{background:var(--sf);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
+.kpi small{display:block;color:var(--mut);font-size:13px}.kpi b{font-size:28px;line-height:1.25;font-weight:600;letter-spacing:-.02em}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:20px 0 14px}.tabs{display:flex;flex-wrap:wrap;gap:6px}
+.tabs button{font:inherit;font-size:14px;padding:7px 14px;border-radius:99px;border:1px solid var(--line2);background:var(--sf);color:var(--mut);cursor:pointer}.tabs button:hover{color:var(--fg)}
+.tabs button[aria-pressed=true]{background:var(--fg);color:#0b1020;border-color:var(--fg);font-weight:500}
+#q{margin-left:auto;padding:9px 14px;min-width:240px;background:var(--sf)}
+.list{display:grid;gap:12px}.acc{background:var(--sf);border:1px solid var(--line);border-radius:18px;padding:18px 20px}
+.top{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}.top h2{font-size:20px;font-weight:600;letter-spacing:-.01em;margin:0}.top .slug{color:var(--mut);font-size:14px}
+.badge{font-size:13px;font-weight:500;padding:2px 10px;border-radius:99px;background:var(--sf2);color:var(--mut)}
+.b-asteapta{background:#33250f;color:#f0b45a}.b-beta{background:#17265e;color:#a9bdff}.b-platit{background:#0e2d22;color:#6ed092}.b-expirat{background:#38141f;color:#ff9aa2}.b-suspendat{background:#1d2540;color:#aab4cf}
+.meta{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 16px;margin:14px 0 0}.meta div{min-width:0;overflow-wrap:anywhere}.meta small{display:block;color:var(--mut);font-size:13px}
+.more{margin-top:12px;color:var(--mut);overflow-wrap:anywhere}.acts{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
+.acts button,.acts select,.acts input{font-size:14px;padding:8px 13px;min-height:38px}.acts button{font-family:inherit;border-radius:99px;border:1px solid var(--line2);background:var(--sf2);color:var(--fg);cursor:pointer;font-weight:500}.acts button:hover{border-color:var(--fg)}
+.acts .pri{background:var(--cta) border-box;border-color:transparent;color:var(--pe-cta);font-weight:600}.acts .ok{background:#5bc27f;border-color:#5bc27f;color:#04140b;font-weight:600}.acts .warn{color:var(--rau)}
+.acts .grp{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.note{width:100%;margin-top:4px;display:flex;gap:6px}.note input{flex:1;min-width:0}
+.empty{padding:40px;text-align:center;color:var(--mut)}.err{color:var(--rau);margin:10px 0}.err:empty{margin:0}.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--fg);color:#0b1020;padding:10px 18px;border-radius:99px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none}.toast.on{opacity:1}
 @media (max-width:900px){.kpis{grid-template-columns:repeat(3,1fr)}.meta{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:520px){main{padding:12px}.kpis{grid-template-columns:repeat(2,1fr)}#q{margin-left:0;width:100%;min-width:0}header{flex-wrap:wrap}header nav{margin-left:0;width:100%}}
-@media (prefers-color-scheme:dark){body{background:#121118;color:#ecebf2}header,.kpi,.acc,.tabs button,#q,.acts button,.acts select,.acts input{background:#1b1a23;border-color:#2c2a37}
-.kpi small,.top .slug,.meta small,header span,.empty{color:#a29fb3}.more{color:#c9c6d6}.acts{border-color:#2c2a37}.tabs button[aria-pressed=true]{background:#ecebf2;color:#121118}
-.badge{background:#2c2a37;color:#d6d3e0}.b-asteapta{background:#3d2f10;color:#ffd27a}.b-beta{background:#14304f;color:#9cc8ff}.b-platit{background:#123a24;color:#8fe0ae}.b-expirat{background:#4a1c1c;color:#ffaaa5}
-a{color:#a99cff}.acts .pri{background:#6d5ff0;border-color:#6d5ff0}.acts .ok{background:#1f8f47;border-color:#1f8f47}.acts .warn{color:#ffaaa5}.toast{background:#ecebf2;color:#121118}}
+@media (max-width:520px){main{padding:14px 12px 40px}header{padding:10px 14px}header>span{display:none}.kpis{grid-template-columns:repeat(2,1fr)}#q{margin-left:0;width:100%;min-width:0}.acc{padding:16px}}
 </style></head><body>
-<header><b>allboard</b><span>Dashboard</span><nav><a href="/">Aplicația</a><a href="/iesi">Ieși</a></nav></header>
+<header><div class="brand">__MARCA__</div><span>Dashboard</span><nav><a href="/">Aplicația</a><a href="/iesi">Ieși</a></nav></header>
 <main><div class="kpis" id="k"></div>
 <div class="bar"><div class="tabs" id="tabs"></div><input id="q" type="search" placeholder="Caută firmă, nume, email" aria-label="Caută"></div>
 <div class="err" id="err" role="alert"></div><div class="list" id="list"><div class="empty">Se încarcă…</div></div></main>
@@ -773,7 +784,7 @@ case'suspenda':if(confirm(`Suspenzi accesul pentru ${r.name}? Datele rămân, da
 case'nota':act(id,{action:'nota',note:a.querySelector('.note input').value},'Notă salvată');break}});
 document.addEventListener('change',ev=>{const s=ev.target.closest('select[data-a=plan]');if(s)act(s.closest('.acc').dataset.id,{action:'plan',plan:s.value},'Pachet schimbat')});
 $('q').addEventListener('input',()=>{S.q=$('q').value;render()});load();
-</script></body></html>"""
+</script></body></html>""".replace("__TEMA__", TEMA_CSS).replace("__MARCA__", MARCA)
 
 
 # ================================================================ HTTP
@@ -1729,7 +1740,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = (f'<h1>Oprești emailurile?</h1><p>Nu vei mai primi pe email noutățile de la {firm}. În portal le vezi în continuare.</p>'
                     f'<form method="post" action="{base}/c/email"><input type="hidden" name="k" value="{key}"><button>Oprește emailurile</button></form>')
         return self.send_html(MAIL_PAGE.replace("__CSS__", FORM_CSS).replace("__BODY__", body),
-                              [("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")])
+                              [("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; font-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")])
 
     def book(self, t):
         if core.book_too_many(self.ip(), t["tid"]):

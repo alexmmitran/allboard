@@ -27,7 +27,7 @@ mvp/                      MVP-ul pentru investitori = app + strat demo
   build_mvp.py            construiește dist/allboard-mvp*.html din app/Allboard.html
   demo_lumen_body.js      DEMO=true, datele firmei demo Lumen Studio (creativ)
   demo_part2.js           firma demo Pulse Events (evenimente), portalViewJS, previzualizarea portalului de clienți, DEMO_A
-  mvp_*.css               stiluri doar pentru demo (temă dark prin data-theme, bara demo)
+  mvp_*.css               stiluri doar pentru demo (bara demo)
 tests/smoke.py            test end-to-end cu Playwright (server, aplicație, MVP)
 tests/cloud_smoke.py      test pentru cloud: login, separarea firmelor, portal, rezervări, conflicte
 scripts/pachet_spacesheep.py  face dist/Allboard-SpaceSheep.zip pentru laptopul studioului
@@ -45,6 +45,7 @@ site/                     site-ul public de prezentare (separat de app/)
   DE-COMPLETAT.md         generat la build: tot ce mai apare între [ ] pe site
 scripts/build_site.py     construiește site-ul în dist/site/ (are constantele DOMENIU, FIRMA, CUI, EMAIL, DEMO_URL, APP_URL și iconițele `{{ic:nume}}`)
 scripts/site_imagini.py   regenerează og-image.png și favicon-urile (Playwright)
+scripts/site_capturi.py   reface capturile din aplicație de pe site, cu firme inventate; de rulat când se schimbă aspectul aplicației
 tests/site_smoke.py       test Playwright pentru site
 scripts/server_public.py  serverul de pe Railway, doar fișiere statice: ALLBOARD_SERVICIU=site (dist/site/) sau demo (demo-ul MVP la /); /healthz
 railway.json                        setări comune ambelor servicii Railway (Dockerfile, /healthz, repornire)
@@ -91,6 +92,13 @@ dist/                     rezultate construite (ignorat de git)
   - `freshData()` dă structura goală;
   - `migrate(d)` aduce orice fișier vechi la zi.
   - **Orice câmp nou primește o migrare în `migrate()`.** SpaceSheep are date reale, care nu au voie să se strice.
+
+### Aspectul (culori și font)
+
+- **Aceleași ca pe site:** paleta din `site/assets/css/site.css` e în `:root` din `Allboard.html`, iar pentru login, înscriere și dashboard în `TEMA_CSS` din `cloud/allboard_cloud.py`. Când schimbi una, schimbă-le pe toate trei.
+- **Închis implicit**, indiferent de setarea sistemului. Cel luminos e în `:root[data-theme="light"]` și se alege din butonul cu soare (`temaBtn()`, acțiunea `tema`); se ține minte pe dispozitiv (`localStorage`, `allboard-aspect`). Nu folosi `prefers-color-scheme`. Paginile de login, înscriere și dashboard sunt doar închise.
+- **Fontul Outfit** e în fișier (data URI); serverul cloud îl ia tot de acolo (`font_css()`). De la Google vin doar fontul contractelor (`docFont()`) și seturile alese la Brand.
+- **Culori cu rol:** `--cta` și `--cta-fg` = butonul principal, `--mark` = secțiunea curentă, `--accent` = linkuri și selecții. Culoarea aleasă de firmă la Brand le înlocuiește pe toate (`applyBrand`).
 
 ### Module
 
@@ -198,7 +206,7 @@ Pitch deck-ul, planul de afaceri, structura de pitch și publicarea MVP-ului sun
 - Păstrează aplicația într-un singur fișier, fără biblioteci externe și fără pas de build. SpaceSheep o rulează cu dublu-click.
 - **Verifică orice ecran schimbat:**
   - pe telefon (390 px lățime, fără scroll orizontal);
-  - în modul dark.
+  - pe ambele aspecte, închis și luminos.
 - Nu atinge `allboard-date.json`, `backup/` sau alte date reale. Pentru teste există `tests/smoke.py`, care lucrează într-un folder temporar.
 - **Când livrezi o versiune la SpaceSheep:**
   1. schimbă `BUILD` în server;
