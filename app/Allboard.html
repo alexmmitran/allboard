@@ -620,6 +620,27 @@ select.mini{font-size:12px;padding:3px 6px;width:auto;max-width:220px;border-rad
 .bk-trap{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
 .bk-done{justify-items:start}.bk-when{font:600 20px var(--f-display)}
 .bk a{color:var(--accent);overflow-wrap:anywhere}
+/* portalul clienților */
+.clp-cta{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.clp-cta>div{min-width:0;flex:1 1 240px}
+.clp-ph{display:flex;gap:12px;align-items:flex-start}
+.clp-ph>div:first-child{flex:1;min-width:0}
+.clp-ph h2{overflow-wrap:anywhere}
+.clp-prio{display:flex;align-items:center;gap:6px;flex:none}
+.clp-n{min-width:26px;height:26px;border-radius:50%;background:var(--accent);color:var(--accent-fg);display:grid;place-items:center;font:600 13px var(--f-mono)}
+.clp-up svg{transform:rotate(90deg)} .clp-dn svg{transform:rotate(-90deg)}
+.clp-mat{border-top:1px solid var(--line);padding:14px 0;display:grid;gap:10px;min-width:0}
+.clp-mat:first-of-type{border-top:0}
+.clp-mh{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.clp-mh .ti{flex:1 1 180px;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.clp-fr{width:100%;aspect-ratio:16/10;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);display:block}
+.clp-msgs{display:grid;gap:8px}
+.clp-m{max-width:88%;justify-self:start;background:var(--surface-2);border-radius:12px;padding:9px 12px;font-size:14px;overflow-wrap:anywhere;white-space:pre-wrap}
+.clp-m.me{justify-self:end;background:var(--accent-soft)}
+.clp-m small{display:block;color:var(--muted);font-size:12px;white-space:normal;margin-bottom:2px}
+.clp-new{border-left:3px solid var(--accent);padding-left:10px}
+.clp-x{display:grid;gap:8px;min-width:0}
+.tabs button .clp-b{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--accent);color:var(--accent-fg);font:600 11px var(--f-mono);margin-left:6px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -700,7 +721,7 @@ const VERTICALS={
   fields:[{key:'camp.locatia_evenimentului',label:'Locația evenimentului',def:''},{key:'camp.ora_de_inceput',label:'Ora de început',def:''},{key:'camp.numarul_de_invitati',label:'Numărul de invitați',def:''}]}
 };
 const VOCAB={
- creativ:{Shoot:'Filmare',shoot:'filmare',shoots:'filmări',Shoots:'Filmări',shootGen:'filmării',atShoots:'la filmări',hoursAtShoots:'Ore la filmări',totalShoots:'Total filmări',
+ creativ:{askShoot:'Cere o filmare',Shoot:'Filmare',shoot:'filmare',shoots:'filmări',Shoots:'Filmări',shootGen:'filmării',atShoots:'la filmări',hoursAtShoots:'Ore la filmări',totalShoots:'Total filmări',
   noShootEnded:'Nicio filmare terminată în această lună.',shootTypeUnset:'tip de filmare nesetat',oneNoType:'O filmare nu are',nNoType:'filmări nu au',
   firstShoot:'Programează prima filmare sau întâlnire',calSub:'Filmări, montaj, întâlniri și livrări',shootDays:'zilele de filmare',
   itemsDoneH:'Video montate',itemDone1:'video montat',itemDoneN:'video montate',items:'video',totalItems:'Total video',noItemDone:'Niciun video bifat ca gata în această lună.',
@@ -720,7 +741,7 @@ const VOCAB={
   retItemsPh:'8 × Reels verticale&#10;1 × Zi de filmare&#10;4 × Fotografii de produs',stmtNote:'Se socotește automat: filmări terminate și video bifate ca gata.',
   worksHis:'montajele atribuite lui',loginMsg:'Acolo vezi filmările și montajele tale',shootsEnded:'orele la filmările terminate',itemsChecked:'video-urile bifate ca gata',
   bookCall:'Call de cunoaștere',bookShoot:'Sesiune de filmare',confirmTitle:'Confirmare zi de filmare',dueL:'Termen de livrare',dealDueL:'Termen dorit',qtyH:'Ore',inclUnitItems:'video'},
- evenimente:{Shoot:'Eveniment',shoot:'eveniment',shoots:'evenimente',Shoots:'Evenimente',shootGen:'evenimentului',atShoots:'la evenimente',hoursAtShoots:'Evenimente lucrate',totalShoots:'Total evenimente',
+ evenimente:{askShoot:'Cere un eveniment',Shoot:'Eveniment',shoot:'eveniment',shoots:'evenimente',Shoots:'Evenimente',shootGen:'evenimentului',atShoots:'la evenimente',hoursAtShoots:'Evenimente lucrate',totalShoots:'Total evenimente',
   noShootEnded:'Niciun eveniment încheiat în această lună.',shootTypeUnset:'tip de eveniment nesetat',oneNoType:'Un eveniment nu are',nNoType:'evenimente nu au',
   firstShoot:'Programează primul eveniment sau prima întâlnire',calSub:'Evenimente, montaj și demontaj, întâlniri și transport',shootDays:'zilele cu evenimente',
   itemsDoneH:'Livrabile gata',itemDone1:'livrabil gata',itemDoneN:'livrabile gata',items:'livrabile',totalItems:'Total livrabile',noItemDone:'Niciun livrabil bifat ca gata în această lună.',
@@ -922,7 +943,7 @@ function freshData(){
   deals:[],projects:[],retainers:[],rates:JSON.parse(JSON.stringify(RATE_DEFAULTS)),shootRates:JSON.parse(JSON.stringify(SHOOT_DEFAULTS)),payHourly:['filmare'],events:[],contracts:[],emails:[],
   tplContracts:JSON.parse(JSON.stringify(DEFAULT_TPL_C)),tplEmails:JSON.parse(JSON.stringify(DEFAULT_TPL_E)),
   invoices:[],payouts:[],expenses:[],gear:[],gearBookings:[],customFields:[],brand:{logo:'',logoDark:'',accent:'',font:'allboard'},
-  booking:null,bookingSeen:[],avail:{},modules:{},
+  booking:null,bookingSeen:[],avail:{},clientAccounts:[],cportal:{},modules:{},
   rules:{a1:true,a2:true,a3:true,a4:true,a5:true},ruleCfg:JSON.parse(JSON.stringify(RULE_DEFAULTS)),customRules:[],seq:{project:1,contract:1,retainer:1,invoice:1}};
 }
 /* codul din numerele de proiect, contract și factură, din numele firmei: „Delta Events” → DE, „Lumen” → LUM */
@@ -960,6 +981,9 @@ function migrate(d){
  d.booking=Object.assign(bookingDefaults(d.vertical),d.booking);d.bookingSeen=d.bookingSeen||[];
  /* disponibilitatea colaboratorilor, trecută de ei în portal */
  if(!d.avail||typeof d.avail!=='object'||Array.isArray(d.avail))d.avail={};
+ /* portalul clienților (doar în cloud): conturile le scrie firma, cportal doar serverul */
+ if(!Array.isArray(d.clientAccounts))d.clientAccounts=[];
+ if(!d.cportal||typeof d.cportal!=='object'||Array.isArray(d.cportal))d.cportal={};
  /* modulele debifate de firmă (doar în cloud): lipsă = bifat */
  if(!d.modules||typeof d.modules!=='object'||Array.isArray(d.modules))d.modules={};
  (d.team||[]).forEach(m=>{if(!m.payType)m.payType=m.id===d.me?'fix':'proiect';if(m.rate==null)m.rate=0;if(!m.login)m.login=slugLogin(m.name,d.team,m.id)});
@@ -1022,6 +1046,7 @@ async function readLogoFile(file){
 
 /* ---------- utilitare ---------- */
 const $=s=>document.querySelector(s);
+const $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const pad=n=>String(n).padStart(2,'0');
@@ -1112,6 +1137,7 @@ const ICON={
  echipa:'<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M16 5.2a3 3 0 0 1 0 5.6M18 14.8c1.9.6 3 2.6 3 5.2"/>',
  echipamente:'<rect x="3" y="7" width="13" height="11" rx="2"/><path d="m16 11 5-3v8l-5-3z"/><circle cx="9.5" cy="12.5" r="2.3"/>',
  financiar:'<rect x="3" y="6" width="18" height="12" rx="1.5"/><circle cx="12" cy="12" r="2.6"/><path d="M6.5 9.5v5M17.5 9.5v5"/>',
+ portalc:'<path d="M4 5h16v11H9l-5 4z"/><path d="m9 10.5 2.2 2.2L15.5 8.5"/>',
  setari:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9 7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/>',
  plus:'<path d="M12 5v14M5 12h14"/>',x:'<path d="M6 6l12 12M18 6 6 18"/>',check:'<path d="m5 12 4.5 4.5L19 7"/>',
  arrow:'<path d="M5 12h14M13 6l6 6-6 6"/>',left:'<path d="M15 6l-6 6 6 6"/>',right:'<path d="M9 6l6 6-6 6"/>',
@@ -1398,6 +1424,7 @@ async function boot(){
  const el=$('#boot');
  if(document.documentElement.dataset.mode==='portal')return portalBoot();
  if(document.documentElement.dataset.mode==='booking')return bookingBoot();
+ if(document.documentElement.dataset.mode==='client')return clBoot();
  if(location.protocol.startsWith('http')){try{const j=await api('/api/ping');if(j&&j.mode==='server')return serverBoot(j)}catch(e){}}
  if(!FS.supported){
   el.innerHTML=`<div class="boot-card"><div class="brand">${AB_LOGO}</div>
@@ -1614,6 +1641,7 @@ function getAlerts(){
  const ws=weekStart(t);D.team.forEach(m=>{const h=hoursFor(m.id,ws);if(m.cap&&h>=0.85*m.cap)out.push({sev:'crit',title:`${m.name} are ${fmtH(h)} programate din ${m.cap} h săptămâna asta`,text:'Verifică înainte să programezi altceva',btn:'Vezi echipa',a:'go',view:'echipa'})});
  out.push(...bookingAlerts());
  out.push(...customRuleAlerts());
+ out.push(...clAlerts());
  if(modOn('echipamente'))out.push(...gearAlerts());
  const o={crit:0,warn:1,info:2};return modAlerts(out).sort((a,b)=>o[a.sev]-o[b.sev]);
 }
@@ -1746,10 +1774,11 @@ const MODULES=[
  ['email','Emailuri pregătite din template-uri, pe care le trimiți din Gmail.'],
  ['echipa','Încărcarea echipei, deconturile și portalul colaboratorilor. Cât e debifat, colaboratorii nu pot intra în portal.'],
  ['echipamente','Inventarul și rezervarea echipamentelor pe proiecte.'],
- ['financiar','Facturi, încasări, plăți și cheltuieli.']];
-const MOD_NEEDS={contracte:['crm'],email:['crm']};
+ ['financiar','Facturi, încasări, plăți și cheltuieli.'],
+ ['portalc','Pagina unde clienții tăi văd progresul și materialele, dau feedback și cer programări. Cât e debifat, clienții nu pot intra.','Portalul clienților']];
+const MOD_NEEDS={contracte:['crm'],email:['crm'],portalc:['crm']};
 const modOn=k=>!FS.cloud||!D||!!D.portal||((D.modules||{})[k]!==false&&(MOD_NEEDS[k]||[]).every(modOn));
-const modName=k=>(NAV.find(x=>x[0]===k)||['',k])[1];
+const modName=k=>(NAV.find(x=>x[0]===k)||['',(MODULES.find(m=>m[0]===k)||[])[2]||k])[1];
 /* acțiunea unui buton → modulele fără care nu are sens; abonamentele se văd și din Clienți, și din Proiecte */
 const MOD_ACTS={deal:['crm'],'new-deal':['crm'],'edit-deal':['crm'],'import-csv':['crm'],
  project:['proiecte'],'new-project':['proiecte'],'project-from-deal':['proiecte'],'edit-project':['proiecte'],
@@ -1757,11 +1786,12 @@ const MOD_ACTS={deal:['crm'],'new-deal':['crm'],'edit-deal':['crm'],'import-csv'
  'gen-contract':['contracte'],'open-contract':['contracte'],
  'email-deal':['email'],'confirm-event':['email','calendar'],'send-contract':['email','contracte'],'inv-email':['email','financiar'],'ret-email':['email'],'bk-mail':['email','calendar'],
  'gear-book':['echipamente'],'gear-state':['echipamente'],'gear-state-all':['echipamente'],
- 'inv-new':['financiar'],'inv-ret':['financiar'],'inv-edit':['financiar'],'inv-spv':['financiar'],'pay-new':['financiar']};
+ 'inv-new':['financiar'],'inv-ret':['financiar'],'inv-edit':['financiar'],'inv-spv':['financiar'],'pay-new':['financiar'],
+ 'cl-access':['portalc'],'cl-open':['portalc'],'cl-seen':['portalc']};
 const retOn=()=>modOn('crm')||modOn('proiecte');
 const actOn=(a,view)=>a==='go'?(!MODULES.some(m=>m[0]===view)||modOn(view)):a==='retainer'?retOn():(MOD_ACTS[a]||[]).every(modOn);
-const SET_TAB_MODS={tplc:['contracte'],tple:['email'],plati:['echipa','financiar'],rezervari:['calendar']};
-const setTabOn=k=>k==='module'?!!FS.cloud:!SET_TAB_MODS[k]||SET_TAB_MODS[k].some(modOn);
+const SET_TAB_MODS={tplc:['contracte'],tple:['email'],plati:['echipa','financiar'],rezervari:['calendar'],portalc:['portalc']};
+const setTabOn=k=>k==='module'?!!FS.cloud:k==='portalc'?clOn():!SET_TAB_MODS[k]||SET_TAB_MODS[k].some(modOn);
 const RULE_MODS={a1:['crm','proiecte'],a2:['crm'],a3:['calendar','email'],a4:['proiecte'],a5:['proiecte','email']};
 const WHEN_MOD={stage:'crm',phase:'proiecte','ev-before':'calendar','ev-after':'calendar'};
 const cruleOn=r=>r.on&&modOn(WHEN_MOD[r.when])&&(r.action!=='email'||modOn('email'));
@@ -1893,7 +1923,7 @@ function vProiecte(){
  <div class="seg" role="group" aria-label="Filtru">${[['active','În lucru'],['livrate','Livrate'],['toate','Toate']].map(([k,n])=>`<button data-a="proj-filter" data-f="${k}" aria-pressed="${f===k}">${n}</button>`).join('')}</div>
  ${list.length?`<section class="panel"><div class="rows">${list.map(p=>{const n=p.due?diffDays(today(),p.due):null;return`
   <article class="prow ${p.isNew&&UI.flash?'flash':''}" data-a="project" data-id="${p.id}" tabindex="0">
-   <div style="min-width:0"><span class="code">${esc(p.code)}</span><span class="nm">${esc(p.name)}</span><span class="cl">${esc(p.client||'Fără client')}${p.loc?` · ${esc(p.loc)}`:''}</span></div>
+   <div style="min-width:0"><span class="code">${esc(p.code)}</span><span class="nm">${esc(p.name)}</span><span class="cl">${esc(p.client||'Fără client')}${p.loc?` · ${esc(p.loc)}`:''}${(pr=>pr?` · prioritatea ${pr.n} a clientului`:'')(p.phase!=='livrat'&&clPrioOf(p))}</span></div>
    <div class="pt">${track5(p.phase)}<span class="ph">${PHASES[phaseIdx(p.phase)].name}</span></div>
    ${avs(p.team)}
    <div class="due ${n!=null&&p.phase!=='livrat'?(n<0?'late':n<=7?'soon':''):''}">${p.due?fmtDate(p.due):'—'}<small>${p.phase==='livrat'?'livrat':p.due?dueLabel(p.due):'fără termen'}</small></div>
@@ -2038,9 +2068,10 @@ function vEchipa(){
 
 function vSetari(){
  const tab=UI.setTab=setTabOn(UI.setTab)?UI.setTab:'studio';const s=D.studio;
- const tabs=[['studio','Firmă'],['module','Module'],['brand','Brand'],['echipa','Echipă și orașe'],['tplc','Template-uri contracte'],['tple','Template-uri email'],['plati','Plăți colaboratori'],['rezervari','Pagina de rezervări'],['auto','Automatizări'],['date','Date și backup']].filter(([k])=>setTabOn(k));
+ const tabs=[['studio','Firmă'],['module','Module'],['brand','Brand'],['echipa','Echipă și orașe'],['tplc','Template-uri contracte'],['tple','Template-uri email'],['plati','Plăți colaboratori'],['rezervari','Pagina de rezervări'],['portalc','Portalul clienților'],['auto','Automatizări'],['date','Date și backup']].filter(([k])=>setTabOn(k));
  let body='';
  if(tab==='module')body=modulesPanel();
+ if(tab==='portalc')body=clSettings();
  if(tab==='studio'){
   const F=(k,l,ph,full)=>`<div class="field ${full?'full':''}"><label for="st-${k}">${l}</label><input type="text" id="st-${k}" data-set="${k}" value="${esc(s[k]||'')}" placeholder="${esc(ph||'')}"></div>`;
   body=`${verticalPanel()}<section class="panel"><h2>Datele firmei</h2><p class="muted small">Apar în contracte și în semnătura emailurilor.</p><div class="form-grid">
@@ -2419,6 +2450,7 @@ function dDeal(d){
   ${d.notes?`<div class="sec"><h3>Note</h3><p style="font-size:14px;white-space:pre-wrap">${esc(d.notes)}</p></div>`:''}
   ${evs.length?`<div class="sec" data-mod="calendar"><h3>Programări viitoare</h3><div class="rows">${evs.map(e=>eventRow(e,true)).join('')}</div></div>`:''}
   ${cs.length?`<div class="sec" data-mod="contracte"><h3>Contracte</h3><div class="rows">${cs.map(c=>`<div class="row clickable" data-a="open-contract" data-id="${c.id}"><span class="grow ti"><span class="mono">${esc(c.number)}</span> · ${esc(c.tplName||'')}</span>${contractStatus(c)}</div>`).join('')}</div></div>`:''}
+  ${clDealSec(d)}
   <div class="sec"><h3>Istoric</h3><div class="notebox"><input type="text" id="note-in" placeholder="Adaugă o notă: apel, întâlnire, decizie…" aria-label="Notă nouă"><button class="btn sm" data-a="add-note" data-id="${d.id}">Adaugă</button></div>
    <div class="tl">${(d.timeline||[]).map(t=>`<div class="${t.kind||''}"><time>${fmtStamp(t.at)}</time>${esc(t.text)}</div>`).join('')}</div></div>
  </div>`;
@@ -2436,6 +2468,7 @@ function dProject(p){
    <div class="notebox"><input type="text" id="deliv-in" placeholder="Livrabil nou" aria-label="Livrabil nou"><button class="btn sm" data-a="deliv-add" data-id="${p.id}">Adaugă</button></div></div>
   <div class="sec"><h3>Echipă</h3>${p.team.map(t=>{const m=person(t);return`<div class="team-line">${av(t)}<div class="grow"><div>${esc(m?m.name:'Fost membru')}</div><div class="muted" style="font-size:13px">${esc(m?m.role:'')} · ${fmtH(hoursFor(t,ws))} săptămâna asta</div></div><button class="icon-btn" data-a="team-rm" data-id="${p.id}" data-p="${t}" aria-label="Scoate din proiect">${ic('x')}</button></div>`}).join('')||'<p class="muted small">Nimeni atribuit.</p>'}
    ${free.length?`<select data-c="team-add" data-id="${p.id}" aria-label="Adaugă în echipă"><option value="">Adaugă pe cineva în proiect…</option>${free.map(t=>`<option value="${t.id}">${esc(t.name)}${t.loc?` · ${esc(t.loc)}`:''} · ${fmtH(hoursFor(t.id,ws))} săptămâna asta</option>`).join('')}</select>`:''}</div>
+  ${clRefSec(p)}
   ${projGearHTML(p)}
   <div class="sec" data-mod="calendar"><h3>În calendar</h3>${evs.length?`<div class="rows">${evs.map(e=>`<div class="row clickable" data-a="event" data-id="${e.id}"><span class="t">${fmtDate(e.date)} ${e.start}</span><span class="grow ti">${esc(e.title)}</span><span class="chip ${ET[e.type].c}">${ET[e.type].name}</span></div>`).join('')}</div>`:'<p class="muted small">Nimic programat.</p>'}
    <div><button class="btn sm" data-a="event-project" data-id="${p.id}">${ic('plus')}Programează pentru proiect</button></div></div>
@@ -2476,6 +2509,7 @@ function dRetainer(r){
   ${k?(()=>{const x=invForRet(r.id,k);return`<div class="sec" data-mod="financiar"><h3>Factura pe ${esc(monthLabel(k))}</h3>${x?`<div class="row clickable" data-a="inv-edit" data-id="${x.id}" style="padding:4px 0;border:0"><span class="t">${esc(invCode(x))}</span><span class="grow small muted">emisă ${fmtDate(x.date)}</span><span class="money">${fmtMoney(invTotals(x).total)}</span>${invChip(x)}</div>`:`<div class="actions"><span class="small muted">Nu e emisă.</span><button class="btn sm" data-a="inv-ret" data-id="${r.id}" data-month="${k}">${ic('financiar')}Emite factura</button></div>`}</div>`})():''}
   <div class="sec" data-mod="calendar"><h3>În calendar${k?` · ${esc(monthLabel(k))}`:''}</h3>${evs.length?`<div class="rows">${evs.map(e=>`<div class="row clickable" data-a="event" data-id="${e.id}"><span class="t">${fmtDate(e.date)} ${e.start}</span><span class="grow ti">${esc(e.title)}</span><span class="chip ${ET[e.type].c}">${ET[e.type].name}</span></div>`).join('')}</div>`:'<p class="muted small">Nimic programat în această lună.</p>'}
    <div><button class="btn sm" data-a="event-retainer" data-id="${r.id}">${ic('plus')}${W('schedShoot')}</button></div></div>
+  ${clRefSec(r)}
   <div class="sec"><h3>Livrabile standard pe lună</h3><p class="small">${esc(r.items.map(x=>x.qty>1?`${x.qty} × ${x.t}`:x.t).join(' · ')||'—')}</p><p class="note">Le schimbi din Editează. Se aplică lunii curente și celor următoare.</p></div>
   <div class="sec"><h3>Echipă</h3>${r.team.map(t=>`<div class="team-line">${av(t)}<div class="grow">${esc(person(t)?person(t).name:'Fost membru')}</div></div>`).join('')||'<p class="muted small">Nimeni atribuit.</p>'}</div>
   ${r.notes?`<div class="sec"><h3>Note</h3><p style="font-size:14px;white-space:pre-wrap">${esc(r.notes)}</p></div>`:''}
@@ -2637,7 +2671,7 @@ function mEmail(m){
 function renderModal(){
  const el=$('#modal');const m=UI.modal;
  if(!m){el.innerHTML='';return}
- const h=m.kind==='email'?mEmail(m):m.kind==='event'?mEvent(m):m.kind==='project'?mProject(m):m.kind==='retainer'?mRetainer(m):m.kind==='statement'?mStatement(m):m.kind==='access'?mAccess(m):m.kind==='invoice'?mInvoice(m):m.kind==='pay'?mPay(m):m.kind==='payout'?mPayout(m):m.kind==='expense'?mExpense(m):m.kind==='rule'?mRule(m):m.kind==='gear'?mGear(m):m.kind==='gearbook'?mGearBook(m):mDeal(m);
+ const h=m.kind==='email'?mEmail(m):m.kind==='event'?mEvent(m):m.kind==='project'?mProject(m):m.kind==='retainer'?mRetainer(m):m.kind==='statement'?mStatement(m):m.kind==='access'?mAccess(m):m.kind==='claccess'?mClAccess(m):m.kind==='invoice'?mInvoice(m):m.kind==='pay'?mPay(m):m.kind==='payout'?mPayout(m):m.kind==='expense'?mExpense(m):m.kind==='rule'?mRule(m):m.kind==='gear'?mGear(m):m.kind==='gearbook'?mGearBook(m):mDeal(m);
  el.innerHTML=`<div class="modal-scrim" data-a="close-modal"></div><div class="modal${m.kind==='invoice'?' wide':''}" role="dialog" aria-modal="true">${h}</div>`;
  const first=el.querySelector('.modal-b input:not([type=checkbox]),.modal-b textarea');if(first&&!m.noFocus)setTimeout(()=>first.focus(),30);m.noFocus=true;
 }
@@ -3298,7 +3332,7 @@ function bookingMerge(en){
  else D.deals.unshift(JSON.parse(JSON.stringify(en.deal)));
  D.events.push(ev);return true;
 }
-function serverPoll(){bookingPoll();availPoll()}
+function serverPoll(){bookingPoll();availPoll();clPoll()}
 /* disponibilitatea o scriu colaboratorii din portal; aici doar o citim */
 async function availPoll(){
  if(!FS.server||!D||document.hidden)return;let j;try{j=await api('/api/disponibilitate')}catch(e){return}
@@ -3334,6 +3368,8 @@ async function bookingBoot(){
  try{const r=await fetch(PFX+'/b/api/config',{cache:'no-store'});if(!r.ok)throw new Error(String(r.status));D=await r.json()}
  catch(e){bkEl().innerHTML=`<section class="panel"><h1>Pagina nu răspunde acum</h1><p class="muted">Încearcă din nou puțin mai târziu.</p><div class="actions"><button class="btn" data-a="bk-retry">Încearcă din nou</button></div></section>`;return}
  applyBrand(D);if(D.studio.nume)document.title=`Programează-te · ${D.studio.nume}`;
+ /* din portalul clienților: datele de contact vin după #, deci nu ajung la server decât când clientul trimite formularul */
+ if(location.hash.startsWith('#c=')){try{const f=JSON.parse(decodeURIComponent(location.hash.slice(3)));['name','company','email','phone'].forEach(k=>{if(typeof f[k]==='string')BK.form[k]=f[k].slice(0,120)})}catch(e){}history.replaceState(null,'',location.pathname)}
  const ts=D.types||[];if(ts.length===1)return bkPick(ts[0]);bkRender();
 }
 const bkHead=()=>`<header class="pt-h"><div class="brand">${brandLogoHTML(D)}</div></header>`;
@@ -3555,6 +3591,297 @@ Object.assign(A,{
 Object.assign(A,BOOKING_A,BOOKING_PUBLIC_A);
 document.addEventListener('submit',e=>{if(e.target.id==='p-login'){e.preventDefault();portalDoLogin()}if(e.target.id==='bk-form'){e.preventDefault();bkSubmit()}});
 
+/* =========================================================
+   Portalul clienților (doar în cloud)
+   Conturile (D.clientAccounts) și linkurile (p.materials) le scrie firma; ce trimite clientul e în D.cportal,
+   pe care îl scrie doar serverul (cloud/client_portal.py).
+   ========================================================= */
+/* un link din Drive → pagina de previzualizare. Adresa se reface din id, deci în pagină nu intră nimic străin. */
+function clLink(u){
+ let x;try{x=new URL(String(u||'').trim())}catch(e){return null}
+ if(x.protocol!=='https:'||/["'<>\\\s]/.test(x.href)||x.href.length>900)return null;
+ const rk=x.searchParams.get('resourcekey'),key=rk&&/^[\w-]{1,80}$/.test(rk)?rk:'',ID='([A-Za-z0-9_-]{10,120})';let m;
+ if(x.hostname==='drive.google.com'){
+  if(m=x.pathname.match(new RegExp(`/folders/${ID}`)))return{url:x.href,kind:'folder',src:`https://drive.google.com/embeddedfolderview?id=${m[1]}${key?`&resourcekey=${key}`:''}#grid`};
+  const q=x.searchParams.get('id')||'',f=(x.pathname.match(new RegExp(`/d/${ID}`))||[])[1]||(new RegExp(`^${ID}$`).test(q)?q:'');
+  if(f)return{url:x.href,kind:'file',src:`https://drive.google.com/file/d/${f}/preview${key?`?resourcekey=${key}`:''}`};
+ }
+ if(x.hostname==='docs.google.com'&&(m=x.pathname.match(new RegExp(`^/(document|spreadsheets|presentation)/(?:u/\\d+/)?d/${ID}`))))return{url:x.href,kind:'file',src:`https://docs.google.com/${m[1]}/d/${m[2]}/preview`};
+ return{url:x.href,kind:'link',src:''};
+}
+const clVerdict=(msgs,mat)=>{const l=(msgs||[]).filter(m=>m.mat===mat&&m.verdict);return l.length?l[l.length-1].verdict:''};
+const clVChip=v=>v==='ok'?'<span class="chip ship">Aprobat</span>':v==='modif'?'<span class="chip warn">Modificări cerute</span>':'';
+
+/* ---------- partea firmei ---------- */
+const clOn=()=>!!FS.cloud&&modOn('portalc');
+const clAcc=id=>(D.clientAccounts||[]).find(a=>a.id===id);
+const clAccOf=dealId=>dealId?(D.clientAccounts||[]).find(a=>(a.dealIds||[]).includes(dealId)):null;
+const clBox=a=>Object.assign({msgs:[],feed:[],prio:[],due:{},seenAt:''},a&&(D.cportal||{})[a.id]);
+const clRefObj=ref=>ref?proj(ref)||ret(ref):null;
+const clRefName=ref=>{const x=clRefObj(ref);return x?x.name||x.client||x.code:''};
+const clMatName=(ref,mat)=>{const m=((clRefObj(ref)||{}).materials||[]).find(x=>x.id===mat);return m?m.t:'un material scos'};
+const clUrl=()=>(UI.tunnel&&UI.tunnel.clientUrl)||'';
+async function clNeedUrl(){if(!clUrl())try{UI.tunnel=await api('/api/status')}catch(e){}}
+function clPrioOf(x){const a=clOn()&&clAccOf(x.dealId);if(!a)return null;const l=clBox(a).prio.filter(r=>{const o=clRefObj(r);return o&&o.phase!=='livrat'&&o.status!=='incheiat'&&clAccOf(o.dealId)===a}),i=l.indexOf(x.id);return i<0||l.length<2?null:{n:i+1,of:l.length}}
+function clMsgHTML(m,a){
+ const mine=m.from==='firm',what=m.kind==='termen'?`cere alt termen: ${esc(fmtDate(m.date))}`:m.mat?esc(clMatName(m.ref,m.mat)):'';
+ return`<div class="clp-m ${mine?'me':''}"><small>${mine?'Tu':esc(a.name||a.company)} · ${esc(fmtStamp(m.at))}${what?` · ${what}`:''}${m.min?` · la ${esc(m.min)}`:''}${!mine&&!m.seen?' · <b>nou</b>':''}</small>${clVChip(m.verdict)}${m.verdict&&m.text?' ':''}${esc(m.text||'')}${!mine&&m.mat?`<div><button class="btn ghost sm" data-a="cl-to" data-ref="${esc(m.ref)}" data-mat="${esc(m.mat)}">Răspunde la acest material</button></div>`:''}</div>`;
+}
+/* discuția cu clientul despre un proiect (ref) sau generală (ref gol) */
+function clThread(a,ref,all){
+ const l=clBox(a).msgs.filter(m=>m.kind!=='prio'&&(all||(m.ref||'')===ref)).slice(-40),to=UI.clTo&&UI.clTo.ref===ref?UI.clTo.mat:'';
+ return`${l.length?`<div class="clp-msgs">${l.map(m=>clMsgHTML(m,a)).join('')}</div>`:'<p class="muted small">Niciun mesaj încă.</p>'}
+ ${to?`<p class="small">Răspuns la <b>${esc(clMatName(ref,to))}</b> <button class="btn ghost sm" data-a="cl-to" data-ref="${esc(ref)}" data-mat="">Renunță</button></p>`:''}
+ <div class="notebox"><input type="text" id="cl-reply-in" maxlength="2000" placeholder="Scrie-i clientului…" aria-label="Mesaj pentru client"><button class="btn sm" data-a="cl-reply" data-acc="${esc(a.id)}" data-ref="${esc(ref)}" data-mat="${esc(to)}">Trimite</button></div>`;
+}
+/* secțiunea din fișa proiectului și a abonamentului */
+function clRefSec(x){
+ if(!clOn())return'';
+ const a=clAccOf(x.dealId),d=x.dealId&&deal(x.dealId),mats=x.materials||[],b=clBox(a),due=b.due[x.id],pr=clPrioOf(x);
+ return`<div class="sec" data-mod="portalc"><h3>Portalul clientului</h3>
+  ${!d?'<p class="muted small">Alege clientul din Editează, ca să-i poți arăta materialele în portal.</p>':!a||!a.auth?`<div class="actions"><span class="small muted">${esc(d.company)} nu are acces încă. Materialele puse aici le vede după ce îi dai acces.</span><button class="btn sm" data-a="cl-access" data-id="${d.id}">Dă acces</button></div>`
+   :`<p class="small muted">${esc(a.name||a.company)} vede etapa, livrabilele, termenul și materialele de mai jos.${pr?` Pentru client e <b>prioritatea ${pr.n} din ${pr.of}</b>.`:''}</p>`}
+  ${due&&due.state==='cerut'?`<div class="conflict" style="background:var(--warn-soft)"><b>Clientul cere termenul ${esc(fmtLong(due.date))}</b><span class="muted">${x.due?`Acum e ${esc(fmtLong(x.due))}.`:'Acum nu e niciun termen.'}${due.note?` „${esc(due.note)}”`:''}</span><div class="actions"><button class="btn primary sm" data-a="cl-due" data-acc="${esc(a.id)}" data-ref="${x.id}" data-date="${esc(due.date)}" data-ok="1">Acceptă termenul</button><button class="btn sm" data-a="cl-due" data-acc="${esc(a.id)}" data-ref="${x.id}" data-date="${esc(due.date)}">Nu se poate</button></div></div>`:''}
+  ${mats.map(m=>`<div class="row" style="padding:6px 0"><span class="grow ti">${esc(m.t)}<span class="meta" style="display:block">${fmtStamp(m.at)}</span></span>${clVChip(clVerdict(b.msgs,m.id))}<a class="btn ghost sm" href="${esc((clLink(m.url)||{}).url||'#')}" target="_blank" rel="noopener noreferrer">Deschide</a><button class="icon-btn" data-a="cl-mat-del" data-ref="${x.id}" data-id="${esc(m.id)}" aria-label="Scoate materialul">${ic('x')}</button></div>`).join('')}
+  ${d?`<div class="clp-x"><input type="text" id="cl-mat-t" maxlength="200" placeholder="Numele materialului, ex. Film v1" aria-label="Numele materialului"><div class="notebox"><input type="text" inputmode="url" id="cl-mat-u" placeholder="Link din Google Drive" aria-label="Link din Google Drive"><button class="btn sm" data-a="cl-mat-add" data-ref="${x.id}">Adaugă</button></div></div>
+  <p class="note">În Drive, la Distribuie, alege „Oricine are linkul”. Altfel clientul nu vede previzualizarea.</p>`:''}
+  ${a&&a.auth?`${mats.length?`<div><button class="btn ghost sm" data-a="cl-tell" data-ref="${x.id}">${ic('copy')}Copiază anunțul pentru client</button></div>`:''}${clThread(a,x.id)}`:''}</div>`;
+}
+/* secțiunea din fișa clientului */
+function clDealSec(d){
+ if(!clOn())return'';const a=clAccOf(d.id);
+ if(!a||!a.auth)return`<div class="sec" data-mod="portalc"><h3>Portalul clientului</h3><p class="muted small">Clientul intră cu email și parolă și vede progresul, materialele și programările lui. Poate cere ${W('shoots')}, da feedback și propune termene.</p><div><button class="btn sm" data-a="cl-access" data-id="${d.id}">Dă acces la portal</button></div></div>`;
+ const b=clBox(a),pl=b.prio.map(clRefName).filter(Boolean);
+ return`<div class="sec" data-mod="portalc"><h3>Portalul clientului</h3><div class="actions"><span class="small">Intră cu <b>${esc(a.login)}</b></span><button class="btn ghost sm" data-a="cl-access" data-id="${d.id}">Acces</button></div>
+ ${pl.length>1?`<p class="small">Ordinea cerută de client: ${pl.map((n,i)=>`<b>${i+1}.</b> ${esc(n)}`).join(' · ')}</p>`:''}${clThread(a,'',!modOn('proiecte'))}</div>`;
+}
+function clAlerts(){
+ if(!clOn())return[];const out=[];
+ (D.clientAccounts||[]).forEach(a=>{const g={};clBox(a).msgs.filter(m=>m.from==='client'&&!m.seen).forEach(m=>{(g[`${m.kind==='prio'||m.kind==='termen'?m.kind:''}|${m.ref||''}|${m.mat||''}`]=g[`${m.kind==='prio'||m.kind==='termen'?m.kind:''}|${m.ref||''}|${m.mat||''}`]||[]).push(m)});
+  Object.values(g).forEach(l=>{const m=l[l.length-1],who=a.company||a.name,rn=clRefName(m.ref),v=l.map(x=>x.verdict).filter(Boolean).pop(),key=[a.id,m.ref||'',m.mat||''].join('|');
+   const o=m.kind==='prio'?{sev:'info',title:`${who} a schimbat prioritățile`,text:clBox(a).prio.map(clRefName).filter(Boolean).map((n,i)=>`${i+1}. ${n}`).join(' · ')}
+    :m.kind==='termen'?{sev:'warn',title:`${who} cere alt termen: ${fmtDate(m.date)}`,text:`${rn}${m.text?` · ${m.text}`:''}`}
+    :m.mat?{sev:v==='modif'?'warn':'info',title:`${who} ${v==='ok'?'a aprobat':v==='modif'?'cere modificări la':'a comentat la'} „${clMatName(m.ref,m.mat)}”`,text:m.text||rn}
+    :{sev:'warn',title:`${who}: ${l.length>1?`${l.length} mesaje noi`:'mesaj nou'}${rn?` · ${rn}`:''}`,text:m.text};
+   out.push(Object.assign(o,{btn:'Deschide',a:'cl-open',key,btn2:m.kind==='termen'?'':'Am văzut',a2:'cl-seen'}))})});
+ return out;
+}
+async function clAct(body,msg){
+ try{const j=await api('/api/clienti',{method:'POST',body:JSON.stringify(body)});D.cportal=j.cportal||{};if(UI.drawer)UI.drawer.keep=true;render();if(msg)toast(msg);return true}
+ catch(e){toast('Nu a mers',[e.message]);return false}
+}
+async function clPoll(){
+ if(!D||document.hidden||!clOn()||!(D.clientAccounts||[]).length)return;let j;try{j=await api('/api/clienti')}catch(e){return}
+ const nv=j&&j.cportal&&typeof j.cportal==='object'?j.cportal:{};if(JSON.stringify(nv)===JSON.stringify(D.cportal||{}))return;
+ const ids=new Set(Object.values(D.cportal||{}).flatMap(b=>(b.msgs||[]).map(m=>m.id)));D.cportal=nv;
+ const key=o=>o.key,fresh=new Set();(D.clientAccounts||[]).forEach(a=>clBox(a).msgs.forEach(m=>{if(m.from==='client'&&!m.seen&&!ids.has(m.id))fresh.add([a.id,m.ref||'',m.mat||''].join('|'))}));
+ const al=clAlerts().filter(x=>fresh.has(key(x)));
+ if(al.length)toast(al.length===1?al[0].title:`${al.length} noutăți de la clienți`,al.length===1&&al[0].text?[al[0].text]:null,'Portalul clienților',9000,al.length===1?[{label:'Deschide',a:'cl-open',key:al[0].key}]:[{label:'Vezi pe Azi',a:'go',view:'azi'}]);
+ const el=document.activeElement;if(UI.modal||UI.drawer||(el&&el.matches('input,textarea,select')))renderNav();else render();
+}
+function clSettings(){
+ const l=(D.clientAccounts||[]),u=clUrl();if(!u&&!UI.clAsk){UI.clAsk=true;clNeedUrl().then(()=>{if(UI.view==='setari'&&!UI.modal&&clUrl())render()})}
+ return`<section class="panel"><h2>Portalul clienților</h2><p class="muted small">Fiecare client intră cu email și parolă și vede doar proiectele lui: etapa, livrabilele, programările și materialele din Drive. De acolo cere ${W('shoots')}, dă feedback, alege prioritățile și propune termene. Nu vede bugete, echipa, notele tale sau alți clienți.</p>
+  ${u?`<div class="notebox"><input type="text" id="cl-url" readonly value="${esc(u)}" aria-label="Adresa portalului"><button class="btn sm" data-a="copy-text" data-src="cl-url">${ic('copy')}Copiază</button></div>`:''}
+  <p class="note">Accesul îl dai din fișa clientului, iar materialele le adaugi în fișa proiectului. Noutățile apar în portal; clientul nu primește email automat.</p></section>
+ <section class="panel"><h2>Clienți cu acces</h2>${l.length?`<div class="rows">${l.map(a=>{const d=(a.dealIds||[]).map(deal).find(Boolean),n=clBox(a).msgs.filter(m=>m.from==='client'&&!m.seen).length;return`<div class="row"><span class="grow ti">${esc(a.company||a.name)}<span class="meta" style="display:block">${esc(a.login)}</span></span>${n?`<span class="chip warn">${n} ${n===1?'nou':'noi'}</span>`:''}${a.auth?'<span class="chip ship">Are acces</span>':'<span class="chip plain">Oprit</span>'}${d?`<button class="btn sm" data-a="deal" data-id="${d.id}">Fișa</button>`:`<button class="btn danger sm" data-a="cl-acc-del" data-id="${esc(a.id)}">Șterge</button>`}</div>`}).join('')}</div>`:'<p class="muted small">Niciun client încă. Deschide fișa unui client și apasă „Dă acces la portal”.</p>'}</section>`;
+}
+/* ce alte fișe par să fie ale aceluiași client: aceeași firmă, același email sau CUI */
+function clSame(d){const k=s=>norm(String(s||'')).trim();return D.deals.filter(x=>x.id!==d.id&&((k(x.company)&&k(x.company)===k(d.company))||(k(x.email)&&k(x.email)===k(d.email))||(k(x.cui)&&k(x.cui)===k(d.cui))))}
+function mClAccess(m){
+ const d=deal(m.dealId),a=clAccOf(d.id),on=a&&a.auth,head=`<div class="modal-h"><div><p class="eyebrow">Portalul clienților</p><h2>Acces pentru ${esc(d.company)}</h2></div><button class="icon-btn" data-a="close-modal" aria-label="Închide">${ic('x')}</button></div>`;
+ if(m.done)return`${head}<div class="modal-b"><p>Trimite-i clientului datele de mai jos. Parola nu se mai afișează după ce închizi fereastra.</p><textarea id="cl-msg" readonly style="min-height:170px">${esc(m.msg)}</textarea></div>
+ <div class="modal-f"><span></span><div class="actions"><button class="btn primary" data-a="copy-text" data-src="cl-msg">${ic('copy')}Copiază mesajul</button></div></div>`;
+ const others=[...new Set([...clSame(d),...((a&&a.dealIds)||[]).map(deal).filter(x=>x&&x.id!==d.id)])];
+ const join=!a?(D.clientAccounts||[]).filter(x=>x.auth):[];
+ return`${head}<div class="modal-b">
+  ${join.length?`<div class="field"><label for="cl-join">Contul</label><select id="cl-join" data-c="cl-join"><option value="">Cont nou</option>${join.map(x=>`<option value="${esc(x.id)}" ${m.join===x.id?'selected':''}>Adaugă la contul ${esc(x.company||x.name)} (${esc(x.login)})</option>`).join('')}</select></div>`:''}
+  ${m.join?'<p class="muted small">Clientul vede și proiectele din această fișă, cu emailul și parola pe care le are deja.</p>':`<div class="form-grid"><div class="field"><label for="cl-name">Numele persoanei</label><input type="text" id="cl-name" maxlength="120" value="${esc(a?a.name:d.contact||'')}" autocomplete="off"></div>
+  <div class="field"><label for="cl-login" class="req">Email</label><input type="email" id="cl-login" maxlength="120" value="${esc(a?a.login:d.email||'')}" autocomplete="off"></div>
+  <div class="field"><label for="cl-pass">${on?'Parolă nouă':'Parolă'}</label><div class="notebox"><input type="text" id="cl-pass" value="${esc(m.pass)}" autocomplete="off" class="mono"><button class="btn sm" data-a="cl-gen" aria-label="Generează altă parolă">Alta</button></div></div></div>
+  ${others.length?`<div class="field"><span class="small"><b>Vede și proiectele din</b></span>${others.map(x=>{const oa=clAccOf(x.id),busy=oa&&oa!==a;return`<label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-cldeal="${x.id}" ${busy?'disabled':(a?oa===a:true)?'checked':''}> ${esc(x.company)}${x.service?` · ${esc(x.service)}`:''}${busy?' (are alt cont)':''}</label>`}).join('')}</div>`:''}
+  <p class="note">Clientul vede doar proiectele lui, fără bugete, echipă sau note.${on?' Cu o parolă nouă, sesiunile lui deschise se închid.':''}</p>`}</div>
+ <div class="modal-f">${on?`<button class="btn danger ${m.armed?'armed':''}" data-a="cl-revoke">${m.armed?'Confirmă: oprește accesul':'Oprește accesul'}</button>`:'<span></span>'}<div class="actions"><button class="btn ghost" data-a="close-modal">Anulează</button>${on?'<button class="btn" data-a="cl-acc-keep">Salvează fără parolă nouă</button>':''}<button class="btn primary" data-a="cl-acc-save">${m.join?'Adaugă la cont':on?'Setează parola nouă':'Dă acces'}</button></div></div>`;
+}
+/* citește fereastra de acces; întoarce contul completat sau null */
+function clAccRead(){
+ const m=UI.modal,d=deal(m.dealId);let a=clAccOf(d.id);
+ const login=$('#cl-login').value.trim().toLowerCase();
+ if(!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(login)){toast('Scrie emailul clientului');$('#cl-login').focus();return null}
+ if((D.clientAccounts||[]).some(x=>x!==a&&x.login===login)){toast('Emailul are deja un cont',['Alege-l din lista „Contul”, ca să adaugi și această fișă la el']);return null}
+ const ids=[d.id,...$$('[data-cldeal]').filter(x=>x.checked&&!x.disabled).map(x=>x.dataset.cldeal)];
+ const v={name:$('#cl-name').value.trim(),login,company:d.company,dealIds:ids};
+ return{a,v};
+}
+const CLIENT_A={
+ 'cl-access':async ds=>{if(!deal(ds.id))return;await clNeedUrl();UI.modal={kind:'claccess',dealId:ds.id,pass:randPass()};renderModal()},
+ 'cl-gen':()=>{UI.modal.pass=randPass();$('#cl-pass').value=UI.modal.pass},
+ 'cl-acc-keep':()=>{const r=clAccRead();if(!r)return;Object.assign(r.a,r.v);save();closeModal();render();toast('Accesul e actualizat')},
+ 'cl-acc-save':async()=>{const m=UI.modal,d=deal(m.dealId);
+  if(m.join){const a=clAcc(m.join);if(!a)return;a.dealIds=[...new Set([...(a.dealIds||[]),d.id])];save();closeModal();render();toast(`Adăugat la contul ${a.company||a.name}`,['Clientul vede și proiectele din această fișă']);return}
+  const r=clAccRead();if(!r)return;const pass=$('#cl-pass').value.trim();if(pass.length<8){toast('Parola trebuie să aibă cel puțin 8 caractere');return}
+  const auth=await hashPass(pass);let a=r.a;if(!a){a={id:'c'+uid(),created:new Date().toISOString()};(D.clientAccounts=D.clientAccounts||[]).push(a)}
+  Object.assign(a,r.v,{auth});addTimeline(d,'Are acces la portalul clienților');save();
+  const fn=String(a.name||'').replace(/^(Dr\.|Ing\.)\s*/,'').split(' ')[0];
+  m.done=true;m.msg=`Salut${fn?` ${fn}`:''}! De acum urmărești proiectul cu ${D.studio.nume} aici:\n${clUrl()||'[adresa portalului]'}\n\nEmail: ${a.login}\nParolă: ${pass}\n\nVezi în ce etapă suntem, te uiți la materiale și ne lași feedback direct acolo. Tot de acolo ceri o programare nouă sau un alt termen.`;renderModal();render()},
+ 'cl-revoke':()=>{const m=UI.modal;if(!m.armed){m.armed=true;renderModal();return}const a=clAccOf(m.dealId);delete a.auth;save();closeModal();render();toast('Clientul nu mai are acces la portal',['Mesajele lui rămân la tine'])},
+ 'cl-acc-del':(ds,b)=>{if(!armBtn(b,'Apasă din nou ca să ștergi contul și mesajele lui.'))return;D.clientAccounts=D.clientAccounts.filter(a=>a.id!==ds.id);save();render()},
+ 'cl-mat-add':ds=>{const x=clRefObj(ds.ref),u=$('#cl-mat-u').value.trim(),l=clLink(u);if(!x)return;
+  if(!l){toast('Linkul nu e bun',['Copiază-l din Drive: Distribuie → Copiază linkul']);$('#cl-mat-u').focus();return}
+  const t=$('#cl-mat-t').value.trim()||(l.kind==='folder'?'Folder cu materiale':'Material');x.materials=x.materials||[];x.materials.unshift({id:'x'+uid(),t,url:l.url,at:new Date().toISOString()});save();UI.drawer.keep=true;render();
+  toast('Materialul e în portal',l.kind==='link'?['Nu e un link din Drive: clientul îl deschide într-o filă nouă']:['Clientul îl vede la Materiale și la Noutăți'])},
+ 'cl-mat-del':(ds,b)=>{const x=clRefObj(ds.ref);if(!x||!armBtn(b,'Apasă din nou ca să scoți materialul din portal. Fișierul din Drive rămâne.'))return;x.materials=(x.materials||[]).filter(m=>m.id!==ds.id);save();UI.drawer.keep=true;render()},
+ 'cl-tell':async ds=>{await clNeedUrl();const x=clRefObj(ds.ref),a=clAccOf(x.dealId),m=(x.materials||[])[0],fn=String(a.name||'').split(' ')[0];A['copy-text']({text:`Salut${fn?` ${fn}`:''}! Ai un material nou de văzut: ${m.t}, la ${x.name}.\nÎl vezi și ne lași feedback aici: ${clUrl()}`})},
+ 'cl-to':ds=>{UI.clTo={ref:ds.ref,mat:ds.mat};UI.drawer.keep=true;renderDrawer();const i=$('#cl-reply-in');if(i)i.focus()},
+ 'cl-reply':async ds=>{const t=$('#cl-reply-in').value.trim();if(!t){toast('Scrie mesajul');return}if(await clAct({acc:ds.acc,action:'reply',ref:ds.ref,mat:ds.mat,text:t},'Mesajul e în portalul clientului')){UI.clTo=null;renderDrawer()}},
+ 'cl-due':async ds=>{const p=proj(ds.ref);if(!p)return;const ok=!!ds.ok;if(!await clAct({acc:ds.acc,action:'due',ref:ds.ref,date:ds.date,ok}))return;
+  if(ok){p.due=ds.date;const d=deal(p.dealId);if(d)addTimeline(d,`Termen nou pentru ${p.code}, cerut de client: ${fmtDate(p.due)}`);save();UI.drawer&&(UI.drawer.keep=true);render();toast('Termenul s-a schimbat',['Clientul vede confirmarea în portal'])}
+  else toast('Clientul vede că termenul nu se poate',['Scrie-i mai jos ce propui în loc'])},
+ 'cl-open':ds=>{const[aid,ref]=String(ds.key||'').split('|'),x=clRefObj(ref),a=clAcc(aid);
+  if(x&&modOn('proiecte')&&proj(ref))UI.drawer={kind:'project',id:ref};else if(x&&ret(ref))UI.drawer={kind:'retainer',id:ref};else{const d=a&&(a.dealIds||[]).map(deal).find(Boolean);if(!d)return;UI.drawer={kind:'deal',id:d.id}}
+  render()},
+ 'cl-seen':ds=>{const[acc,ref,mat]=String(ds.key||'').split('|');clAct({acc,action:'seen',ref,mat})}
+};
+document.addEventListener('change',e=>{if(e.target.id==='cl-join'&&UI.modal){UI.modal.join=e.target.value;renderModal()}});
+
+/* ---------- pagina clientului: D are doar ce trimite client_view() din server ---------- */
+const CL={tab:'proiecte',open:'',due:'',timer:null,sub:'',sent:0};
+const clItems=()=>{const o=D.prio||[],k=x=>{const i=o.indexOf(x.id);return i<0?99:i};return[...D.projects.filter(p=>p.phase!=='livrat'),...D.retainers.filter(r=>r.status!=='incheiat')].sort((a,b)=>k(a)-k(b)||String(a.due||'9999').localeCompare(String(b.due||'9999')))};
+const clFind=id=>D.projects.find(p=>p.id===id)||D.retainers.find(r=>r.id===id);
+const clMats=()=>[...clItems(),...D.projects.filter(p=>p.phase==='livrat')].flatMap(x=>x.materials.map(m=>Object.assign({ref:x.id,pn:x.name||x.code},m)));
+const clUnseen=()=>D.feed.filter(n=>!D.seenAt||n.at>D.seenAt).length;
+async function clBoot(){
+ document.title='Portalul clienților · Allboard';
+ try{
+  const r=await fetch(PFX+'/c/api/me',{cache:'no-store',credentials:'same-origin'});
+  if(r.status===401){r.text().catch(()=>{});return clLogin()}
+  if(!r.ok)throw new Error('Eroare '+r.status);
+  clSet(await r.json());portalShell();clRender();clearInterval(CL.timer);CL.timer=setInterval(clRefresh,60000);
+ }catch(e){$('#portal').hidden=true;$('#boot').hidden=false;$('#boot').innerHTML=`<div class="boot-card"><div class="brand">${AB_LOGO}</div><h1>Portalul nu răspunde acum</h1><p class="muted">Încearcă din nou puțin mai târziu.</p><div class="actions"><button class="btn" data-a="cl-retry">Încearcă din nou</button></div></div>`}
+}
+function clSet(j){D=j;applyVertical();applyBrand(D);const n=clUnseen();document.title=`${n?`(${n}) `:''}${D.studio.nume||'Allboard'} · portalul tău`}
+/* cât e deschisă o previzualizare sau se scrie un mesaj, pagina nu se redesenează: filmul s-ar opri, textul s-ar pierde */
+const clBusy=()=>!!CL.open||$$('#portal textarea,#portal input').some(x=>x.value&&x.type!=='date')||!!CL.due;
+async function clRefresh(){if(document.hidden||!D)return;try{const r=await fetch(PFX+'/c/api/me',{cache:'no-store',credentials:'same-origin'});if(r.status===401){r.text().catch(()=>{});clearInterval(CL.timer);return clLogin('Sesiunea a expirat. Intră din nou.')}if(!r.ok)return;const j=await r.json();if(JSON.stringify(j)===JSON.stringify(D))return;clSet(j);if(clBusy())clTabsDraw();else clRender()}catch(e){}}
+async function clLogin(msg){
+ clearInterval(CL.timer);$('#portal').hidden=true;$('#app').hidden=true;const b=$('#boot');b.hidden=false;
+ let BR=null;try{const r=await fetch(PFX+'/c/api/brand',{cache:'no-store'});if(r.ok){BR=await r.json();applyBrand(BR);if(BR.studio.nume)document.title=`${BR.studio.nume} · portalul clienților`}}catch(e){}
+ b.innerHTML=`<div class="boot-card"><div class="brand">${BR?brandLogoHTML(BR):AB_LOGO}</div>
+ <h1>Proiectele tale</h1><p class="muted">Vezi progresul, materialele și programările, într-un singur loc.</p>
+ <form id="cl-form" class="form-grid" style="grid-template-columns:1fr" novalidate>
+  <div class="field"><label for="cl-user">Email</label><input id="cl-user" type="email" autocomplete="username" autocapitalize="none" spellcheck="false"></div>
+  <div class="field"><label for="cl-pw">Parolă</label><input id="cl-pw" type="password" autocomplete="current-password"></div>
+  <button class="btn primary lg" type="submit" id="cl-go">Intră</button>
+  <p id="cl-err" class="small" role="alert" style="color:var(--rec)">${esc(msg||'')}</p>
+ </form><p class="note">Nu ai cont sau ai uitat parola? Cere-i-o echipei cu care lucrezi.</p>${BR&&brandOf(BR).logo?poweredHTML():''}</div>`;
+ const u=$('#cl-user');if(u)u.focus();
+}
+async function clDoLogin(){
+ const user=$('#cl-user').value.trim(),pass=$('#cl-pw').value,err=$('#cl-err'),btn=$('#cl-go');
+ if(!user||!pass){err.textContent='Completează emailul și parola.';return}
+ btn.disabled=true;err.textContent='';
+ try{const r=await fetch(PFX+'/c/api/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({user,pass})});const j=await r.json().catch(()=>({}));
+  if(!r.ok){err.textContent=j.error||'Nu am putut intra.';btn.disabled=false;return}
+  CL.tab='proiecte';CL.open='';clBoot();
+ }catch(e){err.textContent='Portalul nu răspunde. Verifică internetul și încearcă din nou.';btn.disabled=false}
+}
+/* trimite și primește înapoi tot portalul, la zi */
+async function clPost(what,body){
+ if(CL.busy)return false;CL.busy=true;
+ try{const r=await fetch(PFX+'/c/api/'+what,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));
+  if(r.status===401){clLogin('Sesiunea a expirat. Intră din nou.');return false}
+  if(!r.ok){toast(j.error||'Nu am putut trimite. Încearcă din nou.');return false}
+  clSet(j);return true}
+ catch(e){toast('Portalul nu răspunde',['Verifică internetul și încearcă din nou']);return false}
+ finally{CL.busy=false}
+}
+function clNews(n){
+ const p=n.ref&&clFind(n.ref),nm=p?p.name||p.code:'',when=n.v?`${fmtDay(n.v).toLowerCase()}${n.start?`, ${n.start}`:''}`:'',et=ET[n.type]?ET[n.type].name:'Programare';
+ const x={new:['Proiect nou în portal','proiecte'],
+  phase:[n.v==='livrat'?'Proiectul e livrat':`A trecut în etapa ${(PHASES[phaseIdx(n.v)]||{}).name||''}`,'proiecte'],
+  due:[`Termenul e acum ${n.v?fmtLong(n.v):''}`,'proiecte'],dueok:[`Termenul cerut de tine e confirmat: ${n.v?fmtLong(n.v):''}`,'proiecte'],
+  dueno:[`Termenul de ${n.v?fmtLong(n.v):''} nu se poate. Vezi mesajele.`,'mesaje'],
+  deliv:[`Gata: ${n.t}`,'proiecte'],qty:[`${n.t}: ${n.v} din ${n.n} gata`,'proiecte'],mat:[`Material nou de văzut: ${n.t}`,'materiale'],
+  reply:[`Răspuns de la ${D.studio.nume}: „${n.t}${String(n.t).length>=140?'…':''}”`,n.mat?'materiale':'mesaje'],
+  ev:[`${et} în calendar: ${when}`,'proiecte'],evok:[`${et} confirmată: ${when}`,'proiecte'],evmove:[`${et} mutată: ${when}`,'proiecte'],evdel:[`${et} anulată: ${when}`,'proiecte']}[n.k];
+ if(n.type==='filmare'&&isEv()&&x)x[0]=x[0].replace('confirmată','confirmat').replace('mutată','mutat').replace('anulată','anulat');
+ return x?{t:x[0],tab:x[1],nm}:null;
+}
+const clNewsRows=l=>l.map(n=>{const x=clNews(n);return x?`<div class="row ${!D.seenAt||n.at>D.seenAt||(CL.was!=null&&n.at>CL.was)?'clp-new':''}"><div class="grow"><div class="ti">${esc(x.t)}</div><div class="meta">${x.nm?`${esc(x.nm)} · `:''}${esc(fmtStamp(n.at))}</div></div>${x.tab!=='proiecte'||CL.tab!=='proiecte'?`<button class="btn ghost sm" data-a="cl-tab" data-tab="${x.tab}" data-mat="${esc(n.mat||'')}">Vezi</button>`:''}</div>`:''}).join('');
+const clBubble=m=>`<div class="clp-m ${m.from==='client'?'me':''}"><small>${m.from==='client'?'Tu':esc(D.studio.nume)} · ${esc(fmtStamp(m.at))}${m.min?` · la ${esc(m.min)}`:''}${m.kind==='termen'?` · termen cerut: ${esc(fmtDate(m.date))}`:''}</small>${clVChip(m.verdict)}${m.verdict&&m.text?' ':''}${esc(m.text||(m.verdict?'':'Fără alte detalii'))}</div>`;
+function clMatTalk(m){const l=D.msgs.filter(x=>x.mat===m.id);
+ return`${l.length?`<div class="clp-msgs">${l.map(clBubble).join('')}</div>`:''}
+ <div class="field"><label for="cl-fb-${m.id}">Feedback-ul tău</label><textarea id="cl-fb-${m.id}" maxlength="2000" style="min-height:70px" placeholder="Ce îți place, ce ai schimba"></textarea></div>
+ <div class="field" style="max-width:220px"><label for="cl-at-${m.id}">La minutul (opțional)</label><input type="text" id="cl-at-${m.id}" inputmode="numeric" maxlength="6" placeholder="ex. 0:45"></div>
+ <div class="actions"><button class="btn primary" data-a="cl-fb" data-ref="${m.ref}" data-id="${m.id}" data-v="ok">${ic('check')}Aprob</button><button class="btn" data-a="cl-fb" data-ref="${m.ref}" data-id="${m.id}" data-v="modif">Cer modificări</button><button class="btn ghost" data-a="cl-fb" data-ref="${m.ref}" data-id="${m.id}" data-v="">Doar un comentariu</button></div>`}
+function clMatHTML(m){
+ const l=clLink(m.url),op=CL.open===m.id;if(!l)return'';
+ return`<article class="clp-mat" id="cl-m-${m.id}"><div class="clp-mh"><span class="ti">${esc(m.t)}</span><span id="cl-c-${m.id}">${clVChip(clVerdict(D.msgs,m.id))}</span><button class="btn sm ${op?'':'primary'}" data-a="cl-prev" data-id="${m.id}" aria-expanded="${op}">${op?'Închide':l.src?'Vezi și dă feedback':'Dă feedback'}</button></div>
+ <p class="small muted">${esc(m.pn)} · ${esc(fmtStamp(m.at))}</p>
+ ${op?`${l.src?`<iframe class="clp-fr" src="${esc(l.src)}" title="${esc(m.t)}" allow="autoplay; fullscreen" allowfullscreen referrerpolicy="no-referrer"></iframe>`:''}<p class="small"><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${l.src?'Nu se vede bine? Deschide în Drive':'Deschide materialul într-o filă nouă'}</a></p><div class="clp-x" id="cl-t-${m.id}">${clMatTalk(m)}</div>`:''}</article>`;
+}
+function clCard(x,i,n){
+ const isP=!!x.phase,evs=D.events.filter(e=>e.ref===x.id).slice(0,3),due=isP&&D.due[x.id],nm=esc(x.name||x.code);
+ const checks=isP?x.deliverables.map(v=>({t:v.t,d:v.d})):x.items.map(v=>({t:`${v.t}: ${v.done} din ${v.qty}`,d:v.done>=v.qty}));
+ return`<section class="panel"><div class="clp-ph"><div><p class="eyebrow">${esc(x.code)}${isP?'':` · abonament, ${esc(monthLabel(x.month))}`}</p><h2>${nm}</h2></div>
+  ${n>1?`<div class="clp-prio" role="group" aria-label="Prioritatea pentru ${nm}"><span class="clp-n" title="Prioritatea ${i+1} din ${n}">${i+1}</span><button class="icon-btn clp-up" data-a="cl-prio" data-id="${x.id}" data-n="-1" ${i?'':'disabled'} aria-label="Mai important">${ic('left')}</button><button class="icon-btn clp-dn" data-a="cl-prio" data-id="${x.id}" data-n="1" ${i<n-1?'':'disabled'} aria-label="Mai puțin important">${ic('left')}</button></div>`:''}</div>
+  ${isP?`<div>${track5(x.phase)}<p class="small" style="margin-top:6px">Etapa: <b>${esc((PHASES[phaseIdx(x.phase)]||{}).name||'')}</b></p></div>`:''}
+  ${checks.length?`<div class="checks">${checks.map(c=>`<div class="check ${c.d?'done':''}" style="cursor:default"><span class="box">${ic('check')}</span><span>${esc(c.t)}</span></div>`).join('')}</div>`:''}
+  ${evs.length?`<div class="rows">${evs.map(clEvRow).join('')}</div>`:''}
+  ${x.materials.length?`<div><button class="btn sm" data-a="cl-tab" data-tab="materiale">${x.materials.length===1?'1 material de văzut':`${x.materials.length} materiale de văzut`}</button></div>`:''}
+  ${isP&&x.phase!=='livrat'?`<div class="clp-mh"><span class="ti" style="font-weight:400">${esc(W('dueL'))}: <b>${x.due?esc(fmtLong(x.due)):'nestabilit'}</b></span>${due&&due.state==='cerut'?'':`<button class="btn ghost sm" data-a="cl-due-open" data-id="${x.id}">${x.due?'Cere alt termen':'Propune un termen'}</button>`}</div>
+  ${due&&due.state==='cerut'?`<div class="clp-mh"><span class="chip warn">Ai cerut ${esc(fmtDate(due.date))}</span><span class="small muted ti" style="font-weight:400">Așteaptă confirmarea de la ${esc(D.studio.nume)}.</span><button class="btn ghost sm" data-a="cl-due-x" data-id="${x.id}">Renunță</button></div>`:due&&due.state==='refuzat'?`<p class="small muted">Termenul de ${esc(fmtDate(due.date))} nu se poate. Vezi mesajele.</p>`:''}
+  ${CL.due===x.id?`<div class="clp-x"><div class="field" style="max-width:240px"><label for="cl-due-d">Termenul dorit</label><input type="date" id="cl-due-d" min="${today()}" value="${esc(x.due||'')}"></div><div class="field"><label for="cl-due-n">De ce (opțional)</label><input type="text" id="cl-due-n" maxlength="500" placeholder="ex. lansăm campania mai devreme"></div><div class="actions"><button class="btn primary sm" data-a="cl-due-go" data-id="${x.id}">Trimite</button><button class="btn ghost sm" data-a="cl-due-open" data-id="">Anulează</button></div></div>`:''}`:''}</section>`;
+}
+const clEvRow=e=>`<div class="row"><span class="t">${fmtDate(e.date)} ${esc(e.start)}</span><span class="grow ti">${esc((ET[e.type]||{}).name||'Programare')}${e.loc?`<span class="meta" style="display:block">${esc(e.loc)}</span>`:''}</span>${e.wait?'<span class="chip warn">De confirmat</span>':'<span class="chip ship">Confirmat</span>'}</div>`;
+const clTabs=()=>{const u=clUnseen(),b=n=>n?`<span class="clp-b">${n}</span>`:'';return[['proiecte','Proiecte'],['materiale','Materiale'],['noutati',`Noutăți${b(u)}`],['mesaje','Mesaje']].map(([k,n])=>`<button role="tab" aria-selected="${CL.tab===k}" data-a="cl-tab" data-tab="${k}">${n}</button>`).join('')};
+function clTabsDraw(){const t=$('#cl-tabs');if(t)t.innerHTML=clTabs()}
+function clBookHref(){const m=D.me;return`${D.bookUrl}#c=${encodeURIComponent(JSON.stringify({name:m.name,company:m.company,email:m.email,phone:m.phone}))}`}
+function clRender(){
+ const its=clItems(),old=D.projects.filter(p=>p.phase==='livrat'),first=String(D.me.name||'').replace(/^(Dr\.|Ing\.)\s*/,'').split(' ')[0];let body='';
+ if(CL.tab==='proiecte'){
+  const u=clUnseen(),free=D.events.filter(e=>!e.ref);
+  body=`<section class="panel clp-cta"><div><h2>${esc(W('askShoot'))}</h2><p class="muted small">${D.bookUrl?`Alegi ziua și ora din programul liber al ${esc(W('theBizGen'))}.`:`Scrie când și ce ai nevoie, iar ${esc(D.studio.nume)} îți răspunde aici.`}</p></div>${D.bookUrl?`<a class="btn primary lg" href="${esc(clBookHref())}">${ic('calendar')}Alege data</a>`:`<button class="btn primary lg" data-a="cl-tab" data-tab="mesaje" data-sub="1">${ic('send')}Scrie cererea</button>`}</section>
+  ${u?`<section class="panel"><div class="panel-h"><h2>Noutăți</h2><button class="btn ghost sm" data-a="cl-tab" data-tab="noutati">Vezi toate</button></div><div class="rows">${clNewsRows(D.feed.slice(-Math.min(u,3)).reverse())}</div></section>`:''}
+  ${free.length?`<section class="panel"><h2>Programările tale</h2><div class="rows">${free.map(clEvRow).join('')}</div></section>`:''}
+  ${its.length>1?`<p class="small muted">Pune în ordine ce e mai important pentru tine. ${esc(D.studio.nume)} vede ordinea imediat.</p>`:''}
+  ${its.map((x,i)=>clCard(x,i,its.length)).join('')||`<section class="panel"><p class="muted">Niciun proiect în lucru acum.</p></section>`}
+  ${old.length?`<section class="panel"><h2>Livrate</h2><div class="rows">${old.map(p=>`<div class="row"><span class="grow ti">${esc(p.name)}</span><span class="chip ship">Livrat</span></div>`).join('')}</div></section>`:''}`;
+ }
+ if(CL.tab==='materiale'){const l=clMats();body=`<section class="panel"><h2>Materiale</h2>${l.length?l.map(clMatHTML).join(''):`<p class="muted small">Încă nu e nimic de văzut. Când ${esc(D.studio.nume)} urcă ceva, apare aici și la Noutăți.</p>`}</section>`}
+ if(CL.tab==='noutati')body=`<section class="panel"><h2>Noutăți</h2>${D.feed.length?`<div class="rows">${clNewsRows(D.feed.slice().reverse())}</div>`:'<p class="muted small">Aici apar schimbările de etapă, livrabilele gata, materialele noi și programările.</p>'}</section>`;
+ if(CL.tab==='mesaje'){const l=D.msgs.filter(m=>!m.mat).slice(-60);
+  body=`<section class="panel"><h2>Mesaje</h2>${l.length?`<div class="clp-msgs">${l.map(m=>{const p=m.ref&&clFind(m.ref);return(p?`<p class="small muted" style="${m.from==='client'?'justify-self:end':''}">${esc(p.name||p.code)}</p>`:'')+clBubble(m)}).join('')}</div>`:`<p class="muted small">Scrie-i direct echipei ${esc(D.studio.nume)}. Răspunsul apare tot aici.</p>`}
+  <div class="field"><label for="cl-ref">Despre</label><select id="cl-ref"><option value="">Altceva</option>${[...its,...old].map(x=>`<option value="${x.id}">${esc(x.name||x.code)}</option>`).join('')}</select></div>
+  <div class="field"><label for="cl-text">Mesajul</label><textarea id="cl-text" maxlength="2000" style="min-height:90px" placeholder="Scrie aici ce ai nevoie">${esc(CL.sub)}</textarea></div>
+  <div class="actions"><button class="btn primary" data-a="cl-send">${ic('send')}Trimite</button></div></section>`;CL.sub=''}
+ bkEl().innerHTML=`<header class="pt-h"><div class="brand">${brandLogoHTML(D)}</div><div class="pt-user"><span>${esc(D.me.company||D.me.name)}</span><button class="btn ghost sm" data-a="cl-logout">Ieși</button></div></header>
+ <div><p class="eyebrow">${esc(fmtDay(today()))}</p><h1>Bună${first?`, ${esc(first)}`:''}</h1><p class="sub">${its.length===1?'Ai un proiect în lucru':its.length?`Ai ${its.length} proiecte în lucru`:'Niciun proiect în lucru'} cu ${esc(D.studio.nume)}.</p></div>
+ <div class="tabs" role="tablist" id="cl-tabs">${clTabs()}</div>
+ <div style="display:grid;gap:16px;min-width:0">${body}</div><footer style="display:grid;gap:8px;justify-items:center;padding:8px 0 24px">${bkContact()?`<span class="small muted">${bkContact()}</span>`:''}${brandOf(D).logo?poweredHTML():''}</footer>`;
+}
+Object.assign(CLIENT_A,{
+ 'cl-retry':()=>clBoot(),
+ 'cl-tab':async ds=>{CL.tab=ds.tab;CL.open='';CL.due='';CL.was=null;if(ds.sub)CL.sub=`${W('askShoot')}: `;
+  if(ds.tab==='noutati'&&clUnseen()){CL.was=D.seenAt||'0';clRender();if(await clPost('vazut',{}))clTabsDraw()}
+  else{if(ds.tab==='materiale'&&ds.mat&&clMats().some(m=>m.id===ds.mat))CL.open=ds.mat;clRender()}
+  const el=CL.open&&$('#cl-m-'+CL.open);if(el)el.scrollIntoView({block:'start'});else window.scrollTo(0,0)},
+ 'cl-prev':ds=>{CL.open=CL.open===ds.id?'':ds.id;clRender();const el=$('#cl-m-'+ds.id);if(el)el.scrollIntoView({block:'nearest'})},
+ 'cl-fb':async ds=>{const t=$('#cl-fb-'+ds.id),at=$('#cl-at-'+ds.id).value.trim().replace('.',':'),text=t.value.trim();
+  if(!text&&ds.v!=='ok'){toast(ds.v==='modif'?'Scrie ce ai schimba':'Scrie comentariul');t.focus();return}
+  if(at&&!/^\d{1,3}:[0-5]\d$/.test(at)){toast('Minutul se scrie așa: 0:45');return}
+  if(!await clPost('mesaj',{ref:ds.ref,mat:ds.id,text,verdict:ds.v,min:at}))return;
+  const m=clMats().find(x=>x.id===ds.id);if(!m)return clRender();
+  $('#cl-t-'+ds.id).innerHTML=clMatTalk(m);$('#cl-c-'+ds.id).innerHTML=clVChip(clVerdict(D.msgs,m.id));toast(ds.v==='ok'?'Mulțumim, e aprobat':'Feedback trimis',[`${D.studio.nume} îl vede imediat`])},
+ 'cl-prio':async ds=>{const l=clItems().map(x=>x.id),i=l.indexOf(ds.id),j=i+(+ds.n);if(i<0||j<0||j>=l.length)return;[l[i],l[j]]=[l[j],l[i]];if(await clPost('plan',{prio:l})){clRender();const b=$(`[data-a="cl-prio"][data-id="${ds.id}"][data-n="${ds.n}"]`);if(b&&!b.disabled)b.focus()}},
+ 'cl-due-open':ds=>{CL.due=ds.id;clRender();const i=$('#cl-due-d');if(i)i.focus()},
+ 'cl-due-go':async ds=>{const date=$('#cl-due-d').value;if(!date){toast('Alege data');return}if(await clPost('plan',{ref:ds.id,date,note:$('#cl-due-n').value.trim()})){CL.due='';clRender();toast('Cererea e trimisă',[`${D.studio.nume} confirmă termenul`])}},
+ 'cl-due-x':async ds=>{if(await clPost('plan',{ref:ds.id,cancel:true}))clRender()},
+ 'cl-send':async()=>{const t=$('#cl-text'),text=t.value.trim();if(!text){toast('Scrie mesajul');t.focus();return}if(await clPost('mesaj',{ref:$('#cl-ref').value,text})){clRender();toast('Mesaj trimis',[`${D.studio.nume} îl vede imediat`])}},
+ 'cl-logout':async()=>{try{await fetch(PFX+'/c/api/logout',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:'{}'})}catch(e){}D=null;clLogin('Ai ieșit din cont.')}
+});
+Object.assign(A,CLIENT_A);
+document.addEventListener('submit',e=>{if(e.target.id==='cl-form'){e.preventDefault();clDoLogin()}});
 
 boot();
 </script>

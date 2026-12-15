@@ -81,7 +81,7 @@ class Client:
 
 def start(db_path, setup=True, extra=None):
     env = dict(os.environ, PORT=str(PORT), HOST="127.0.0.1", DATABASE_URL="sqlite:///" + db_path)
-    for k in ("ALLBOARD_PUBLIC_URL", "ALLBOARD_TEAM_URL", "ALLBOARD_BOOK_URL"):
+    for k in ("ALLBOARD_PUBLIC_URL", "ALLBOARD_TEAM_URL", "ALLBOARD_BOOK_URL", "ALLBOARD_CLIENT_URL"):
         env.pop(k, None)
     env.update(extra or {})
     if setup:
@@ -742,7 +742,7 @@ def test_modules(tmp):
 
             pg.click("#nav button[data-view=setari]")
             pg.click("[data-a=set-tab][data-tab=module]")
-            check(pg.locator("[data-modk]").count() == 8, "module: Setări → Module arată cele 8 module")
+            check(pg.locator("[data-modk]").count() == 9, "module: Setări → Module arată cele 9 module")
 
             def toggle(k):
                 pg.click(f"label.mod:has(#mod-{k})")
@@ -809,6 +809,299 @@ def test_modules(tmp):
             check(portal()[0] == 200 and Client().req("/f/modul/b/api/config", app=False)[1]["enabled"] is True, "module: portalul și rezervările pornesc la loc")
             b.close()
         check(not errs, f"module: fără erori JavaScript ({errs[:3]})")
+    finally:
+        stop(srv)
+
+
+def test_client_api(tmp):
+    """Portalul clienților: ce vede, ce poate trimite, cine nu are voie și ce noutăți primește."""
+    db_path = os.path.join(tmp, "client.db")
+    hosts = {"ALLBOARD_TEAM_URL": "https://team.test", "ALLBOARD_BOOK_URL": "https://book.test", "ALLBOARD_CLIENT_URL": "https://client.test"}
+    stop(start(db_path, setup=False))
+    add_tenant(db_path, "gama", "gama@gama.ro", "parola-lunga-gama")
+    add_tenant(db_path, "delta", "delta@delta.ro", "parola-lunga-delta")
+    srv = start(db_path, setup=False, extra=hosts)
+    H = {"Host": "client.test"}
+    day = lambda n: (dt.date.today() + dt.timedelta(days=n)).isoformat()
+    try:
+        def seed(slug, secret):
+            a = Client()
+            check(a.req("/api/intra", "POST", {"email": f"{slug}@{slug}.ro", "parola": f"parola-lunga-{slug}"})[0] == 200, f"client: adminul {slug} intră")
+            mk = lambda i, deal, name, **k: dict({"id": i, "code": i.upper(), "name": name, "client": "X", "dealId": deal, "phase": "filmare", "team": ["om"], "due": day(20),
+                                                  "budget": 98765, "notes": secret + "-nota", "rev": {"used": 0, "max": 2}, "loc": "Arad",
+                                                  "deliverables": [{"t": "Reel", "d": False, "editor": "om", "vtype": "reel"}]}, **k)
+            d = {"app": "cadru", "vertical": "creativ", "me": "om", "studio": {"nume": slug.title(), "email": "s@s.ro", "telefon": "07", "iban": secret + "-iban"},
+                 "team": [{"id": "om", "name": secret + "-om", "login": "om", "auth": member_auth("parola-om")}], "locations": ["Arad"],
+                 "booking": {"enabled": True, "types": [], "days": []},
+                 "deals": [{"id": "d1", "company": "Unu SRL", "contact": "Ion", "email": "ion@unu.ro", "phone": "0722", "value": 98765, "notes": secret + "-deal"},
+                           {"id": "d2", "company": "Doi SRL", "contact": "Dan", "email": "dan@doi.ro"}],
+                 "projects": [mk("p1", "d1", "Film Unu"), mk("p2", "d1", "Spot Unu"), mk("p3", "d2", secret + "-alt-client")],
+                 "retainers": [], "invoices": [{"id": "i1", "dealId": "d1", "x": secret + "-factura"}],
+                 "events": [{"id": "e1", "title": secret + "-titlu", "type": "filmare", "date": day(3), "start": "10:00", "end": "12:00", "people": ["om"], "loc": "Arad", "projectId": "p1", "notes": secret + "-note"},
+                            {"id": "e2", "title": "x", "type": "filmare", "date": day(4), "start": "10:00", "end": "12:00", "people": ["om"], "loc": secret + "-loc2", "projectId": "p3", "dealId": "d1"}],
+                 "clientAccounts": [{"id": "c1", "name": "Ion Unu", "company": "Unu SRL", "login": "ion@unu.ro", "auth": member_auth("parola-ion"), "dealIds": ["d1"]},
+                                    {"id": "c2", "name": "Dan Doi", "company": "Doi SRL", "login": "dan@doi.ro", "auth": member_auth("parola-dan"), "dealIds": ["d2"]}]}
+            d["projects"][0]["materials"] = [{"id": "m1", "t": "Film v1", "url": "https://drive.google.com/file/d/1234567890abcdef/view", "at": "2026-01-01T10:00:00.000Z"},
+                                             {"id": "m2", "t": "Rău", "url": "javascript:alert(1)", "at": ""}, {"id": '"><b>', "t": "Rău", "url": "https://x.ro/aaaaaa", "at": ""}]
+            check(a.req("/api/data", "PUT", d)[0] == 200, f"client: datele firmei {slug}")
+            return a
+        a, b = seed("gama", "SECRETG"), seed("delta", "SECRETD")
+
+        def edit(fn, who=a):
+            _, d, h = who.req("/api/data")
+            fn(d)
+            return who.req("/api/data", "PUT", d, {"X-Versiune": h["X-Versiune"]})[0]
+        check(a.req("/api/status")[1]["clientUrl"] == "https://client.test/gama", "client: aplicația arată adresa portalului")
+        code, _, h = Client().req("/gama", app=False, headers=H)
+        check(code == 200 and "frame-src https://drive.google.com https://docs.google.com" in h["Content-Security-Policy"], "client: pagina se deschide și poate arăta doar previzualizări din Drive")
+        code, _, h = Client().req("/f/gama/client", app=False)
+        check(code == 302 and h["Location"] == "https://client.test/gama", "client: adresa veche duce la client.*")
+        check("frame-src" not in Client().req("/gama/", app=False, headers={"Host": "team.test"})[2]["Content-Security-Policy"], "client: portalul echipei rămâne fără ferestre din afară")
+
+        def login(slug, user, pw, hh=H):
+            c = Client()
+            return c, c.req(f"/{slug}/c/api/login", "POST", {"user": user, "pass": pw}, app=False, headers=hh)
+        c, (code, _, h) = login("gama", "Ion@Unu.ro", "parola-ion")
+        ck = h.get("Set-Cookie") or ""
+        check(code == 200 and "HttpOnly" in ck and "SameSite=Strict" in ck and re.search(r"Path=/gama(;|$)", ck), "client: intră cu email și parolă, cookie doar pe firma lui")
+        check(login("gama", "ion@unu.ro", "gresita")[1][0] == 401, "client: parola greșită nu merge")
+        check(login("delta", "om", "parola-om")[1][0] == 401, "client: un colaborator nu intră în portalul clienților")
+        code, me, _ = c.req("/gama/c/api/me", app=False, headers=H)
+        raw = json.dumps(me)
+        check(code == 200 and [p["id"] for p in me["projects"]] == ["p1", "p2"], "client: vede doar proiectele lui")
+        check("SECRET" not in raw and "98765" not in raw and "auth" not in raw and "budget" not in raw, "client: fără bugete, echipă, note, titluri interne sau alți clienți")
+        check([m["id"] for m in me["projects"][0]["materials"]] == ["m1"], "client: un link care nu e https sau un id ciudat nu ajunge în pagină")
+        check([e["id"] for e in me["events"]] == ["e1"] and me["bookUrl"] == "https://book.test/gama", "client: programările lui și linkul de rezervări")
+        check(c.req("/delta/c/api/me", app=False, headers=H)[0] == 401, "client: sesiunea nu merge la altă firmă")
+        for hh in ("team.test", "book.test"):
+            check(c.req("/gama/c/api/me", app=False, headers={"Host": hh})[0] == 404, f"client: {hh} nu răspunde pentru clienți")
+        check(all(Client().req(p, m, {} if m != "GET" else None, headers=H)[0] == 404 for p, m in
+                  (("/", "GET"), ("/intra", "GET"), ("/api/data", "GET"), ("/dashboard", "GET"), ("/api/clienti", "POST"), ("/gama/p/api/me", "GET"), ("/gama/rezerva", "GET"), ("/gama/b/api/config", "GET"))),
+              "client: pe client.* nu există admin, portalul echipei sau rezervări")
+        check(Client().req("/gama/p/api/me", app=False, headers=dict({"Host": "team.test"}, Cookie="ab_p=" + c.cookies["ab_c"]))[0] == 401, "client: sesiunea de client nu deschide portalul echipei")
+        check(Client().req("/api/data", headers={"Cookie": "ab_a=" + c.cookies["ab_c"]})[0] == 401, "client: sesiunea de client nu deschide adminul")
+
+        post = lambda what, body, who=c, **k: who.req(f"/gama/c/api/{what}", "POST", body, app=False, headers=dict(H, **k))
+        check(post("mesaj", {"text": "x"}, Client())[0] == 401, "client: fără login nu poate scrie")
+        check(c.req("/gama/c/api/mesaj", "POST", b"text=x", {"Host": "client.test", "Content-Type": "application/x-www-form-urlencoded"}, app=False)[0] == 415, "client: un formular de pe alt site nu poate scrie")
+        check(post("mesaj", {"ref": "p3", "text": "x"})[0] == 404 and post("mesaj", {"ref": "p2", "mat": "m1", "text": "x"})[0] == 404, "client: nu poate scrie la proiectul altuia")
+        code, me, _ = post("mesaj", {"ref": "p1", "mat": "m1", "text": "Schimbă muzica", "verdict": "modif", "min": "0:45"})
+        check(code == 200 and me["msgs"][-1]["verdict"] == "modif" and me["msgs"][-1]["min"] == "0:45", "client: feedback pe material")
+        check(post("plan", {"prio": ["p2", "p1", "p3"]})[1]["prio"] == ["p2", "p1"], "client: prioritățile iau doar proiectele lui")
+        check(post("plan", {"ref": "p1", "date": day(-1)})[0] == 400 and post("plan", {"ref": "p3", "date": day(9)})[0] == 404, "client: termenul trebuie să fie în viitor și la proiectul lui")
+        code, me, _ = post("plan", {"ref": "p1", "date": day(9), "note": "lansare"})
+        check(code == 200 and me["due"]["p1"]["state"] == "cerut" and me["projects"][0]["due"] == day(20), "client: termenul cerut așteaptă firma, nu se schimbă singur")
+
+        # firma: vede, răspunde, iar salvarea cu date vechi nu șterge nimic
+        _, stale, h0 = a.req("/api/data")
+        check(post("mesaj", {"ref": "", "text": "Mesaj între timp"})[0] == 200, "client: mesaj general")
+        check(a.req("/api/data", "PUT", dict(stale, cportal={}), {"X-Versiune": h0["X-Versiune"]})[0] == 200, "client: mesajul clientului nu-i dă conflict firmei")
+        cp_ = a.req("/api/clienti")[1]["cportal"]["c1"]
+        check([m["kind"] for m in cp_["msgs"]] == ["feedback", "prio", "termen", "cerere"], "client: salvarea firmei nu pierde mesajele")
+        check(a.req("/api/clienti", "POST", {"acc": "c1", "action": "reply", "ref": "p1", "mat": "m1", "text": "O schimbăm"})[0] == 200, "firmă: răspunde la material")
+        check(b.req("/api/clienti", "POST", {"acc": "zz", "action": "reply", "text": "x"})[0] == 404 and "O schimb" not in json.dumps(b.req("/api/clienti")[1]), "firmă: altă firmă nu vede și nu scrie aici")
+        check(a.req("/api/clienti", "POST", {"acc": "c1", "action": "due", "ref": "p1", "date": day(8), "ok": True})[0] == 409, "firmă: nu confirmă alt termen decât cel cerut")
+        check(a.req("/api/clienti", "POST", {"acc": "c1", "action": "due", "ref": "p1", "date": day(9), "ok": True})[0] == 200 and edit(lambda d: d["projects"][0].update(due=day(9))) == 200, "firmă: acceptă termenul")
+        me = c.req("/gama/c/api/me", app=False, headers=H)[1]
+        check([n["k"] for n in me["feed"]] == ["reply", "dueok"] and me["projects"][0]["due"] == day(9), "client: află o singură dată că termenul e confirmat")
+
+        # noutățile
+        def step(d):
+            p = d["projects"][0]
+            p["phase"], p["deliverables"][0]["d"] = "montaj", True
+            p["materials"].insert(0, {"id": "m3", "t": "Film v2", "url": "https://drive.google.com/file/d/abcdef1234567890/view", "at": ""})
+            d["events"][0]["start"] = "11:00"
+            d["events"].append({"id": "e3", "title": "SECRETG", "type": "intalnire", "date": day(5), "start": "09:00", "end": "10:00", "people": [], "loc": "Online", "projectId": "p2"})
+            d["projects"][2]["phase"] = "livrat"
+        check(edit(step) == 200, "noutăți: firma lucrează")
+        me = c.req("/gama/c/api/me", app=False, headers=H)[1]
+        check([n["k"] for n in me["feed"][2:]] == ["phase", "deliv", "mat", "evmove", "ev"] and "SECRET" not in json.dumps(me), f"noutăți: etapă, livrabil, material, programări ({[n['k'] for n in me['feed']]})")
+        check([n["k"] for n in a.req("/api/clienti")[1]["cportal"]["c2"]["feed"]] == ["phase"], "noutăți: celălalt client primește doar ce e al lui")
+
+        def back(d):
+            p = d["projects"][0]
+            p["phase"], p["deliverables"][0]["d"] = "filmare", False
+            p["materials"] = [m for m in p["materials"] if m["id"] != "m3"]
+            d["events"] = [e for e in d["events"] if e["id"] != "e3"]
+        edit(back)
+        me = c.req("/gama/c/api/me", app=False, headers=H)[1]
+        check([n["k"] for n in me["feed"]] == ["reply", "dueok", "evmove"], "noutăți: ce se desface imediat dispare")
+        check(post("vazut", {})[1]["seenAt"] >= me["feed"][-1]["at"], "noutăți: se marchează ca văzute")
+
+        # oprirea accesului și modulul
+        edit(lambda d: d.update(modules={"portalc": False}))
+        check(c.req("/gama/c/api/me", app=False, headers=H)[0] == 401 and login("gama", "ion@unu.ro", "parola-ion")[1][0] == 403, "client: cu modulul debifat nu mai intră nimeni")
+        edit(lambda d: d.update(modules={}))
+        check(c.req("/gama/c/api/me", app=False, headers=H)[0] == 200, "client: modulul rebifat pornește portalul la loc")
+        edit(lambda d: d["clientAccounts"][0].pop("auth"))
+        check(c.req("/gama/c/api/me", app=False, headers=H)[0] == 401 and post("mesaj", {"text": "x"})[0] == 401, "client: accesul oprit închide și sesiunile deschise")
+        edit(lambda d: d.update(clientAccounts=d["clientAccounts"][1:]))
+        check("c1" not in a.req("/api/clienti")[1]["cportal"], "client: contul șters își ia și mesajele")
+        check([login("gama", "ion@unu.ro", "x")[1][0] for _ in range(10)][-1] == 429, "client: încercările de parolă sunt limitate")
+    finally:
+        stop(srv)
+
+
+def test_client_browser(tmp):
+    """Cap-coadă, în browser: firma dă acces și pune un material; clientul se uită, dă feedback, cere termen; firma vede."""
+    db_path = os.path.join(tmp, "client-browser.db")
+    srv = start(db_path)
+    errs, shots = [], os.path.join(ROOT, "dist")
+    try:
+        login = {"email": "mia@portal.ro", "parola": "parola-lunga-portal"}
+        Client().req("/api/configurare", "POST", {"firma": "Lumina Film", "slug": "lumina", "nume": "Mia Pop", **login})
+        with sync_playwright() as pw:
+            b = pw.chromium.launch()
+
+            def page(**k):
+                p = b.new_context(**k).new_page()
+                p.on("pageerror", lambda e: errs.append(str(e)))
+                p.on("console", lambda m: m.type == "error" and "Failed to load" not in m.text and errs.append(m.text))
+                p.route("https://drive.google.com/**", lambda r: r.fulfill(status=200, content_type="text/html", body="<body style='margin:0;background:#333;color:#fff'>Previzualizare</body>"))
+                return p
+            pg = page(viewport={"width": 1280, "height": 900})
+            pg.goto(BASE + "/intra")
+            pg.fill("#e", login["email"])
+            pg.fill("#p", login["parola"])
+            pg.click("#b")
+            pg.click("[data-a=server-fresh]")
+            pg.wait_for_selector("#app:not([hidden])")
+            pg.evaluate("""()=>{const t=today();D.locations=['Cluj-Napoca'];
+              D.deals.push({id:'d1',company:'Cafea Bună',contact:'Ioana Rus',email:'ioana@cafea.ro',phone:'0722111222',city:'Cluj-Napoca',value:9000,service:'Film',deliverables:[],deadline:'',source:'',notes:'',stage:'castigat',stageAt:t,timeline:[]});
+              [['p1','Film de prezentare',30],['p2','Reels de primăvară',12]].forEach(([id,name,n])=>{const p=createProject({name,client:'Cafea Bună',dealId:'d1',due:addDays(t,n),team:[D.me],budget:5000,deliverables:[{t:'Montaj final',d:false,editor:'',vtype:''},{t:'Scenariu',d:true,editor:'',vtype:''}]});p.id=id});
+              deal('d1').projectId='p1';
+              D.events.push({id:'e1',title:'Intern',type:'filmare',date:addDays(t,3),start:'10:00',end:'13:00',people:[D.me],loc:'Cluj-Napoca',projectId:'p1',dealId:'d1',notes:''});
+              D.booking.enabled=true;D.booking.types.forEach(x=>{x.on=true;x.people=[D.me]});save();render()}""")
+            saved = lambda: pg.wait_for_function("FS.status==='saved'")
+            saved()
+            pg.evaluate("A.deal({id:'d1'})")
+            pg.click("#drawer [data-a=cl-access]")
+            pg.wait_for_selector("#cl-login")
+            check(pg.input_value("#cl-login") == "ioana@cafea.ro" and pg.input_value("#cl-name") == "Ioana Rus", "portal: fereastra de acces e completată din fișă")
+            pg.fill("#cl-pass", "parola-ioana")
+            pg.click("[data-a=cl-acc-save]")
+            pg.wait_for_selector("#cl-msg")
+            check("/f/lumina/client" in pg.input_value("#cl-msg") and "parola-ioana" in pg.input_value("#cl-msg"), "portal: mesajul pentru client are adresa, emailul și parola")
+            pg.evaluate("closeModal()")
+            saved()
+            pg.evaluate("A.project({id:'p1'})")
+            pg.fill("#cl-mat-u", "nu e link")
+            pg.click("[data-a=cl-mat-add]")
+            check(pg.evaluate("(proj('p1').materials||[]).length") == 0, "portal: un link greșit nu se adaugă")
+            pg.fill("#cl-mat-t", "Film v1")
+            pg.fill("#cl-mat-u", "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view?usp=sharing")
+            pg.click("[data-a=cl-mat-add]")
+            saved()
+            check(pg.evaluate("""JSON.stringify(['https://drive.google.com/drive/u/0/folders/1AbCdEfGhIj?usp=x','https://docs.google.com/document/d/1AbCdEfGhIj/edit','https://drive.google.com/open?id=1AbCdEfGhIj','https://vimeo.com/1','http://drive.google.com/file/d/1AbCdEfGhIj','javascript:alert(1)'].map(u=>{const l=clLink(u);return l&&l.src}))""")
+                  == '["https://drive.google.com/embeddedfolderview?id=1AbCdEfGhIj#grid","https://docs.google.com/document/d/1AbCdEfGhIj/preview","https://drive.google.com/file/d/1AbCdEfGhIj/preview","",null,null]', "portal: recunoaște linkurile din Drive")
+
+            # clientul, pe telefon
+            cl = page(viewport={"width": 390, "height": 844})
+
+            def until(js):  # wait_for_function folosește eval, pe care politica paginii îl oprește
+                for _ in range(100):
+                    if cl.evaluate(js):
+                        return
+                    time.sleep(0.05)
+                raise AssertionError("portal: nu s-a întâmplat: " + js)
+            cl.goto(BASE + "/f/lumina/client")
+            cl.wait_for_selector("#cl-user")
+            fit = lambda what: check(cl.evaluate("document.documentElement.scrollWidth<=innerWidth"), f"portal: {what} fără scroll orizontal pe telefon")
+            fit("login")
+            cl.fill("#cl-user", "ioana@cafea.ro")
+            cl.fill("#cl-pw", "parola-ioana")
+            cl.click("#cl-go")
+            cl.wait_for_selector("#cl-tabs")
+            txt = cl.inner_text("#portal")
+            check("Bună, Ioana" in txt and "Film de prezentare" in txt and "Reels de primăvară" in txt and "Material nou de văzut: Film v1" in txt and "5.000" not in txt and "Intern" not in txt, "portal: clientul vede proiectele și noutatea")
+            check("(1)" in cl.title(), "portal: titlul filei arată câte noutăți sunt")
+            for scheme in ("light", "dark"):
+                cl.emulate_media(color_scheme=scheme)
+                for tab in ("proiecte", "materiale", "noutati", "mesaje"):
+                    if scheme == "light" and tab == "noutati":
+                        continue
+                    cl.click(f"#cl-tabs [data-tab={tab}]")
+                    if tab == "materiale":
+                        cl.click("[data-a=cl-prev]")
+                        cl.wait_for_selector("iframe.clp-fr")
+                    fit(f"{tab} ({scheme})")
+                    cl.wait_for_timeout(150)
+                    cl.screenshot(path=os.path.join(shots, f"client-{tab}-{scheme}.png"), full_page=True)
+            cl.emulate_media(color_scheme="light")
+            cl.click("#cl-tabs [data-tab=materiale]")
+            cl.click("[data-a=cl-prev]")
+            check(cl.get_attribute("iframe.clp-fr", "src") == "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/preview", "portal: previzualizarea din Drive se deschide în pagină")
+            cl.evaluate("document.querySelector('iframe.clp-fr').dataset.same='da'")
+            mid = cl.evaluate("CL.open")
+            cl.click("[data-a=cl-fb][data-v=modif]")
+            check(cl.evaluate("D.msgs.length") == 0, "portal: „Cer modificări” are nevoie de text")
+            cl.fill(f"#cl-fb-{mid}", "Logo mai mare <b>aici</b>")
+            cl.fill(f"#cl-at-{mid}", "0:45")
+            cl.click("[data-a=cl-fb][data-v=modif]")
+            cl.wait_for_selector(".clp-m.me")
+            check("Logo mai mare <b>aici</b>" in cl.inner_text(".clp-m.me") and cl.get_attribute("iframe.clp-fr", "data-same") == "da", "portal: feedback trimis fără să oprească filmul")
+            cl.click("#cl-tabs [data-tab=proiecte]")
+            check(cl.evaluate("clItems()[0].id") == "p2", "portal: la început ordinea e după termen")
+            cl.click("[data-a=cl-prio][data-id=p1][data-n='-1']")
+            until("D.prio[0]==='p1'")
+            new_due = (dt.date.today() + dt.timedelta(days=21)).isoformat()
+            cl.click("[data-a=cl-due-open][data-id=p1]")
+            cl.fill("#cl-due-d", new_due)
+            cl.fill("#cl-due-n", "Lansăm mai repede")
+            cl.click("[data-a=cl-due-go]")
+            until("(D.due.p1||{}).state==='cerut'")
+            check("Așteaptă confirmarea" in cl.inner_text("#portal"), "portal: termenul cerut așteaptă confirmarea")
+
+            # firma
+            pg.evaluate("UI.drawer=null;go('azi');clPoll()")
+            pg.wait_for_function("getAlerts().filter(a=>a.a==='cl-open').length===3")
+            main = pg.inner_text("#main")
+            check("cere modificări la „Film v1”" in main and "cere alt termen" in main and "a schimbat prioritățile" in main, "firmă: Azi arată feedback-ul, termenul și prioritățile")
+            pg.screenshot(path=os.path.join(shots, "client-firma-azi.png"), full_page=True)
+            pg.click("#main .alert:has-text('cere alt termen') [data-a=cl-open]")
+            check("prioritatea 1 din 2" in pg.inner_text("#drawer"), "firmă: fișa proiectului arată prioritatea clientului")
+            pg.locator("#drawer [data-a=cl-due][data-ok='1']").scroll_into_view_if_needed()
+            pg.screenshot(path=os.path.join(shots, "client-firma-proiect.png"))
+            pg.click("#drawer [data-a=cl-due][data-ok='1']")
+            pg.wait_for_function(f"proj('p1').due==='{new_due}'")
+            saved()
+            pg.click("#drawer [data-a=cl-to]")
+            pg.fill("#cl-reply-in", "Îl mărim azi")
+            pg.click("#drawer [data-a=cl-reply]")
+            pg.wait_for_function("clBox(D.clientAccounts[0]).msgs.some(m=>m.from==='firm')")
+            pg.evaluate("UI.drawer=null;A['go-set']({tab:'portalc'})")
+            check("ioana@cafea.ro" in pg.inner_text("#main"), "firmă: Setări arată clienții cu acces")
+            for scheme in ("light", "dark"):
+                pg.set_viewport_size({"width": 390, "height": 844})
+                pg.emulate_media(color_scheme=scheme)
+                check(pg.evaluate("document.documentElement.scrollWidth<=innerWidth"), f"firmă: Setări fără scroll orizontal ({scheme})")
+                pg.evaluate("A.project({id:'p1'})")
+                check(pg.evaluate("(x=>x.scrollWidth<=x.clientWidth)(document.querySelector('.drawer-b'))"), f"firmă: fișa proiectului fără scroll orizontal ({scheme})")
+                pg.evaluate("document.querySelector('#toasts').innerHTML='';document.querySelector('#cl-mat-t').scrollIntoView({block:'center'})")
+                pg.wait_for_timeout(400)
+                pg.screenshot(path=os.path.join(shots, f"client-firma-telefon-{scheme}.png"))
+                pg.evaluate("UI.drawer=null;renderDrawer()")
+
+            # clientul primește răspunsul, apoi cere o filmare
+            cl.evaluate("clRefresh()")
+            until("D.feed.some(n=>n.k==='reply')&&D.feed.some(n=>n.k==='dueok')")
+            cl.click("#cl-tabs [data-tab=noutati]")
+            check("Îl mărim azi" in cl.inner_text("#portal") and "Termenul cerut de tine e confirmat" in cl.inner_text("#portal"), "portal: clientul vede răspunsul și confirmarea")
+            until("clUnseen()===0")
+            cl.click("#cl-tabs [data-tab=proiecte]")
+            cl.click(".clp-cta a")
+            cl.wait_for_selector(".bk-opt")
+            check(cl.evaluate("location.pathname==='/f/lumina/rezerva'&&!location.hash&&BK.form.email==='ioana@cafea.ro'"), "portal: „Cere o filmare” duce la rezervări, cu datele completate")
+            cl.evaluate("""async()=>{await bkPick(D.types[0]);if(!BK.days&&D.types[0].cities.length){BK.city=D.types[0].cities[0];await bkLoad()}BK.day=BK.days[0].date;BK.time=BK.days[0].times[0];bkRender();await bkSubmit()}""")
+            cl.wait_for_selector(".bk-done")
+            cl.goto(BASE + "/f/lumina/client")
+            cl.wait_for_selector("#cl-tabs")
+            check("Programările tale" in cl.inner_text("#portal"), "portal: rezervarea făcută apare la programările clientului")
+            cl.click("[data-a=cl-logout]")
+            cl.wait_for_selector("#cl-user")
+            check(cl.evaluate("fetch(PFX+'/c/api/me').then(r=>r.status)") == 401, "portal: ieșirea închide sesiunea")
+            b.close()
+        check(not errs, f"portal: fără erori JavaScript ({errs[:3]})")
     finally:
         stop(srv)
 
@@ -937,6 +1230,8 @@ def main():
         test_security(tmp)
         test_limits(tmp)
         test_modules(tmp)
+        test_client_api(tmp)
+        test_client_browser(tmp)
         test_browser_accounts(tmp)
         test_browser(tmp)
     print()

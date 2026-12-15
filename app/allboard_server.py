@@ -102,10 +102,12 @@ def merge_for_save(data, cur, book_log):
     changed = False
     for en in book_log:
         changed = book_merge(data, en) or changed
-    # disponibilitatea o scriu doar colaboratorii, din portal: aplicația nu are voie s-o suprascrie cu o copie veche
-    if isinstance(cur, dict) and "avail" in cur and data.get("avail") != cur["avail"]:
-        data["avail"] = cur["avail"]
-        changed = True
+    # disponibilitatea o scriu doar colaboratorii, din portal, iar cportal doar portalul clienților (cloud):
+    # aplicația nu are voie să le suprascrie cu o copie veche
+    for k in ("avail", "cportal"):
+        if isinstance(cur, dict) and k in cur and data.get(k) != cur[k]:
+            data[k] = cur[k]
+            changed = True
     return changed
 
 
@@ -258,12 +260,13 @@ DUMMY_MEMBER = {"auth": {"salt": base64.b64encode(_dummy_salt).decode(), "iter":
 PORTAL_IP_TRIES, PORTAL_USER_TRIES = 10, 30  # încercări la 15 minute: de pe un IP / pe un colaborator, din toate IP-urile
 
 
-def portal_check_login(d, user, pw, ip, scope=""):
-    """Logarea în portal: (colaboratorul, None) sau (None, (cod, mesaj)). Folosită de serverul local și de cloud."""
+def portal_check_login(d, user, pw, ip, scope="", people=None):
+    """Logarea în portal: (colaboratorul, None) sau (None, (cod, mesaj)). Folosită de serverul local și de cloud.
+    people = altă listă de conturi decât echipa (portalul clienților)."""
     keys = [("pip:" + ip, PORTAL_IP_TRIES), ("pu:" + scope + ":" + user[:80], PORTAL_USER_TRIES)]
     if not take_attempt(keys):
         return None, (429, "Prea multe încercări. Mai încearcă peste 15 minute.")
-    m = next((t for t in d.get("team", []) if (t.get("login") or "").lower() == user and t.get("auth")), None)
+    m = next((t for t in (d.get("team", []) if people is None else people) if (t.get("login") or "").lower() == user and t.get("auth")), None)
     ok = check_password(m or DUMMY_MEMBER, pw)
     if not m or not pw or not ok:
         time.sleep(0.6)

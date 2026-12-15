@@ -30,6 +30,7 @@ Versiunea online a aplicației: aceeași interfață ca pe laptop, dar datele st
 | `/configurare` | doar cât timp `ALLBOARD_SETUP=1` și nu există nicio firmă | Creează prima firmă și contul ei de admin. Apoi se închide singură. |
 | `/f/<firma>/` | colaboratorii firmei | Portalul echipei, cu login propriu. |
 | `/f/<firma>/rezerva` | clienții firmei | Pagina publică de rezervări, dacă e pornită. |
+| `/f/<firma>/client` | clienții cărora firma le-a dat acces | Portalul clienților; cu `ALLBOARD_CLIENT_URL` setat, e la `client.allboard.ro/<firma>`. |
 | `/healthz` | Railway | Verificarea că serverul merge. |
 
 ## Pasul 1: totul în cloud (făcut în această etapă)
@@ -83,12 +84,24 @@ Versiunea online a aplicației: aceeași interfață ca pe laptop, dar datele st
 
 ## Modulele fiecărei firme (beta)
 
-- **Unde:** Setări → Module, doar în cloud. Fiecare firmă bifează ce folosește: Clienți, Proiecte, Calendar, Contracte, Email, Echipă, Echipamente, Financiar. Azi și Setări rămân mereu. La început toate sunt bifate.
+- **Unde:** Setări → Module, doar în cloud. Fiecare firmă bifează ce folosește: Clienți, Proiecte, Calendar, Contracte, Email, Echipă, Echipamente, Financiar, Portalul clienților. Azi și Setări rămân mereu. La început toate sunt bifate.
 - **Datele:** `D.modules`, unde `false` înseamnă debifat, iar lipsa cheii înseamnă bifat. Debifarea doar ascunde; nu șterge nimic. Alegerea e a firmei, nu a fiecărui utilizator.
-- **Dependențe:** Contracte și Email au nevoie de Clienți (`MOD_NEEDS`); se opresc și revin odată cu el.
+- **Dependențe:** Contracte, Email și Portalul clienților au nevoie de Clienți (`MOD_NEEDS`); se opresc și revin odată cu el.
 - **În aplicație:** `modOn(k)` spune dacă un modul e activ. Un buton nou care ține de un modul se trece în `MOD_ACTS`, iar o secțiune primește `data-mod="<modul>"`; `renderModCss()` le ascunde peste tot. Alertele trec prin `modAlerts()`.
 - **Pe server (`mod_on`):** fără Calendar, pagina de rezervări e oprită; fără Echipă, nimeni nu intră în portal (nici sesiunile deschise, nici iCal).
 - Nu e o limită de pachet: firma poate rebifa oricând.
+
+## Portalul clienților (client.allboard.ro)
+
+- **Cine intră:** clientul, cu email și parolă date de firmă din fișa lui (Clienți → fișa clientului → „Dă acces la portal”). Un cont poate vedea mai multe fișe ale aceluiași client, deci mai multe proiecte.
+- **Ce face clientul:** vede etapa, livrabilele, termenul și programările; se uită la materialele din Drive direct în pagină; aprobă sau cere modificări, cu minutul din film; își pune proiectele în ordine; propune alt termen; scrie mesaje; „Cere o filmare” îl duce la pagina de rezervări, cu datele completate. Cu rezervările oprite, butonul deschide un mesaj.
+- **Prioritatea** se aplică direct (e preferința clientului). **Termenul** e o cerere: se schimbă doar după „Acceptă termenul” din fișa proiectului.
+- **Materialele** sunt linkuri Google Drive puse de firmă în fișa proiectului sau a abonamentului (`p.materials`, `r.materials`). În Drive, fișierul trebuie distribuit cu „Oricine are linkul”. Allboard nu urcă și nu copiază fișiere.
+- **Noutățile** se scriu la salvarea firmei, din diferența dintre versiuni (`track()`): etapă, livrabil gata, material nou, termen, programări, răspunsuri. Ce se face și se desface în 30 de minute nu ajunge la client. Apar doar în portal; email automat nu există încă.
+- **Datele:** conturile sunt în `D.clientAccounts` (le scrie firma). Mesajele, noutățile, prioritățile și termenele cerute sunt în `D.cportal[idCont]`, scris doar de server; `merge_for_save()` îl păstrează, ca la disponibilitate. Contul șters își ia și mesajele.
+- **Granița de securitate:** `client_view()` din `cloud/client_portal.py`. Orice câmp nou ajunge la client doar dacă e adăugat acolo. Bugetul, echipa, notele și titlurile programărilor nu pleacă.
+- **Protecții:** cookie separat (`ab_c`), doar cereri JSON, aceleași limite de parolă ca la portalul echipei, 120 de acțiuni pe oră pe client, CSP strict cu ferestre doar din drive.google.com și docs.google.com.
+- **În demo** a rămas previzualizarea veche a portalului (`CP` din `mvp/demo_part2.js`), separată de cel real.
 
 ## Protecții după auditul de securitate (14 decembrie 2026)
 

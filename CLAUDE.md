@@ -19,6 +19,7 @@ app/                      aplicația livrată la SpaceSheep (sursa de adevăr)
   CITEȘTE-MĂ.txt          instrucțiuni de instalare pentru SpaceSheep
 cloud/                    Allboard în cloud (Railway): login, firme, Postgres
   allboard_cloud.py       serverul cloud; refolosește regulile din app/allboard_server.py
+  client_portal.py        portalul clienților: ce vede, ce trimite, noutățile (fără bază de date, fără HTTP)
   requirements.txt        psycopg, doar pentru cloud
 mvp/                      MVP-ul pentru investitori = app + strat demo
   build_mvp.py            construiește dist/allboard-mvp*.html din app/Allboard.html
@@ -145,6 +146,7 @@ Utilizatorul nu le vede, dar datele și sesiunile existente depind de ele. Dacă
 - **Salvare:** `docs.edit_ver` e versiunea adminului (antet `X-Versiune`, 409 la conflict); rezervările și disponibilitatea cresc doar `version`, deci nu dau conflict adminului.
 - **Acces:** tabelul `accounts` (pachet, stare, `until`); `access_state()` decide dacă firma intră. Fără acces: pagina `wait_page`, API-ul 402, portal și rezervări 404. Firmele noi vin din `/inregistrare` (stare `asteapta`), iar Alex le activează din `/dashboard`, vizibil doar pentru emailurile din `ALLBOARD_PLATFORM_ADMINS`.
 - **Module (beta):** fiecare firmă bifează în Setări → Module ce folosește (`D.modules`, doar în cloud). Buton nou al unui modul → `MOD_ACTS`; secțiune nouă → `data-mod`. Pe server, `mod_on()` oprește rezervările fără Calendar și portalul fără Echipă. Detalii în `docs/versiune-cloud.md`.
+- **Portalul clienților** (`client.allboard.ro/<firma>` sau `/f/<firma>/client`, doar în cloud): regulile sunt în `cloud/client_portal.py`, iar `client_view()` e **granița de securitate** pentru clienți, ca `portal_view` pentru echipă. În aplicație, codul are prefixul `cl`/`CL`. `D.clientAccounts` îl scrie firma, `D.cportal` doar serverul. Detalii în `docs/versiune-cloud.md`.
 - **La pornire,** `selftest()` încearcă toate operațiile pe bază și le anulează; dacă ceva nu merge în Postgres, deploy-ul pică înainte de date reale.
 
 ## MVP-ul pentru investitori
@@ -159,8 +161,8 @@ Utilizatorul nu le vede, dar datele și sesiunile existente depind de ele. Dacă
   - Panoul demo de pe ecranul Azi are pașii ghidați din `A['demo-go']`.
 - **Portalul echipei în demo:** `portalViewJS` din `demo_part2.js` e copia în JS a lui `portal_view` din server. Când schimbi una, schimb-o și pe cealaltă.
 - **Portalul pentru clienți:**
-  - e o funcție viitoare, deci există **doar în demo** (`CP`, `openClientPortal`, `cpRender`, `D.clientReqs`): programări, cereri și feedback, ca alternativă la WhatsApp;
-  - nu exista încă în `app/`.
+  - în demo e o previzualizare separată, mai veche (`CP`, `openClientPortal`, `cpRender`, `D.clientReqs`): programări, cereri și feedback, ca alternativă la WhatsApp;
+  - portalul real e doar în cloud (vezi Versiunea cloud).
 - **Publicarea:** `dist/allboard-mvp.html` (fără `<html>`/`<head>`) e varianta publicată ca artifact Claude la linkul pentru investitori. Publicarea se face din conversația Claude a lui Alex, nu de aici. `dist/allboard-mvp-preview.html` e aceeași pagină, de deschis local.
 
 ## Ce urmează (din roadmap)
@@ -173,7 +175,6 @@ Utilizatorul nu le vede, dar datele și sesiunile existente depind de ele. Dacă
   - Până la cloud, beta-ul rulează local, la fiecare tester, din motive de siguranță a datelor.
 - **Integrarea Meta Lead Ads:** decisă, pentru versiunea cloud. Formularele din reclamele Facebook și Instagram intră direct în CRM. Specificația completă e în `docs/integrare-meta-lead-ads.md`. Nu se construiește în versiunea locală.
 - **Lansare, lunile 7–12:** marketing și editor de automatizări.
-- **Mai târziu:** portalul pentru clienți.
 - **Pachete:**
   - trei pachete, cu prețul per echipă, nu per utilizator;
   - pachetul Echipă, 59 €/lună, e standardul;

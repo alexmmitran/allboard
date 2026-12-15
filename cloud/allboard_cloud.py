@@ -36,24 +36,27 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 APP_DIR = os.path.join(os.path.dirname(HERE), "app")
 sys.path.insert(0, APP_DIR)
 import allboard_server as core  # noqa: E402  (aceleași reguli ca pe laptop)
+sys.path.insert(0, HERE)
+import client_portal as cp  # noqa: E402  (regulile portalului de clienți)
 
-BUILD = "cloud-2026-12-15-2"
+BUILD = "cloud-2026-12-15-3"
 PORT = int(os.environ.get("PORT", "8080"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 DB_URL = os.environ.get("DATABASE_URL") or ("sqlite:///" + os.path.join(HERE, "allboard-cloud.db"))
 SETUP_OPEN = os.environ.get("ALLBOARD_SETUP") == "1"
 PUBLIC_URL = (os.environ.get("ALLBOARD_PUBLIC_URL") or "").rstrip("/")
 # portalul echipei și rezervările pot avea adresele lor (ex. https://team.allboard.ro/<firma>,
-# https://book.allboard.ro/<firma>); pe acele adrese nu există nimic din partea de admin
+# https://book.allboard.ro/<firma>, https://client.allboard.ro/<firma>); pe acele adrese nu există nimic din partea de admin
 TEAM_URL = (os.environ.get("ALLBOARD_TEAM_URL") or "").rstrip("/")
 BOOK_URL = (os.environ.get("ALLBOARD_BOOK_URL") or "").rstrip("/")
+CLIENT_URL = (os.environ.get("ALLBOARD_CLIENT_URL") or "").rstrip("/")
 
 
 def _host_of(url):
     return (urllib.parse.urlsplit(url).hostname or "") if url else ""
 
 
-TEAM_HOST, BOOK_HOST = _host_of(TEAM_URL), _host_of(BOOK_URL)
+TEAM_HOST, BOOK_HOST, CLIENT_HOST = _host_of(TEAM_URL), _host_of(BOOK_URL), _host_of(CLIENT_URL)
 # cine vede panoul platformei (conturi, pachete, acces): emailuri de login, separate prin virgulă
 PLATFORM_ADMINS = {e.strip().lower() for e in (os.environ.get("ALLBOARD_PLATFORM_ADMINS") or "").split(",") if e.strip()}
 CONTACT_EMAIL = (os.environ.get("ALLBOARD_CONTACT_EMAIL") or "").strip()
@@ -62,7 +65,8 @@ PLANS = {"start": ("Start", 29), "echipa": ("Echipă", 59), "agentie": ("Agenți
 STATES = {"asteapta": "Așteaptă", "beta": "Beta gratuit", "platit": "Plătit", "expirat": "Expirat", "suspendat": "Suspendat"}
 # adrese pe care nu le poate lua o firmă: se văd în linkuri sau sunt pagini ale aplicației
 RESERVED_SLUGS = {"api", "app", "admin", "book", "team", "demo", "www", "mail", "intra", "iesi", "configurare",
-                  "inregistrare", "platforma", "dashboard", "healthz", "static", "assets", "allboard", "rezerva", "portal", "suport"}
+                  "inregistrare", "platforma", "dashboard", "healthz", "static", "assets", "allboard", "rezerva", "portal", "suport",
+                  "client", "clienti"}
 SESSION_DAYS = 14
 BACKUP_DAYS = 30
 PW_ITER = 310000
@@ -378,6 +382,12 @@ def mod_on(d, key):
     return not (isinstance(mods, dict) and mods.get(key) is False)
 
 
+def client_on(d):
+    """Portalul clienților e un modul, și are nevoie de Clienți (de acolo vin conturile)."""
+    return mod_on(d, "portalc") and mod_on(d, "crm")
+
+
+CLIENT_OFF = "Portalul pentru clienți e oprit acum. Scrie-ne direct, te rog."
 PORTAL_OFF = "Portalul echipei e oprit de firmă. Vorbește cu ei dacă ai nevoie de acces."
 
 
@@ -392,7 +402,7 @@ def app_html():
         return f.read()
 
 
-def page_csp(body):
+def page_csp(body, frames=""):
     """Politica de conținut pentru portal și rezervări: rulează doar scriptul aplicației (după amprenta lui),
     nimic injectat. Toate firmele au portalul pe aceeași adresă, deci un script străin n-are voie să pornească."""
     a = body.find(b"<script>")
@@ -401,12 +411,13 @@ def page_csp(body):
     return ("default-src 'self'; script-src 'sha256-" + digest + "'; "
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; "
             "img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; "
-            "form-action 'self'; frame-ancestors 'none'")
+            "form-action 'self'; frame-ancestors 'none'" + (f"; frame-src {frames}" if frames else ""))
 
 
 def page_for(mode, base=""):
     b = app_html()
-    attrs = {"admin": b' data-cloud="1"', "portal": b' data-mode="portal"', "booking": b' data-mode="booking"'}[mode]
+    attrs = {"admin": b' data-cloud="1"', "portal": b' data-mode="portal"', "booking": b' data-mode="booking"',
+             "client": b' data-mode="client"'}[mode]
     if base:
         attrs += b' data-base="' + base.encode() + b'"'
     return b.replace(b'<html lang="ro">', b'<html lang="ro"' + attrs + b'>', 1)
@@ -650,6 +661,9 @@ def rate_hit(key, limit, window):
         return False
 
 
+CLIENT_POSTS = 120  # acțiuni pe oră ale unui client în portal (mesaje, priorități, „am văzut”)
+
+
 def slots_too_many(ip):
     return rate_hit("slots:" + ip, SLOTS_PER_WINDOW, SLOTS_WINDOW)
 
@@ -657,7 +671,18 @@ def slots_too_many(ip):
 FILE_RE = re.compile(r"[\w .,()&+-]{1,120}\.html", re.UNICODE)
 PORTAL_RE = re.compile(r"/f/([a-z0-9-]{3,40})(/.*)?")
 SLUG_PATH_RE = re.compile(r"/([a-z0-9-]{3,40})(/.*)?")
-PORTAL_RESTS = ("", "/", "/portal", "/p/api/")  # ce ține de portalul echipei (restul e rezervări)
+DRIVE_FRAMES = "https://drive.google.com https://docs.google.com"  # singurele pagini care se pot deschide în portalul clienților
+
+
+def rest_kind(rest):
+    """Cui îi aparține o cale de sub /<firma>: team, client sau book. Rădăcina e a tuturor."""
+    if rest in ("", "/"):
+        return "root"
+    if rest == "/portal" or rest.startswith("/p/"):
+        return "team"
+    if rest == "/client" or rest.startswith("/c/"):
+        return "client"
+    return "book"
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -706,12 +731,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return (self.headers.get("Host") or "").split(":")[0].strip().lower()
 
     def site_role(self):
-        """Pe ce adresă a venit cererea: team (portal), book (rezervări) sau admin."""
+        """Pe ce adresă a venit cererea: team (portal), book (rezervări), client (portalul clienților) sau admin."""
         h = self.host()
         if TEAM_HOST and h == TEAM_HOST:
             return "team"
         if BOOK_HOST and h == BOOK_HOST:
             return "book"
+        if CLIENT_HOST and h == CLIENT_HOST:
+            return "client"
         return "admin"
 
     def cookie_val(self, name):
@@ -739,9 +766,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def send_json(self, code, obj, headers=()):
         self.send_bytes(code, json.dumps(obj, ensure_ascii=False).encode(), "application/json; charset=utf-8", headers)
 
-    def send_public(self, body):
-        """Portalul și pagina de rezervări: aceeași pagină, cu politica de conținut strictă."""
-        return self.send_html(body, [("Content-Security-Policy", page_csp(body))])
+    def send_public(self, body, frames=""):
+        """Portalurile și pagina de rezervări: aceeași pagină, cu politica de conținut strictă."""
+        return self.send_html(body, [("Content-Security-Policy", page_csp(body, frames))])
 
     def send_html(self, body, headers=(), robots=True):
         h = [("X-Frame-Options", "DENY")] + ([("X-Robots-Tag", "noindex")] if robots else []) + list(headers)
@@ -867,6 +894,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.redirect(f"{TEAM_URL}/{m.group(1)}/")
             if BOOK_URL and rest == "/rezerva":
                 return self.redirect(f"{BOOK_URL}/{m.group(1)}")
+            if CLIENT_URL and rest == "/client":
+                return self.redirect(f"{CLIENT_URL}/{m.group(1)}")
             return self.portal_get(m.group(1), rest, f"/f/{m.group(1)}", "f")
         if path == "/intra":
             if self.admin():
@@ -944,6 +973,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not a:
                 return
             return self.anaf(a)
+        if path == "/api/clienti":
+            a = self.api_admin()
+            if not a:
+                return
+            return self.client_firm(a)
         if path in ("/api/tunnel/start", "/api/tunnel/stop"):  # în cloud linkul e mereu pornit
             if not self.api_admin():
                 return
@@ -1184,10 +1218,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with db.tx() as c:
                 d, _, _ = doc_get(c, tid, "data")
             return self.send_json(200, {"avail": (d or {}).get("avail") or {}})
+        if path == "/api/clienti":
+            with db.tx() as c:
+                d, _, _ = doc_get(c, tid, "data")
+            return self.send_json(200, {"cportal": (d or {}).get("cportal") or {}})
         if path == "/api/status":
             url = f"{TEAM_URL}/{a['slug']}" if TEAM_URL else f"{self.origin()}/f/{a['slug']}"
-            book = f"{BOOK_URL}/{a['slug']}" if BOOK_URL else url + "/rezerva"
-            return self.send_json(200, {"tunnel": "on", "url": url, "bookUrl": book, "error": "", "local": url,
+            return self.send_json(200, {"tunnel": "on", "url": url, "bookUrl": self.book_url(a["slug"]),
+                                        "clientUrl": f"{CLIENT_URL}/{a['slug']}" if CLIENT_URL else f"{self.origin()}/f/{a['slug']}/client", "error": "", "local": url,
                                         "hasCloudflared": True, "cloud": True})
         return self.not_found()
 
@@ -1209,6 +1247,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(409, {"error": "Altcineva din firmă a salvat între timp.", "conflict": True})
             log, _, _ = doc_get(c, tid, "bookings")
             changed = core.merge_for_save(data, None if imp else cur, log or [])
+            if cur is not None and not imp:
+                try:  # noutățile pentru clienți nu au voie să oprească salvarea firmei
+                    changed = cp.track(cur, data, dt.datetime.now(dt.timezone.utc), today_ro()) or changed
+                except Exception as e:
+                    print("Eroare la noutăți:", type(e).__name__, e, flush=True)
             backup_today(c, tid)
             if imp and cur is not None:
                 # starea dinaintea importului rămâne copia zilei, ca să se poată reveni
@@ -1296,13 +1339,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     @staticmethod
     def allowed(role, rest):
-        """Pe team.* merge doar portalul, pe book.* doar rezervările; pe /f/<firma>/ amândouă."""
-        if role == "f":
-            return True
-        is_portal = rest in PORTAL_RESTS[:3] or rest.startswith("/p/")
-        if role == "team":
-            return is_portal
-        return not is_portal or rest in ("", "/")
+        """Pe team.* merge doar portalul echipei, pe book.* doar rezervările, pe client.* doar portalul clienților;
+        pe /f/<firma>/ toate."""
+        return role == "f" or rest_kind(rest) in ("root", role)
 
     def portal_get(self, slug, rest, base, role):
         if not self.allowed(role, rest):
@@ -1312,6 +1351,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.not_found()
         if role == "book" and rest in ("", "/"):
             return self.send_public(page_for("booking", base))
+        if rest == "/client" or (role == "client" and rest in ("", "/")):
+            if role == "client" and rest == "/client":
+                return self.redirect(base)
+            return self.send_public(page_for("client", base), DRIVE_FRAMES)
         if rest == "":
             return self.redirect(base + "/")
         if rest in ("/", "/portal"):
@@ -1331,7 +1374,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not bt:
                 return self.send_json(404, {"error": "Tipul de programare nu e disponibil"})
             return self.send_json(200, {"days": core.book_slots(d, bt, (q.get("city") or [""])[0])})
-        if rest == "/p/api/brand":
+        if rest in ("/p/api/brand", "/c/api/brand"):
             d = self.tenant_data(t["tid"]) or {}
             b = d.get("brand") or {}
             return self.send_json(200, {"studio": {"nume": (d.get("studio") or {}).get("nume", "")},
@@ -1341,6 +1384,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not m:
                 return self.send_json(401, {"error": "Nu ești logat"})
             return self.send_json(200, core.portal_view(d, m["id"]))
+        if rest == "/c/api/me":
+            d, acc = self.client_acc(t)
+            if not acc:
+                return self.send_json(401, {"error": "Nu ești logat"})
+            return self.send_json(200, self.client_json(d, acc, t))
         mt = re.fullmatch(r"/p/ical/([A-Za-z0-9_-]{20,80})\.ics", rest)
         if mt:
             d = self.tenant_data(t["tid"]) or {}
@@ -1358,6 +1406,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.not_found()
         if rest == "/b/api/rezerva":
             return self.book(t)
+        if rest.startswith("/c/api/"):
+            return self.client_post(t, rest[len("/c/api/"):], base)
         if rest == "/p/api/login":
             # doar cereri JSON trimise de aplicație: un formular de pe alt site nu poate loga pe cineva în portal
             if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
@@ -1410,6 +1460,96 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 sess_drop(c, self.cookie_val("ab_p"))
             return self.send_json(200, {"ok": True}, [self.portal_cookie(base, "", 0)])
         return self.not_found()
+
+    # ---------- portalul clienților (regulile sunt în client_portal.py)
+    def book_url(self, slug):
+        return f"{BOOK_URL}/{slug}" if BOOK_URL else f"{self.origin()}/f/{slug}/rezerva"
+
+    def client_acc(self, t):
+        """(date, cont de client) pentru sesiunea din cookie, doar dacă e a acestei firme și contul are încă acces."""
+        with db.tx() as c:
+            s = sess_get(c, "client", self.cookie_val("ab_c"))
+        if not s or s["tid"] != t["tid"]:
+            return None, None
+        d = self.tenant_data(t["tid"]) or {}
+        acc = cp.account(d, s["subject"])
+        if not acc or not acc.get("auth") or str(acc["auth"].get("v")) != s["v"] or not client_on(d):
+            return d, None
+        return d, acc
+
+    def client_json(self, d, acc, t):
+        on = (d.get("booking") or {}).get("enabled") and mod_on(d, "calendar")
+        return cp.client_view(d, acc, self.book_url(t["slug"]) if on else "", today_ro())
+
+    def client_cookie(self, base, tok, max_age):
+        return self.set_cookie("ab_c", tok, max_age, path=base, same="Strict")
+
+    def client_post(self, t, what, base):
+        # doar cereri JSON trimise de pagină: un formular de pe alt site nu poate face nimic în numele clientului
+        if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
+            return self.send_json(415, {"error": "Cerere invalidă"})
+        if what == "login":
+            ip = self.ip()
+            if too_many_fails("pip:" + ip, core.PORTAL_IP_TRIES):
+                return self.send_json(429, {"error": "Prea multe încercări. Mai încearcă peste 15 minute."})
+            try:
+                req = self.json_body(core.LOGIN_MAX_BODY)
+                user, pw = str(req.get("user", "")).strip().lower(), str(req.get("pass", ""))
+            except Exception:
+                return self.send_json(400, {"error": "Cerere invalidă"})
+            d = self.tenant_data(t["tid"]) or {}
+            if not client_on(d):
+                return self.send_json(403, {"error": CLIENT_OFF})
+            acc, err = core.portal_check_login(d, user, pw, ip, "c:" + t["tid"], cp.accounts(d))
+            if err:
+                return self.send_json(err[0], {"error": "Email sau parolă greșită" if err[0] == 401 else err[1]})
+            with db.tx() as c:
+                tok = sess_new(c, "client", t["tid"], acc["id"], acc["auth"].get("v"))
+            return self.send_json(200, {"ok": True}, [self.client_cookie(base, tok, SESSION_DAYS * 86400)])
+        if what == "logout":
+            with db.tx() as c:
+                sess_drop(c, self.cookie_val("ab_c"))
+            return self.send_json(200, {"ok": True}, [self.client_cookie(base, "", 0)])
+        fn = {"mesaj": cp.client_send, "plan": lambda d, acc, req, now: cp.client_plan(d, acc, req, now, today_ro()),
+              "vazut": lambda d, acc, req, now: cp.client_seen(d, acc, now)}.get(what)
+        if not fn:
+            return self.not_found()
+        _, acc = self.client_acc(t)
+        if not acc:
+            return self.send_json(401, {"error": "Sesiunea a expirat. Intră din nou."})
+        if rate_hit(f"client:{t['tid']}:{acc['id']}", CLIENT_POSTS, 3600):
+            return self.send_json(429, {"error": "Prea multe mesaje într-o oră. Mai încearcă puțin mai târziu."})
+        return self.client_write(t["tid"], lambda d: self.client_apply(d, acc, fn), lambda d: self.client_json(d, cp.account(d, acc["id"]), t))
+
+    def client_apply(self, d, acc, fn):
+        now_acc = cp.account(d, acc["id"])  # firma putea să-i oprească accesul între timp
+        if not now_acc or (now_acc.get("auth") or {}).get("v") != acc["auth"].get("v"):
+            raise cp.ClientError(401, "Sesiunea a expirat. Intră din nou.")
+        fn(d, now_acc, self._req, dt.datetime.now(dt.timezone.utc))
+
+    def client_write(self, tid, change, reply):
+        """Scrie în datele firmei fără să-i dea conflict adminului (crește doar version, ca la disponibilitate)."""
+        try:
+            self._req = self.json_body(16384)
+
+            def commit():
+                with db.tx() as c:
+                    d, ver, _ = doc_get(c, tid, "data")
+                    if d is None:
+                        raise cp.ClientError(503, "Datele nu sunt disponibile acum")
+                    change(d)
+                    doc_put(c, tid, "data", d, ver)
+                    return d
+            return self.send_json(200, reply(with_retry(commit)))
+        except cp.ClientError as e:
+            return self.send_json(e.code, {"error": e.msg})
+        except (ValueError, Conflict):
+            return self.send_json(400, {"error": "Cerere invalidă"})
+
+    def client_firm(self, a):
+        """Răspunsurile firmei și „am văzut”, din aplicație."""
+        return self.client_write(a["tid"], lambda d: cp.firm_act(d, self._req, dt.datetime.now(dt.timezone.utc)),
+                                 lambda d: {"cportal": d.get("cportal") or {}})
 
     def book(self, t):
         if core.book_too_many(self.ip(), t["tid"]):

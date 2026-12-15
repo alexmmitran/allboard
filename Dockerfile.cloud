@@ -14,7 +14,7 @@ COPY cloud/requirements.txt cloud/requirements.txt
 RUN pip install --no-cache-dir -r cloud/requirements.txt
 
 COPY app/Allboard.html app/allboard_server.py app/
-COPY cloud/allboard_cloud.py cloud/
+COPY cloud/allboard_cloud.py cloud/client_portal.py cloud/
 
 RUN useradd --system --no-create-home allboard
 USER allboard
