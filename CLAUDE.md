@@ -184,7 +184,7 @@ Utilizatorul nu le vede, dar datele și sesiunile existente depind de ele. Dacă
 - **Pachete:**
   - trei pachete, cu prețul per echipă, nu per utilizator;
   - pachetul Echipă, 59 €/lună, e standardul;
-  - pachetul Agenție costă 119 €/lună.
+  - pachetul Agenție costă 119 €/lună și e singurul cu portalul echipei și portalul clienților (în beta, toate echipele au tot).
 - **Tipuri de business următoare:**
   - gata: studiouri creative (CAEN 5911, 8230), agenții de marketing (7311), arhitectură (7111), evenimente;
   - apoi curățenie (8121), traduceri (7430).
