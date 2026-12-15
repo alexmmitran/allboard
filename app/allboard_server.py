@@ -616,6 +616,9 @@ def book_free_people(cfg, busy, eligible, date, start, dur, d=None):
     return [x[2] for x in sorted(free)]
 
 
+BOOK_MAX_DUR = 480  # cea mai lungă programare pe care o poate cere un client, în minute
+
+
 def book_slots(d, t, city, now=None):
     """Zilele și orele libere pentru un tip. Rezultatul nu spune cine e liber și nici ce ocupă restul orelor."""
     cfg = d.get("booking") or {}
@@ -644,6 +647,30 @@ def book_slots(d, t, city, now=None):
     return out
 
 
+def book_durs(t):
+    """Duratele pe care le poate cere clientul: cea din setări sau, la tipurile „minim”, din oră în oră peste ea."""
+    try:
+        base = int(t.get("dur") or 0)
+    except (TypeError, ValueError):
+        return []
+    if base <= 0:
+        return []
+    return list(range(base, BOOK_MAX_DUR + 1, 60)) or [base] if t.get("flex") else [base]
+
+
+def book_with_dur(t, want):
+    """Tipul, cu durata cerută de client. Fără durată cerută rămâne cea din setări; alta decât cele permise e refuzată."""
+    if want in (None, ""):
+        return t
+    try:
+        want = int(str(want))
+    except ValueError:
+        want = -1
+    if want not in book_durs(t):
+        raise BookError(400, "Durata aleasă nu e disponibilă")
+    return dict(t, dur=want)
+
+
 def booking_public(d):
     """Singurul lucru pe care îl vede cineva nelogat despre firmă și despre tipurile de programare."""
     s, b, cfg = d.get("studio") or {}, d.get("brand") or {}, d.get("booking") or {}
@@ -659,8 +686,10 @@ def booking_public(d):
         if book_type_ok(d, t):
             cities = [] if t.get("online") else [c for c in d.get("locations", []) if len(book_eligible(d, t, c)) >= book_need(t)]
             types.append({"id": t.get("id", ""), "name": t.get("name", ""), "dur": t.get("dur", 0), "online": bool(t.get("online")),
-                          "auto": bool(t.get("auto")), "cities": cities})
+                          "auto": bool(t.get("auto")), "cities": cities,
+                          "durs": book_durs(t), "price": str(t.get("price") or "")[:400]})
     out["types"] = types
+    out["payNote"] = str(cfg.get("payNote") or "")[:300]
     return out
 
 
@@ -767,6 +796,7 @@ def book_apply(d, log, req, prep, now):
     t = book_type(d, _clean(req.get("type"), 40))
     if not t:
         raise BookError(400, "Tipul de programare nu mai e disponibil")
+    t = book_with_dur(t, req.get("dur"))
     city = "" if t.get("online") else _clean(req.get("city"), 80)
     if not t.get("online") and city not in d.get("locations", []):
         raise BookError(400, "Alege orașul")
@@ -1168,6 +1198,10 @@ class Portal(Base):
             t = book_type(d, (q.get("type") or [""])[0]) if (d.get("booking") or {}).get("enabled") else None
             if not t:
                 return self.send_json(404, {"error": "Tipul de programare nu e disponibil"})
+            try:
+                t = book_with_dur(t, (q.get("dur") or [""])[0])
+            except BookError as e:
+                return self.send_json(e.code, {"error": e.msg})
             return self.send_json(200, {"days": book_slots(d, t, (q.get("city") or [""])[0])})
         if path == "/p/api/brand":
             d = load_data() or {}

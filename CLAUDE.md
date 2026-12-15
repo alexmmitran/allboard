@@ -109,6 +109,7 @@ dist/                     rezultate construite (ignorat de git)
 - **Email:** template-uri și automatizări (`rules`).
 - **Echipă:** colaboratori pe PFA, tarife și portalul echipei.
 - **Disponibilitate:** `D.avail[pid][luniSăptămânii]`, trecută de colaborator în portal (săptămâna în curs și următoarea). O scrie doar serverul (`avail_commit`); `save_data()` păstrează mereu varianta din fișier, ca aplicația să n-o suprascrie. Pagina de rezervări o respectă (`avail_window`), iar aplicația avertizează la programare (`availMiss`).
+- **Rezervări publice:** tipurile din `D.booking.types`. Cu `flex`, durata e minimul, iar clientul cere mai mult din oră în oră (`book_durs`, `book_with_dur` pe server verifică durata). `price` (câte un tarif pe rând) și `D.booking.payNote` sunt doar text pe pagină, nu intră în calcule.
 - **Echipamente:** `gear` și `gearBookings`, cu rezervare per proiect, stări rezervat/predat/returnat, conflicte în `gearAlerts()` și import CSV.
 - **Financiar:**
   - facturi, încasări, plăți către colaboratori, cheltuieli;

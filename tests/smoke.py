@@ -270,8 +270,8 @@ def test_booking(pw):
         # ce pleacă spre public
         code, cfg = http(pub("/b/api/config"))
         check(code == 200 and cfg["enabled"] is True and {t["id"] for t in cfg["types"]} == {"call", "sesiune"}, "booking: config-ul public listează tipurile")
-        check(clean_of_secrets(cfg) and set(cfg) == {"portal", "enabled", "vertical", "studio", "brand", "types"}, "booking: config-ul public nu conține date din calendar sau CRM")
-        check(all(set(t) == {"id", "name", "dur", "online", "auto", "cities"} for t in cfg["types"]), "booking: tipurile publice nu spun cine e disponibil")
+        check(clean_of_secrets(cfg) and set(cfg) == {"portal", "enabled", "vertical", "studio", "brand", "types", "payNote"}, "booking: config-ul public nu conține date din calendar sau CRM")
+        check(all(set(t) == {"id", "name", "dur", "online", "auto", "cities", "durs", "price"} for t in cfg["types"]), "booking: tipurile publice nu spun cine e disponibil")
         ses = next(t for t in cfg["types"] if t["id"] == "sesiune")
         check(sorted(ses["cities"]) == ["București", "Timișoara"], "booking: orașele vin din oamenii aleși")
 

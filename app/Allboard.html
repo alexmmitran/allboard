@@ -608,6 +608,9 @@ body:has(#boot:not([hidden])),body:has(#portal:not([hidden])){background:radial-
 .bk-opts{display:grid;gap:8px}
 .bk-opt{display:grid;gap:2px;text-align:left;padding:12px 14px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface);cursor:pointer;min-width:0}
 .bk-opt b{font:600 15px var(--f-display)}.bk-opt span{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.bk-opt .bk-pr{color:var(--fg)}
+.bk-pay{font-size:14px;padding:10px 12px;border-radius:10px;background:var(--surface-2)}
+.bk-durs button{padding:8px 14px;font-size:14px}
 .bk-opt:hover{border-color:var(--accent)}
 .bk-opt[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
 .bk-daysel{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:6px}
@@ -1128,7 +1131,7 @@ const DEFAULT_TPL_E=[
   body:'Bună ziua, {{client.reprezentant}},\n\nVă mulțumim pentru cererea de {{rezervare.data}}, ora {{rezervare.ora}}. Din păcate, nu putem onora acest interval.\n\nCând v-ar fi convenabilă o altă dată?\n\nCu drag,\n{{eu.nume}}\n{{studio.nume}}'}
 ];
 /* setările paginii publice de rezervări; people:null înseamnă „încă nealeși”, se completează la prima deschidere a setărilor */
-function bookingDefaults(v){const V=VOCAB[v]||VOCAB.creativ;return{enabled:false,buffer:15,horizon:30,notice:24,
+function bookingDefaults(v){const V=VOCAB[v]||VOCAB.creativ;return{enabled:false,buffer:15,horizon:30,notice:24,payNote:'',
  days:DOWL.map((_,i)=>({on:i<5,start:'10:00',end:'18:00'})),
  types:[{id:'call',name:V.bookCall,et:'intalnire',dur:30,online:true,people:null,need:1,auto:true,on:true},
   {id:'sesiune',name:V.bookShoot,et:'filmare',dur:240,online:false,people:null,need:1,auto:false,on:true}]}}
@@ -1192,7 +1195,7 @@ function migrate(d){
  (d.retainers||[]).forEach(r=>{(r.items||[]).forEach(x=>{if(x.editor===undefined)x.editor='';if(x.vtype===undefined)x.vtype=guessVtype(x.t)});Object.values(r.cycles||{}).forEach(c=>c.items.forEach(x=>{if(x.editor===undefined)x.editor='';if(x.vtype===undefined)x.vtype=guessVtype(x.t);if(!x.doneLog)x.doneLog=[]}))});
  if(!d.seq.tvaOff){d.seq.tvaOff=1;d.studio.platitorTva=false;(d.tplContracts||[]).forEach(t=>{t.body=t.body.replace(/\}\}, fără TVA\./g,'}}.')})}
  DEFAULT_TPL_E.filter(x=>['e6','e8','e9'].includes(x.id)).forEach(x=>{if(!(d.tplEmails||[]).some(t=>t.id===x.id))d.tplEmails.push(JSON.parse(JSON.stringify(x)))});
- d.booking=Object.assign(bookingDefaults(d.vertical),d.booking);d.bookingSeen=d.bookingSeen||[];
+ d.booking=Object.assign(bookingDefaults(d.vertical),d.booking);(d.booking.types||[]).forEach(t=>{if(t.flex==null)t.flex=false;if(t.price==null)t.price=''});d.bookingSeen=d.bookingSeen||[];
  /* disponibilitatea colaboratorilor, trecută de ei în portal */
  if(!d.avail||typeof d.avail!=='object'||Array.isArray(d.avail))d.avail={};
  /* portalul clienților (doar în cloud): conturile le scrie firma, cportal doar serverul */
@@ -3488,6 +3491,8 @@ function bookingSettings(){
    <div class="field"><label for="bkt-need-${t.id}">Câți oameni sunt necesari</label><input type="number" id="bkt-need-${t.id}" data-bkt="${t.id}" data-k="need" min="1" max="${Math.max(D.team.length,1)}" step="1" value="${esc(t.need)}"></div>
    <div class="field full"><span class="lbl">Cine poate fi programat</span><div class="ppl">${D.team.map(m=>`<label><input type="checkbox" data-bkp="${t.id}" data-pid="${m.id}" ${t.people.includes(m.id)?'checked':''}>${av(m.id,'sm')}${esc(m.name.split(' ')[0])}${m.loc?` <span class="faint">${esc(m.loc.slice(0,3))}</span>`:''}</label>`).join('')}</div>
     ${fewer?`<span class="small" style="color:var(--warn)">${valid.length?'Sunt prea puțini oameni aleși pentru câți sunt necesari.':'Alege cel puțin o persoană.'} Până atunci, tipul nu apare pe pagină.</span>`:''}</div>
+   <label class="toggle-line full"><input type="checkbox" data-bkt="${t.id}" data-k="flex" ${t.flex?'checked':''}>Durata e minimul. Clientul poate cere mai mult, din oră în oră, până la 8 ore.</label>
+   <div class="field full"><label for="bkt-p-${t.id}">Tarif, câte unul pe rând</label><textarea id="bkt-p-${t.id}" data-bkt="${t.id}" data-k="price" maxlength="400" style="min-height:64px" placeholder="Opțional. Apare pe pagină, sub numele tipului.">${esc(t.price||'')}</textarea></div>
    <label class="toggle-line full"><input type="checkbox" data-bkt="${t.id}" data-k="auto" ${t.auto?'checked':''}>Se confirmă automat. Altfel, ține locul până o aprobi din Azi.</label>
    <label class="toggle-line full"><input type="checkbox" data-bkt="${t.id}" data-k="on" ${t.on?'checked':''}>Apare pe pagină</label>
   </div>
@@ -3500,16 +3505,19 @@ function bookingSettings(){
   <div class="field"><label for="bk-buffer">Timp-tampon între programări</label><select id="bk-buffer" data-bk="buffer">${optList([0,15,30,45,60,90,120].map(m=>[String(m),m?durName(m):'Fără']),String(b.buffer))}</select></div>
   <div class="field"><label for="bk-notice">Cu cât timp înainte se poate rezerva</label><select id="bk-notice" data-bk="notice">${optList([[0,'Oricând'],[2,'Cu 2 ore'],[4,'Cu 4 ore'],[24,'Cu o zi'],[48,'Cu 2 zile'],[72,'Cu 3 zile'],[168,'Cu o săptămână']].map(([v,n])=>[String(v),n]),String(b.notice))}</select></div>
   <div class="field"><label for="bk-horizon">Cât de departe în viitor</label><select id="bk-horizon" data-bk="horizon">${optList([[7,'O săptămână'],[14,'2 săptămâni'],[30,'O lună'],[60,'2 luni'],[90,'3 luni'],[180,'6 luni']].map(([v,n])=>[String(v),n]),String(b.horizon))}</select></div>
+  <div class="field full"><label for="bk-paynote">Mesaj despre plată</label><input type="text" id="bk-paynote" data-bk="payNote" maxlength="300" value="${esc(b.payNote||'')}" placeholder="ex. Se plătește pe oră."><p class="note">Apare pe pagină doar dacă măcar un tip are tarif.</p></div>
  </div></section>`;
 }
 function bookingChange(t){
  const b=D&&D.booking;if(!b)return false;const ds=t.dataset;
+ if(ds.bk==='payNote'){b.payNote=t.value.trim();save();return true}
  if(ds.bk){b[ds.bk]=Math.max(0,parseInt(t.value)||0);save();return true}
  if(ds.bkd!=null){const x=b.days[+ds.bkd];if(ds.k==='on'){x.on=t.checked;save();render();return true}
   const old=x[ds.k];x[ds.k]=t.value;if(toMin(x.end)<=toMin(x.start)){x[ds.k]=old;t.value=old;toast('Ora de final trebuie să fie după ora de început');return true}save();return true}
  if(ds.bkp){const y=b.types.find(z=>z.id===ds.bkp);if(!y)return true;y.people=y.people.filter(p=>p!==ds.pid);if(t.checked)y.people.push(ds.pid);save();render();return true}
  if(ds.bkt){const y=b.types.find(z=>z.id===ds.bkt);if(!y)return true;const k=ds.k;
   if(k==='name')y.name=t.value.trim()||y.name;
+  else if(k==='price')y.price=t.value.split('\n').map(x=>x.trim()).filter(Boolean).join('\n');
   else if(k==='dur')y.dur=parseInt(t.value)||30;
   else if(k==='need')y.need=Math.max(1,parseInt(t.value)||1);
   else if(k==='online')y.online=t.value==='1';
@@ -3572,7 +3580,7 @@ async function bookingPoll(){
 }
 const BOOKING_A={
  'bk-toggle':()=>{D.booking.enabled=!D.booking.enabled;save();render()},
- 'bk-type-add':()=>{D.booking.types.push({id:'t'+uid(),name:'Programare nouă',et:'intalnire',dur:60,online:true,people:D.team.map(m=>m.id),need:1,auto:false,on:true});save();render()},
+ 'bk-type-add':()=>{D.booking.types.push({id:'t'+uid(),name:'Programare nouă',et:'intalnire',dur:60,online:true,people:D.team.map(m=>m.id),need:1,auto:false,on:true,flex:false,price:''});save();render()},
  'bk-type-del':(ds,b)=>{if(!armBtn(b,'Apasă din nou ca să ștergi acest tip. Programările deja făcute rămân.'))return;D.booking.types=D.booking.types.filter(t=>t.id!==ds.id);save();render()},
  'bk-seen':ds=>{const e=D.events.find(x=>x.id===ds.id);if(e&&e.booking){e.booking.seen=true;save();render()}},
  'bk-mail':ds=>{const e=D.events.find(x=>x.id===ds.id);if(!e||!e.booking)return;e.booking.seen=true;save();render();bkEmail(e,'e8','Confirmare rezervare')},
@@ -3584,7 +3592,7 @@ const BOOKING_A={
    Pagina publică de rezervări: ce vede clientul (/rezerva)
    Aici D are doar ce trimite booking_public() din server.
    ========================================================= */
-const BK={type:null,city:'',days:null,day:'',time:'',showAll:false,loading:false,msg:'',done:null,busy:false,form:{},rid:''};
+const BK={type:null,dur:0,city:'',days:null,day:'',time:'',showAll:false,loading:false,msg:'',done:null,busy:false,form:{},rid:''};
 const bkEl=()=>$('#portal');
 async function bookingBoot(){
  document.title='Programează-te · Allboard';$('#boot').hidden=true;$('#app').hidden=true;bkEl().hidden=false;bkEl().classList.add('bk');
@@ -3598,10 +3606,12 @@ async function bookingBoot(){
 const bkHead=()=>`<header class="pt-h"><div class="brand">${brandLogoHTML(D)}</div>${temaBtn()}</header>`;
 const bkContact=()=>{const s=D.studio;return[s.email&&`<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>`,s.telefon&&`<a href="tel:${esc(s.telefon.replace(/[^+0-9]/g,''))}">${esc(s.telefon)}</a>`].filter(Boolean).join(' · ')};
 const bkFoot=()=>brandOf(D).logo?`<div style="justify-self:center">${poweredHTML()}</div>`:'';
-function bkPick(t){BK.type=t;BK.city=t.online?'':(t.cities.length===1?t.cities[0]:'');BK.day='';BK.time='';BK.days=null;BK.msg='';if(t.online||BK.city)return bkLoad();bkRender()}
+const bkDurs=t=>t.durs&&t.durs.length?t.durs:[+t.dur];
+const bkPrice=t=>String(t.price||'').split('\n').filter(Boolean);
+function bkPick(t){BK.type=t;BK.dur=bkDurs(t)[0];BK.city=t.online?'':(t.cities.length===1?t.cities[0]:'');BK.day='';BK.time='';BK.days=null;BK.msg='';if(t.online||BK.city)return bkLoad();bkRender()}
 async function bkLoad(keepMsg){
  BK.loading=true;BK.days=null;if(!keepMsg)BK.msg='';bkRender();
- try{const q=new URLSearchParams({type:BK.type.id,city:BK.city});const r=await fetch(PFX+'/b/api/slots?'+q,{cache:'no-store'});if(!r.ok)throw new Error(String(r.status));BK.days=(await r.json()).days}
+ try{const q=new URLSearchParams({type:BK.type.id,city:BK.city,dur:BK.dur});const r=await fetch(PFX+'/b/api/slots?'+q,{cache:'no-store'});if(!r.ok)throw new Error(String(r.status));BK.days=(await r.json()).days}
  catch(e){BK.days=[];BK.msg='Nu am putut încărca orele. Încearcă din nou.'}
  BK.loading=false;if(BK.day&&!BK.days.some(d=>d.date===BK.day))BK.day='';if(!BK.day&&BK.days[0])BK.day=BK.days[0].date;bkRender();
 }
@@ -3616,7 +3626,8 @@ function bkRender(){
  const t=BK.type,step=(n,title,body,done)=>`<section class="panel bk-step"><h2><span class="bk-n ${done?'ok':''}">${done?'✓':n}</span>${title}</h2>${body}</section>`;
  let n=1;
  let h=`${bkHead()}<div class="bk-intro"><h1>Programează-te${s.nume?` la ${esc(s.nume)}`:''}</h1><p class="muted">Vezi orele libere ale ${esc(W('theBizGen'))} și alege-o pe cea care ți se potrivește.</p></div>`;
- h+=step(n++,'Ce vrei să programezi',`<div class="bk-opts">${ts.map(x=>`<button class="bk-opt" data-a="bk-type" data-id="${esc(x.id)}" aria-pressed="${!!t&&t.id===x.id}"><b>${esc(x.name)}</b><span>${esc(durName(+x.dur))} · ${x.online?'online':`în ${esc(x.cities.join(' sau '))}`}</span></button>`).join('')}</div>`,!!t);
+ h+=step(n++,'Ce vrei să programezi',`<div class="bk-opts">${ts.map(x=>`<button class="bk-opt" data-a="bk-type" data-id="${esc(x.id)}" aria-pressed="${!!t&&t.id===x.id}"><b>${esc(x.name)}</b><span>${bkDurs(x).length>1?'minimum ':''}${esc(durName(+x.dur))} · ${x.online?'online':`în ${esc(x.cities.join(' sau '))}`}</span>${bkPrice(x).map(l=>`<span class="bk-pr">${esc(l)}</span>`).join('')}</button>`).join('')}</div>${D.payNote&&ts.some(x=>bkPrice(x).length)?`<p class="bk-pay">${esc(D.payNote)}</p>`:''}`,!!t);
+ if(t&&bkDurs(t).length>1)h+=step(n++,'Cât timp ai nevoie',`<div class="seg bk-durs" role="group" aria-label="Durată">${bkDurs(t).map((m,i)=>`<button data-a="bk-dur" data-m="${m}" aria-pressed="${BK.dur===m}">${esc(durName(m))}${i?'':' (minimum)'}</button>`).join('')}</div>`,true);
  if(t&&!t.online&&t.cities.length>1)h+=step(n++,'În ce oraș',`<div class="seg" role="group" aria-label="Oraș">${t.cities.map(c=>`<button data-a="bk-city" data-c="${esc(c)}" aria-pressed="${BK.city===c}">${esc(c)}</button>`).join('')}</div>`,!!BK.city);
  if(t&&(t.online||BK.city)){
   let body;
@@ -3636,7 +3647,7 @@ function bkRender(){
    <div class="field"><label for="bk-email">Email</label><input id="bk-email" type="email" autocomplete="email" inputmode="email" maxlength="120" value="${esc(f.email||'')}"></div>
    <div class="field"><label for="bk-phone">Telefon</label><input id="bk-phone" type="tel" autocomplete="tel" maxlength="24" value="${esc(f.phone||'')}"></div>
    <p class="note full">E de ajuns unul dintre ele, emailul sau telefonul.</p>
-   <div class="field full"><label for="bk-message">Mesaj</label><textarea id="bk-message" style="min-height:80px" maxlength="1000" placeholder="Pe scurt, despre ce e vorba">${esc(f.message||'')}</textarea></div>
+   <div class="field full"><label for="bk-message">Mesaj</label><textarea id="bk-message" style="min-height:80px" maxlength="1000" placeholder="${bkPrice(t).length>1?'Pe scurt, despre ce e vorba și ce variantă de tarif alegi':'Pe scurt, despre ce e vorba'}">${esc(f.message||'')}</textarea></div>
    <div class="bk-trap" aria-hidden="true"><label for="bk-website">Site</label><input id="bk-website" type="text" tabindex="-1" autocomplete="off"></div>
    <p id="bk-form-err" class="small bk-err full" role="alert"></p>
    <p class="note full">Folosim aceste date doar ca să luăm legătura cu tine despre această programare.</p>
@@ -3652,7 +3663,7 @@ async function bkSubmit(){
  if(!f.email&&!f.phone){err.textContent='Lasă un email sau un număr de telefon, ca să te putem contacta.';$('#bk-email').focus();return}
  BK.busy=true;btn.disabled=true;err.textContent='';BK.rid=BK.rid||uid();
  try{
-  const r=await fetch(PFX+'/b/api/rezerva',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({type:BK.type.id,city:BK.city,date:BK.day,start:BK.time,rid:BK.rid,website:$('#bk-website').value},f))});
+  const r=await fetch(PFX+'/b/api/rezerva',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({type:BK.type.id,city:BK.city,dur:BK.dur,date:BK.day,start:BK.time,rid:BK.rid,website:$('#bk-website').value},f))});
   const j=await r.json().catch(()=>({}));
   if(r.ok){BK.done=j;bkRender();window.scrollTo(0,0);return}
   if(r.status===409){BK.time='';BK.rid='';BK.msg=j.error||'Intervalul tocmai s-a ocupat. Alege altă oră, te rog.';BK.busy=false;return bkLoad(true)}
@@ -3663,6 +3674,7 @@ async function bkSubmit(){
 const BOOKING_PUBLIC_A={
  'bk-retry':()=>bookingBoot(),
  'bk-type':ds=>{bkReadForm();const t=(D.types||[]).find(x=>x.id===ds.id);if(t)bkPick(t)},
+ 'bk-dur':ds=>{bkReadForm();BK.dur=+ds.m;BK.time='';if(BK.type.online||BK.city)return bkLoad();bkRender()},
  'bk-city':ds=>{bkReadForm();BK.city=ds.c;BK.day='';BK.time='';bkLoad()},
  'bk-day':ds=>{bkReadForm();BK.day=ds.d;BK.time='';bkRender()},
  'bk-all':()=>{bkReadForm();BK.showAll=true;bkRender()},

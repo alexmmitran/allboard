@@ -1527,6 +1527,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             bt = core.book_type(d, (q.get("type") or [""])[0]) if (d.get("booking") or {}).get("enabled") else None
             if not bt:
                 return self.send_json(404, {"error": "Tipul de programare nu e disponibil"})
+            try:
+                bt = core.book_with_dur(bt, (q.get("dur") or [""])[0])
+            except core.BookError as e:
+                return self.send_json(e.code, {"error": e.msg})
             return self.send_json(200, {"days": core.book_slots(d, bt, (q.get("city") or [""])[0])})
         if rest in ("/p/api/brand", "/c/api/brand"):
             d = self.tenant_data(t["tid"]) or {}

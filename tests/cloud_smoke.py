@@ -275,6 +275,26 @@ def test_api(tmp):
         [t.join() for t in th]
         check(results.count(200) == 1 and results.count(409) == 5, f"rezervări: din 6 simultane trece una ({results})")
 
+        # durată minimă și tarif: clientul cere mai mult, din oră în oră
+        _, d, h = a.req("/api/data")
+        d["booking"]["payNote"] = "Se plătește pe oră."
+        d["booking"]["types"].append({"id": "pod", "name": "Podcast", "dur": 90, "flex": True, "price": "Doar studioul: 80 €/oră", "online": False,
+                                      "auto": False, "on": True, "et": "filmare", "people": ["vlad"]})
+        check(a.req("/api/data", "PUT", d, {"X-Versiune": h["X-Versiune"]})[0] == 200, "rezervări: durata minimă și tariful se salvează")
+        cfg = Client().req("/f/alfa/b/api/config", app=False)[1]
+        pod = next(x for x in cfg["types"] if x["id"] == "pod")
+        check(pod["durs"] == [90, 150, 210, 270, 330, 390, 450] and "80" in pod["price"] and cfg["payNote"] == "Se plătește pe oră.", "rezervări: pagina primește duratele, tariful și mesajul de plată")
+        check(next(x for x in cfg["types"] if x["id"] == "call")["durs"] == [30], "rezervări: un tip obișnuit are o singură durată")
+        slots = lambda m: Client().req("/f/alfa/b/api/slots?type=pod&city=" + urllib.parse.quote("Timișoara") + m, app=False)  # noqa: E731
+        far = (dt.date.today() + dt.timedelta(days=5)).isoformat()
+        last = lambda r: next(x["times"][-1] for x in r["days"] if x["date"] == far)  # noqa: E731
+        check(last(slots("")[1]) == "16:30" and last(slots("&dur=210")[1]) == "14:30", "rezervări: orele libere țin cont de durata cerută")
+        check(slots("&dur=100")[0] == 400 and slots("&dur=abc")[0] == 400, "rezervări: o durată nepermisă e refuzată")
+        pk = {"type": "pod", "city": "Timișoara", "date": far, "start": "11:00", "name": "Podcaster", "email": "pod@client.ro", "rid": "p1"}
+        check(Client().req("/f/alfa/b/api/rezerva", "POST", dict(pk, dur=30), {"X-Real-IP": "10.7.7.7"}, app=False)[0] == 400, "rezervări: nu se poate sub minimum")
+        code, r, _ = Client().req("/f/alfa/b/api/rezerva", "POST", dict(pk, dur=210), {"X-Real-IP": "10.7.7.7"}, app=False)
+        check(code == 200 and r["start"] == "11:00" and r["end"] == "14:30", "rezervări: durata cerută ajunge în calendar")
+
         # importul din Setări: fișierul de pe laptop înlocuiește tot, inclusiv disponibilitatea
         _, _, h = a.req("/api/data")
         lap = {"app": "cadru", "studio": {"nume": "De pe laptop"}, "deals": [{"id": "L1", "company": "LAPTOP SRL"}],
