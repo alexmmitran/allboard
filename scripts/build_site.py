@@ -129,7 +129,7 @@ def de_completat(pagini):
     rows.append(f'- **Domeniul** (`DOMENIU`): acum `{DOMENIU}`. Se folosește în canonical, '
                 'sitemap și imaginea de distribuire.')
     rows.append(f'- **Unde ajung înscrierile** (`APP_URL`): în aplicație, la `{APP_URL}/inregistrare`. '
-                'Le vezi și le activezi în panoul `/platforma`.')
+                'Le vezi și le activezi în panoul `/dashboard`.')
     rows.append('- **Butonul „Încearcă demo-ul”** (`DEMO_URL`): ' +
                 (f'`{DEMO_URL}`.' if DEMO_URL else '**ascuns**, până decizi dacă demo-ul devine public.'))
     rows.append('- **Paginile legale** (`/confidentialitate/`, `/termeni/`): ciorne, marcate ca atare și '

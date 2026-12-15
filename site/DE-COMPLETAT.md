@@ -21,6 +21,6 @@ Fișier generat de `scripts/build_site.py`. Nu-l edita de mână: completează v
 ## Decizii din `scripts/build_site.py`
 
 - **Domeniul** (`DOMENIU`): acum `https://allboard.ro`. Se folosește în canonical, sitemap și imaginea de distribuire.
-- **Unde ajung înscrierile** (`APP_URL`): în aplicație, la `https://app.allboard.ro/inregistrare`. Le vezi și le activezi în panoul `/platforma`.
+- **Unde ajung înscrierile** (`APP_URL`): în aplicație, la `https://app.allboard.ro/inregistrare`. Le vezi și le activezi în panoul `/dashboard`.
 - **Butonul „Încearcă demo-ul”** (`DEMO_URL`): **ascuns**, până decizi dacă demo-ul devine public.
 - **Paginile legale** (`/confidentialitate/`, `/termeni/`): ciorne, marcate ca atare și ascunse de motoarele de căutare (`noindex`). Nu se publică fără verificarea unui jurist.

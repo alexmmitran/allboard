@@ -15,7 +15,7 @@ Versiunea online a aplicației: aceeași interfață ca pe laptop, dar datele st
 | Portalul echipei | `https://<domeniu>/f/<firma>/` și rezervările la `/f/<firma>/rezerva` | Nu mai e nevoie de tunelul Cloudflare. Colaboratorii își păstrează parolele (sunt în datele firmei). |
 | Regiunea | EU West (Amsterdam) pentru server și baza de date | GDPR: datele clienților rămân în UE. |
 | Fișierele generate | Contractele și facturile salvate de aplicație intră în baza de date, pe firmă | Nu există disc permanent pe server. |
-| Acces | O firmă intră în aplicație doar cu cont activ: **beta gratuit** sau **plătit până la o dată**. Firmele noi se înscriu singure la `/inregistrare` și stau în „așteaptă” până le activează Alex din `/platforma` | Alex alege cine intră în beta. Plata e manuală deocamdată (factură, transfer); cardul (Stripe) vine mai târziu. |
+| Acces | O firmă intră în aplicație doar cu cont activ: **beta gratuit** sau **plătit până la o dată**. Firmele noi se înscriu singure la `/inregistrare` și stau în „așteaptă” până le activează Alex din `/dashboard` | Alex alege cine intră în beta. Plata e manuală deocamdată (factură, transfer); cardul (Stripe) vine mai târziu. |
 | Backup | Copie zilnică a datelor fiecărei firme, în baza de date, păstrată 30 de zile; plus „Descarcă o copie” din Setări | Recuperare rapidă după o greșeală. Backup-ul în afara Railway e un pas următor. |
 
 ## Ce face fiecare adresă
@@ -26,7 +26,7 @@ Versiunea online a aplicației: aceeași interfață ca pe laptop, dar datele st
 | `/` | admin logat | Aplicația. Fără sesiune, trimite la `/intra`. |
 | `/api/...`, `/anaf` | admin logat, cu antetul `X-Cadru: 1` | Datele firmei lui, ANAF, rezervări, disponibilitate. |
 | `/inregistrare` | oricine | O firmă nouă își face contul: pachetul (Start, Echipă, Agenție), beta sau plătit, datele firmei și ale omului de contact. Contul intră în „așteaptă”. Limită: 5 conturi noi la 15 minute de pe aceeași rețea. |
-| `/platforma` | doar emailurile din `ALLBOARD_PLATFORM_ADMINS` (pentru oricine altcineva e 404) | Panoul lui Alex: toate firmele, pachetul, starea, contactul, ce răspunsuri au dat; dă acces beta, marchează plătit până la o dată (+1 lună, +12 luni), schimbă pachetul, suspendă, notițe. Fiecare acțiune intră în jurnal. |
+| `/dashboard` | doar emailurile din `ALLBOARD_PLATFORM_ADMINS` (pentru oricine altcineva e 404) | Panoul lui Alex: toate firmele, pachetul, starea, contactul, ce răspunsuri au dat; dă acces beta, marchează plătit până la o dată (+1 lună, +12 luni), schimbă pachetul, suspendă, notițe. Fiecare acțiune intră în jurnal. |
 | `/configurare` | doar cât timp `ALLBOARD_SETUP=1` și nu există nicio firmă | Creează prima firmă și contul ei de admin. Apoi se închide singură. |
 | `/f/<firma>/` | colaboratorii firmei | Portalul echipei, cu login propriu. |
 | `/f/<firma>/rezerva` | clienții firmei | Pagina publică de rezervări, dacă e pornită. |
@@ -64,7 +64,7 @@ Versiunea online a aplicației: aceeași interfață ca pe laptop, dar datele st
 - **Autentificare în doi pași** (cod din aplicația de pe telefon) pentru admin.
 - **Mai mulți admini pe firmă** și invitații prin email; acum o firmă are un singur cont de admin.
 - **Plata cu cardul** (Stripe): acum Alex marchează manual „plătit până la…”, iar la data aceea accesul se oprește singur.
-- **Email la înscriere** către Alex și către firmă; acum Alex vede înscrierile doar în `/platforma`.
+- **Email la înscriere** către Alex și către firmă; acum Alex vede înscrierile doar în `/dashboard`.
 - **Limitele pachetelor** (câți oameni, ce funcții): acum pachetul e doar notat, toate firmele active au toate funcțiile.
 - **Emailuri trimise din aplicație**, printr-un serviciu dedicat, cu domeniul Allboard.
 - **Backup în afara Railway** (de ex. un export zilnic criptat).
@@ -78,8 +78,17 @@ Versiunea online a aplicației: aceeași interfață ca pe laptop, dar datele st
 - Starea „expirat” nu se scrie nicăieri: se calculează. O firmă `platit` cu data trecută (după ora României) e expirată; la fel o firmă `beta` cu termen trecut.
 - Fără acces activ, adminul firmei vede o pagină cu starea contului în loc de aplicație, API-ul răspunde 402, iar portalul echipei și pagina de rezervări ale firmei dau 404. Datele firmei rămân neatinse; la reactivare totul e cum a fost.
 - Firmele care existau înainte de abonamente (SpaceSheep) au primit automat „beta fără termen”, pachetul Agenție.
-- Cine vede `/platforma`: variabila `ALLBOARD_PLATFORM_ADMINS` pe serviciul app de pe Railway, cu emailurile de login separate prin virgulă. Opțional, `ALLBOARD_CONTACT_EMAIL` apare pe pagina de așteptare, ca firma să știe unde să scrie.
+- Cine vede `/dashboard`: variabila `ALLBOARD_PLATFORM_ADMINS` pe serviciul app de pe Railway, cu emailurile de login separate prin virgulă. Opțional, `ALLBOARD_CONTACT_EMAIL` apare pe pagina de așteptare, ca firma să știe unde să scrie.
 - Site-ul trimite la înscriere: butoanele de pe Prețuri au `?pachet=start|echipa|agentie`, iar „Intră în beta” are `?mod=beta`. Adresa aplicației se schimbă în `scripts/build_site.py` (`ALLBOARD_APP_URL`).
+
+## Modulele fiecărei firme (beta)
+
+- **Unde:** Setări → Module, doar în cloud. Fiecare firmă bifează ce folosește: Clienți, Proiecte, Calendar, Contracte, Email, Echipă, Echipamente, Financiar. Azi și Setări rămân mereu. La început toate sunt bifate.
+- **Datele:** `D.modules`, unde `false` înseamnă debifat, iar lipsa cheii înseamnă bifat. Debifarea doar ascunde; nu șterge nimic. Alegerea e a firmei, nu a fiecărui utilizator.
+- **Dependențe:** Contracte și Email au nevoie de Clienți (`MOD_NEEDS`); se opresc și revin odată cu el.
+- **În aplicație:** `modOn(k)` spune dacă un modul e activ. Un buton nou care ține de un modul se trece în `MOD_ACTS`, iar o secțiune primește `data-mod="<modul>"`; `renderModCss()` le ascunde peste tot. Alertele trec prin `modAlerts()`.
+- **Pe server (`mod_on`):** fără Calendar, pagina de rezervări e oprită; fără Echipă, nimeni nu intră în portal (nici sesiunile deschise, nici iCal).
+- Nu e o limită de pachet: firma poate rebifa oricând.
 
 ## Protecții după auditul de securitate (14 decembrie 2026)
 

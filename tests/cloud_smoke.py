@@ -388,17 +388,20 @@ def test_accounts(tmp):
         check(Client().req("/gama/", app=False, headers=team)[0] == 404 and Client().req("/gama", app=False, headers=book)[0] == 404,
               "înscriere: fără acces nu există portal și pagină de rezervări")
         # panoul platformei: doar pentru adminul platformei
-        check(anon.req("/platforma", app=False)[1] is None and anon.req("/platforma", app=False)[0] == 302, "panou: fără login duce la /intra")
-        check(g.req("/platforma", app=False)[0] == 404 and g.req("/api/platforma/conturi")[0] == 404, "panou: o firmă oarecare nu-l vede")
+        check(anon.req("/dashboard", app=False)[1] is None and anon.req("/dashboard", app=False)[0] == 302, "panou: fără login duce la /intra")
+        check(g.req("/dashboard", app=False)[0] == 404 and g.req("/api/dashboard/conturi")[0] == 404, "panou: o firmă oarecare nu-l vede")
         bob = Client()
         check(bob.req("/api/intra", "POST", {"email": "bob@beta.ro", "parola": "parola-lunga-beta"})[0] == 200, "panou: altă firmă activă intră")
-        check(bob.req("/api/platforma/conturi")[0] == 404 and bob.req("/api/platforma/cont", "POST", {"id": "x", "action": "beta"})[0] == 404,
+        check(bob.req("/api/dashboard/conturi")[0] == 404 and bob.req("/api/dashboard/cont", "POST", {"id": "x", "action": "beta"})[0] == 404,
               "panou: nici o firmă activă nu-l vede")
         a = Client()
         check(a.req("/api/intra", "POST", {"email": "ana@alfa.ro", "parola": "parola-lunga-alfa"})[0] == 200, "panou: adminul platformei intră")
-        check(a.req("/platforma", app=False)[0] == 200, "panou: pagina se deschide pentru admin")
-        check(a.req("/api/platforma/conturi", app=False)[0] == 403, "panou: API-ul cere antetul aplicației")
-        code, L, _ = a.req("/api/platforma/conturi")
+        check(a.req("/dashboard", app=False)[0] == 200, "panou: pagina se deschide pentru admin")
+        code, _, h = a.req("/platforma", app=False)
+        check(code == 302 and h["Location"] == "/dashboard", "panou: adresa veche /platforma duce la /dashboard")
+        check(g.req("/platforma", app=False)[0] == 404, "panou: nici adresa veche nu se deschide pentru alții")
+        check(a.req("/api/dashboard/conturi", app=False)[0] == 403, "panou: API-ul cere antetul aplicației")
+        code, L, _ = a.req("/api/dashboard/conturi")
         rows = {r["slug"]: r for r in L["rows"]}
         gr = rows.get("gama", {})
         check(code == 200 and gr.get("state") == "asteapta" and gr.get("plan") == "echipa" and gr.get("email") == "gelu@gama.ro"
@@ -409,23 +412,23 @@ def test_accounts(tmp):
         check(gr.get("last") and not any("parola" in json.dumps(r) or "pw" in r for r in L["rows"]), "panou: fără parole în listă")
         gid = gr["id"]
         # acces beta
-        code, j, _ = a.req("/api/platforma/cont", "POST", {"id": gid, "action": "beta"})
+        code, j, _ = a.req("/api/dashboard/cont", "POST", {"id": gid, "action": "beta"})
         check(code == 200 and j["row"]["state"] == "beta", "panou: dă acces beta")
         check(g.req("/api/ping")[0] == 200, "beta: firma intră în aplicație")
         r = urllib.request.Request(BASE + "/", headers={"Cookie": "; ".join(f"{k}={v}" for k, v in g.cookies.items())})
         check('data-cloud="1"' in OPENER.open(r).read().decode(), "beta: / deschide aplicația")
         # plătit
         today = dt.date.today()
-        check(a.req("/api/platforma/cont", "POST", {"id": gid, "action": "platit", "until": (today - dt.timedelta(days=3)).isoformat()})[0] == 400,
+        check(a.req("/api/dashboard/cont", "POST", {"id": gid, "action": "platit", "until": (today - dt.timedelta(days=3)).isoformat()})[0] == 400,
               "panou: nu marchează plătit în trecut")
-        check(a.req("/api/platforma/cont", "POST", {"id": gid, "action": "platit", "until": "nu-e-data"})[0] == 400, "panou: refuză o dată greșită")
-        code, j, _ = a.req("/api/platforma/cont", "POST", {"id": gid, "action": "platit", "until": (today + dt.timedelta(days=30)).isoformat()})
+        check(a.req("/api/dashboard/cont", "POST", {"id": gid, "action": "platit", "until": "nu-e-data"})[0] == 400, "panou: refuză o dată greșită")
+        code, j, _ = a.req("/api/dashboard/cont", "POST", {"id": gid, "action": "platit", "until": (today + dt.timedelta(days=30)).isoformat()})
         check(code == 200 and j["row"]["state"] == "platit" and j["row"]["until"] == (today + dt.timedelta(days=30)).isoformat(), "panou: marchează plătit")
-        code, j, _ = a.req("/api/platforma/cont", "POST", {"id": gid, "action": "plan", "plan": "agentie"})
+        code, j, _ = a.req("/api/dashboard/cont", "POST", {"id": gid, "action": "plan", "plan": "agentie"})
         check(code == 200 and j["row"]["plan"] == "agentie", "panou: schimbă pachetul")
-        code, j, _ = a.req("/api/platforma/cont", "POST", {"id": gid, "action": "nota", "note": "Factura 12 trimisă"})
+        code, j, _ = a.req("/api/dashboard/cont", "POST", {"id": gid, "action": "nota", "note": "Factura 12 trimisă"})
         check(code == 200 and j["row"]["note"] == "Factura 12 trimisă", "panou: salvează nota")
-        check(a.req("/api/platforma/cont", "POST", {"id": "nu-exista", "action": "beta"})[0] == 404, "panou: un cont inexistent dă 404")
+        check(a.req("/api/dashboard/cont", "POST", {"id": "nu-exista", "action": "beta"})[0] == 404, "panou: un cont inexistent dă 404")
         # portalul și rezervările merg cu acces activ
         _, d, h = g.req("/api/data")
         check(Client().req("/gama", app=False, headers=book)[0] == 200, "plătit: pagina de rezervări există")
@@ -438,9 +441,9 @@ def test_accounts(tmp):
         body = OPENER.open(r).read().decode()
         check("Accesul a expirat" in body and g.req("/api/data")[0] == 402 and Client().req("/gama", app=False, headers=book)[0] == 404,
               "expirat: după dată, firma nu mai intră nicăieri")
-        code, L, _ = a.req("/api/platforma/conturi")
+        code, L, _ = a.req("/api/dashboard/conturi")
         check(next(r for r in L["rows"] if r["id"] == gid)["state"] == "expirat", "expirat: panoul arată „expirat”")
-        code, j, _ = a.req("/api/platforma/cont", "POST", {"id": gid, "action": "suspenda"})
+        code, j, _ = a.req("/api/dashboard/cont", "POST", {"id": gid, "action": "suspenda"})
         check(code == 200 and j["row"]["state"] == "suspendat", "panou: suspendă")
         r = urllib.request.Request(BASE + "/", headers={"Cookie": "; ".join(f"{k}={v}" for k, v in g.cookies.items())})
         check("Accesul e suspendat" in OPENER.open(r).read().decode(), "suspendat: vede pagina de cont suspendat")
@@ -504,7 +507,7 @@ def test_browser_accounts(tmp):
                 pg.fill("#p", "parola-lunga-admin")
                 pg.click("#b")
                 pg.wait_for_url(BASE + "/")
-                pg.goto(BASE + "/platforma")
+                pg.goto(BASE + "/dashboard")
                 card = pg.locator(f"article.acc:has(.slug:text-is('{slug}'))")
                 card.wait_for()
                 check("Așteaptă" in card.inner_text() and "Agenție" in card.inner_text() and "WhatsApp" in card.inner_text(),
@@ -528,7 +531,7 @@ def test_browser_accounts(tmp):
             pgd.fill("#p", "parola-lunga-admin")
             pgd.click("#b")
             pgd.wait_for_url(BASE + "/")
-            pgd.goto(BASE + "/platforma")
+            pgd.goto(BASE + "/dashboard")
             pgd.wait_for_selector("article.acc")
             pgd.screenshot(path=os.path.join(shots, "cloud-panou-desktop.png"), full_page=True)
             b.close()
@@ -665,9 +668,7 @@ def test_limits(tmp):
         [t.start() for t in ths]
         [t.join() for t in ths]
         check(got.count(True) == 10, f"limite: cererile trimise deodată nu trec peste limită ({got.count(True)})")
-        t0 = time.time()
-        core.check_password(core.DUMMY_MEMBER, "x")
-        check(time.time() - t0 > 0.02, "limite: utilizatorul inexistent primește o verificare de parolă la fel de lungă")
+        check(core.DUMMY_MEMBER["auth"]["iter"] == 150000 and not core.check_password(core.DUMMY_MEMBER, "x"), "limite: utilizatorul inexistent primește o verificare de parolă la fel de lungă")
 
         # ieșirea din cont: doar din Allboard
         code, _, h = a.req("/iesi", headers={"Sec-Fetch-Site": "cross-site"}, app=False)
@@ -688,6 +689,124 @@ def test_limits(tmp):
         # ANAF: o firmă nu ocupă căutările tuturor (cereri invalide: nu ajung la ANAF)
         codes = [a.req("/anaf", "POST", [])[0] for _ in range(31)]
         check(codes[:30] == [400] * 30 and codes[-1] == 429, "limite: căutările ANAF au o limită pe firmă")
+    finally:
+        stop(srv)
+
+
+def test_modules(tmp):
+    """Setări → Module: firma bifează ce folosește; debifarea ascunde, nu șterge, și oprește portalul / rezervările."""
+    db_path = os.path.join(tmp, "module.db")
+    srv = start(db_path)
+    errs = []
+    shots = os.path.join(ROOT, "dist")
+    os.makedirs(shots, exist_ok=True)
+    today = dt.date.today()
+    try:
+        a = Client()
+        login = {"email": "mia@modul.ro", "parola": "parola-lunga-modul"}
+        check(a.req("/api/configurare", "POST", {"firma": "Modul Studio", "slug": "modul", "nume": "Mia", **login})[0] == 200, "module: firma de test")
+        with sync_playwright() as pw:
+            b = pw.chromium.launch()
+            ctx = b.new_context(viewport={"width": 1280, "height": 900})
+            pg = ctx.new_page()
+            pg.on("pageerror", lambda e: errs.append(str(e)))
+            pg.on("console", lambda m: m.type == "error" and "Failed to load resource" not in m.text and errs.append(m.text))
+            pg.goto(BASE + "/intra")
+            pg.fill("#e", login["email"])
+            pg.fill("#p", login["parola"])
+            pg.click("#b")
+            pg.wait_for_selector("[data-a=server-fresh]")
+            pg.click("[data-a=server-fresh]")
+            pg.wait_for_selector("#app:not([hidden])")
+            pg.evaluate("""(auth)=>{const t=today();
+              D.team[1].login='vlad';D.team[1].auth=auth;D.team[1].icalToken='M'.repeat(32);
+              D.deals.push({id:'d1',company:'Client Mare',contact:'Ion',email:'ion@client.ro',phone:'',city:'Timișoara',value:5000,service:'Film',deliverables:['Film'],deadline:addDays(t,5),source:'Altele',notes:'',stage:'oferta',stageAt:addDays(t,-9),timeline:[],created:new Date().toISOString()});
+              const p=createProject({name:'Film Mare',client:'Client Mare',dealId:'d1',due:addDays(t,-1),team:['alex','vlad'],budget:5000});p.id='p1';
+              D.events.push({id:'e1',title:'Filmare Mare',type:'filmare',date:t,start:'10:00',end:'12:00',people:['vlad'],loc:'Timișoara',projectId:'p1',dealId:'d1',notes:''});
+              D.contracts.push({id:'c1',number:'C-1',dealId:'d1',status:'trimis',date:addDays(t,-8),sentAt:addDays(t,-8),title:'C',text:'x',tplName:'Contract'});
+              D.gear.push({id:'g1',name:'Camera A',cat:'Camere',status:'activ'});
+              D.gearBookings.push({id:'b1',gid:'g1',projectId:'p1',from:addDays(t,-3),to:addDays(t,-1),state:'predat'});
+              D.booking.enabled=true;D.booking.types.forEach(x=>{x.on=true;x.people=['vlad']});save();render()}""", member_auth("parola-vlad"))
+            pg.wait_for_function("FS.status==='saved'")
+            nav = lambda: pg.eval_on_selector_all("#nav button", "b=>b.map(x=>x.dataset.view)")
+            full = nav()
+            check(len(full) == 10, "module: la început toate sunt bifate")
+            portal = lambda: Client().req("/f/modul/p/api/login", "POST", {"user": "vlad", "pass": "parola-vlad"}, app=False)
+            member = Client()
+            member.req("/f/modul/p/api/login", "POST", {"user": "vlad", "pass": "parola-vlad"}, app=False)
+            check(member.req("/f/modul/p/api/me", app=False)[0] == 200, "module: portalul merge cât Echipă e bifat")
+            check(Client().req("/f/modul/b/api/config", app=False)[1]["enabled"] is True, "module: rezervările merg cât Calendar e bifat")
+            bk_type = Client().req("/f/modul/b/api/config", app=False)[1]["types"][0]["id"]
+
+            pg.click("#nav button[data-view=setari]")
+            pg.click("[data-a=set-tab][data-tab=module]")
+            check(pg.locator("[data-modk]").count() == 8, "module: Setări → Module arată cele 8 module")
+
+            def toggle(k):
+                pg.click(f"label.mod:has(#mod-{k})")
+                pg.wait_for_function("FS.status==='saved'")
+
+            toggle("crm")
+            check(nav() == [v for v in full if v not in ("crm", "contracte", "email")], "module: fără Clienți dispar și Contracte și Email")
+            check(pg.is_disabled("#mod-email") and "Are nevoie de modulul Clienți" in pg.inner_text("label.mod:has(#mod-email)"), "module: spune de ce Email nu se poate bifa")
+            toggle("crm")
+            check(nav() == full, "module: Contracte și Email revin odată cu Clienți")
+
+            for k in ("email", "financiar", "echipamente", "calendar", "echipa"):
+                toggle(k)
+            check(nav() == ["azi", "crm", "proiecte", "contracte", "setari"], f"module: meniul are doar ce e bifat ({nav()})")
+            tabs = pg.eval_on_selector_all("[data-a=set-tab]", "b=>b.map(x=>x.dataset.tab)")
+            check(not {"tple", "plati", "rezervari"} & set(tabs) and "tplc" in tabs and "module" in tabs, "module: și Setările ascund filele modulelor debifate")
+            hidden = lambda sel: pg.eval_on_selector_all(sel, "x=>x.every(e=>!e.offsetParent)")
+            pg.evaluate("A.project({id:'p1'})")
+            txt = pg.inner_text("#drawer")
+            check("LIVRABILE" in txt.upper() and "FACTURARE" not in txt.upper() and "ECHIPAMENTE" not in txt.upper() and "ÎN CALENDAR" not in txt.upper(), f"module: fișa proiectului nu mai arată facturi, echipamente, calendar ({txt!r})")
+            pg.evaluate("A.deal({id:'d1'})")
+            check(hidden("#drawer [data-a=email-deal],#drawer [data-a=meet-deal]") and pg.is_visible("#drawer [data-a=gen-contract]"), "module: fișa clientului păstrează doar butoanele bifate")
+            pg.evaluate("go('azi')")
+            main = pg.inner_text("#main")
+            check(pg.is_hidden("#main [data-a=new-event]") and "Ore programate" not in main and "Filmare Mare" not in main and "Client Mare: ofertă" in main, "module: Azi arată doar ce ține de modulele bifate")
+            n = pg.evaluate("getAlerts().length")
+            check(n == pg.locator("#main .alert").count() and pg.evaluate("getAlerts().every(a=>actOn(a.a,a.view))"), f"module: fiecare alertă duce la un modul bifat ({n})")
+            pg.evaluate("go('calendar')")
+            check(pg.evaluate("UI.view") == "azi", "module: o pagină debifată nu se poate deschide")
+            pg.evaluate("setStage(deal('d1'),'negociere');D.deals.push(Object.assign({},deal('d1'),{id:'d2',company:'Al Doilea',projectId:'',timeline:[]}));setStage(deal('d2'),'castigat')")
+            pg.wait_for_function("FS.status==='saved'")
+            check(pg.evaluate("!!deal('d2').projectId&&!D.events.some(e=>e.dealId==='d2')"), "module: fără Calendar, contractul semnat face proiectul, dar nu și kickoff-ul")
+
+            # serverul: portalul și rezervările
+            code, j, _ = portal()
+            check(code == 403 and "oprit" in j["error"], "module: cu Echipă debifat, nimeni nu mai intră în portal")
+            check(member.req("/f/modul/p/api/me", app=False)[0] == 401, "module: nici cine era deja logat în portal")
+            check(Client().req("/f/modul/p/ical/" + "M" * 32 + ".ics", app=False)[0] == 404, "module: nici calendarul iCal al colaboratorului")
+            check(Client().req("/f/modul/b/api/config", app=False)[1]["enabled"] is False, "module: cu Calendar debifat, rezervările sunt oprite")
+            check(Client().req(f"/f/modul/b/api/slots?type={bk_type}", app=False)[0] == 404, "module: nu mai arată ore libere")
+            day = today + dt.timedelta(days=7 - today.weekday())
+            bk = {"type": bk_type, "date": day.isoformat(), "start": "11:00", "name": "Om Test", "email": "om@test.ro", "rid": "m1"}
+            code, j, _ = Client().req("/f/modul/b/api/rezerva", "POST", bk, app=False)
+            check(code == 403, f"module: nici o rezervare trimisă direct nu intră ({code} {j})")
+
+            # datele rămân și revin, inclusiv după reîncărcare
+            pg.reload()
+            pg.wait_for_selector("#app:not([hidden])")
+            check(nav() == ["azi", "crm", "proiecte", "contracte", "setari"], "module: alegerea rămâne după reîncărcare")
+            pg.evaluate("A['go-set']({tab:'module'})")
+            pg.screenshot(path=os.path.join(shots, "cloud-module-desktop.png"), full_page=True)
+            for dark in (False, True):
+                sfx = "-dark" if dark else ""
+                pg.set_viewport_size({"width": 390, "height": 844})
+                pg.emulate_media(color_scheme="dark" if dark else "light")
+                for view in ("setari", "azi"):
+                    pg.evaluate(f"go('{view}')")
+                    check(pg.evaluate("document.documentElement.scrollWidth<=innerWidth"), f"module: {view} fără scroll orizontal pe telefon{sfx}")
+                    pg.screenshot(path=os.path.join(shots, f"cloud-module-{view}-telefon{sfx}.png"), full_page=True)
+            pg.evaluate("go('setari')")
+            for k in ("email", "financiar", "echipamente", "calendar", "echipa"):
+                toggle(k)
+            check(nav() == full and pg.evaluate("D.events.length>=1&&D.gear.length===1&&D.team.some(m=>m.auth)&&D.booking.enabled"), "module: la rebifare totul revine, cu datele neatinse")
+            check(portal()[0] == 200 and Client().req("/f/modul/b/api/config", app=False)[1]["enabled"] is True, "module: portalul și rezervările pornesc la loc")
+            b.close()
+        check(not errs, f"module: fără erori JavaScript ({errs[:3]})")
     finally:
         stop(srv)
 
@@ -795,6 +914,7 @@ def main():
         test_accounts(tmp)
         test_security(tmp)
         test_limits(tmp)
+        test_modules(tmp)
         test_browser_accounts(tmp)
         test_browser(tmp)
     print()

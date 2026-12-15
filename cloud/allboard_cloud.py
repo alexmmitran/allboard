@@ -11,7 +11,7 @@ Granița de securitate:
   • colaboratorii văd doar ce le dă portal_view() din app/allboard_server.py (aceeași funcție ca pe laptop);
   • toate regulile de rezervări și disponibilitate sunt cele din app/allboard_server.py, refolosite, nu copiate;
   • o firmă intră în aplicație, în portal și pe pagina de rezervări doar cu acces activ (beta sau plătit),
-    acordat din panoul platformei (/platforma), pe care îl văd doar emailurile din ALLBOARD_PLATFORM_ADMINS.
+    acordat din panoul platformei (/dashboard), pe care îl văd doar emailurile din ALLBOARD_PLATFORM_ADMINS.
 """
 import base64
 import contextlib
@@ -37,7 +37,7 @@ APP_DIR = os.path.join(os.path.dirname(HERE), "app")
 sys.path.insert(0, APP_DIR)
 import allboard_server as core  # noqa: E402  (aceleași reguli ca pe laptop)
 
-BUILD = "cloud-2026-12-13-1"
+BUILD = "cloud-2026-12-15-1"
 PORT = int(os.environ.get("PORT", "8080"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 DB_URL = os.environ.get("DATABASE_URL") or ("sqlite:///" + os.path.join(HERE, "allboard-cloud.db"))
@@ -62,7 +62,7 @@ PLANS = {"start": ("Start", 29), "echipa": ("Echipă", 59), "agentie": ("Agenți
 STATES = {"asteapta": "Așteaptă", "beta": "Beta gratuit", "platit": "Plătit", "expirat": "Expirat", "suspendat": "Suspendat"}
 # adrese pe care nu le poate lua o firmă: se văd în linkuri sau sunt pagini ale aplicației
 RESERVED_SLUGS = {"api", "app", "admin", "book", "team", "demo", "www", "mail", "intra", "iesi", "configurare",
-                  "inregistrare", "platforma", "healthz", "static", "assets", "allboard", "rezerva", "portal", "suport"}
+                  "inregistrare", "platforma", "dashboard", "healthz", "static", "assets", "allboard", "rezerva", "portal", "suport"}
 SESSION_DAYS = 14
 BACKUP_DAYS = 30
 PW_ITER = 310000
@@ -372,6 +372,15 @@ def sess_drop(c, tok):
         c.run("DELETE FROM sessions WHERE key = ?", (sess_key(tok),))
 
 
+def mod_on(d, key):
+    """Modulul e bifat de firmă în Setări → Module? Lipsă = bifat."""
+    mods = (d or {}).get("modules")
+    return not (isinstance(mods, dict) and mods.get(key) is False)
+
+
+PORTAL_OFF = "Portalul echipei e oprit de firmă. Vorbește cu ei dacă ai nevoie de acces."
+
+
 # încercările de logare și înscriere: aceleași funcții ca serverul local (numărate sub lacăt, înainte de parolă)
 too_many_fails, note_fail, take_attempt, give_back = core.too_many_fails, core.note_fail, core.take_attempt, core.give_back
 ADMIN_IP_TRIES, ADMIN_EMAIL_TRIES = 10, 50  # la 15 minute; un cont se blochează doar după încercări din mai multe rețele
@@ -536,7 +545,7 @@ def html_esc(v):
 
 
 PLATFORM_PAGE = r"""<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><title>Panou platformă · Allboard</title><style>
+<meta name="robots" content="noindex"><title>Dashboard · Allboard</title><style>
 *{box-sizing:border-box}body{margin:0;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#f4f3f8;color:#1b1a22}
 header{display:flex;align-items:center;gap:12px;padding:14px 20px;background:#fff;border-bottom:1px solid #e4e2ec;position:sticky;top:0;z-index:2}
 header b{font-weight:800;font-size:18px}header span{color:#77738a;font-size:14px}header nav{margin-left:auto;display:flex;gap:14px;font-size:14px}
@@ -564,7 +573,7 @@ a{color:#5b4bd5}main{max-width:1100px;margin:0 auto;padding:20px}
 .badge{background:#2c2a37;color:#d6d3e0}.b-asteapta{background:#3d2f10;color:#ffd27a}.b-beta{background:#14304f;color:#9cc8ff}.b-platit{background:#123a24;color:#8fe0ae}.b-expirat{background:#4a1c1c;color:#ffaaa5}
 a{color:#a99cff}.acts .pri{background:#6d5ff0;border-color:#6d5ff0}.acts .ok{background:#1f8f47;border-color:#1f8f47}.acts .warn{color:#ffaaa5}.toast{background:#ecebf2;color:#121118}}
 </style></head><body>
-<header><b>allboard</b><span>Panou platformă</span><nav><a href="/">Aplicația</a><a href="/iesi">Ieși</a></nav></header>
+<header><b>allboard</b><span>Dashboard</span><nav><a href="/">Aplicația</a><a href="/iesi">Ieși</a></nav></header>
 <main><div class="kpis" id="k"></div>
 <div class="bar"><div class="tabs" id="tabs"></div><input id="q" type="search" placeholder="Caută firmă, nume, email" aria-label="Caută"></div>
 <div class="err" id="err" role="alert"></div><div class="list" id="list"><div class="empty">Se încarcă…</div></div></main>
@@ -577,7 +586,7 @@ const day=s=>s?s.split('-').reverse().join('.'):'—',ts=t=>t?new Date(t*1000).t
 const plus=(n,unit)=>{const d=new Date(S.today+'T12:00:00');unit==='m'?d.setMonth(d.getMonth()+n):d.setDate(d.getDate()+n);d.setDate(d.getDate()-(unit==='m'?1:0));return d.toISOString().slice(0,10)};
 const soon=r=>r.ok&&r.until&&r.until<=plus(7,'d');
 function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('on'),2200)}
-async function load(){try{const r=await fetch('/api/platforma/conturi',{headers:{'X-Cadru':'1'},cache:'no-store'});if(r.status===401||r.status===404){location.href='/intra';return}
+async function load(){try{const r=await fetch('/api/dashboard/conturi',{headers:{'X-Cadru':'1'},cache:'no-store'});if(r.status===401||r.status===404){location.href='/intra';return}
 const j=await r.json();Object.assign(S,j);$('err').textContent='';render()}catch(e){$('err').textContent='Nu am putut încărca lista. Reîncarcă pagina.'}}
 function render(){const R=S.rows,cnt=f=>R.filter(f).length,mrr=R.filter(r=>r.state==='platit').reduce((a,r)=>a+(S.plans[r.plan]?.[1]||0),0);
 $('k').innerHTML=[['Conturi',R.length],['Așteaptă',cnt(r=>r.state==='asteapta')],['Beta',cnt(r=>r.state==='beta')],['Plătite',cnt(r=>r.state==='platit')],['Expiră în 7 zile',cnt(soon)],['Venit lunar',mrr+' €']]
@@ -601,7 +610,7 @@ ${i.domeniu||i.oameni||tools||i.problema?`<div class="more">${[i.domeniu,i.oamen
 <div class="grp"><select data-a="plan" aria-label="Pachet">${Object.entries(S.plans).map(([k,v])=>`<option value="${k}" ${k===r.plan?'selected':''}>${esc(v[0])}</option>`).join('')}</select>
 ${r.status==='suspendat'?'':'<button class="warn" data-a="suspenda">Suspendă</button>'}</div>
 <div class="note"><input value="${esc(r.note)}" maxlength="2000" placeholder="Notă (doar pentru tine)" aria-label="Notă"><button data-a="nota">Salvează nota</button></div></div></article>`}
-async function act(id,body,msg){try{const r=await fetch('/api/platforma/cont',{method:'POST',headers:{'Content-Type':'application/json','X-Cadru':'1'},body:JSON.stringify(Object.assign({id},body))});
+async function act(id,body,msg){try{const r=await fetch('/api/dashboard/cont',{method:'POST',headers:{'Content-Type':'application/json','X-Cadru':'1'},body:JSON.stringify(Object.assign({id},body))});
 const j=await r.json().catch(()=>({}));if(!r.ok){toast(j.error||'Nu a mers.');return}const i=S.rows.findIndex(x=>x.id===id);if(i>=0)S.rows[i]=j.row;render();toast(msg)}catch(e){toast('Nu există conexiune.')}}
 document.addEventListener('click',ev=>{const t=ev.target.closest('[data-f]');if(t){S.f=t.dataset.f;render();return}
 const b=ev.target.closest('button[data-a]');if(!b)return;const a=b.closest('.acc'),id=a.dataset.id,r=S.rows.find(x=>x.id===id),inp=a.querySelector('input[type=date]');
@@ -882,14 +891,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self.admin():
                 return self.redirect("/")
             return self.send_html(SIGNUP_PAGE.replace("__SITE__", SITE_URL))
-        if path == "/platforma":
+        if path in ("/dashboard", "/platforma"):  # /platforma: adresa veche, duce la cea nouă
             a = self.admin()
             if not a:
                 return self.redirect("/intra")
             if not a["platform"]:
                 return self.not_found()
+            if path == "/platforma":
+                return self.redirect("/dashboard")
             return self.send_html(PLATFORM_PAGE)
-        if path == "/api/platforma/conturi":
+        if path == "/api/dashboard/conturi":
             if not self.platform_admin():
                 return
             return self.platform_list()
@@ -923,7 +934,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.setup_firm()
         if path == "/api/inregistrare":
             return self.signup()
-        if path == "/api/platforma/cont":
+        if path == "/api/dashboard/cont":
             a = self.platform_admin()
             if not a:
                 return
@@ -1263,6 +1274,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             d, _, _ = doc_get(c, tid, "data")
         return d
 
+    def booking_data(self, tid):
+        """Datele pentru pagina de rezervări; cu modulul Calendar debifat, pagina e oprită."""
+        d = self.tenant_data(tid) or {}
+        return d if mod_on(d, "calendar") else dict(d, booking=dict(d.get("booking") or {}, enabled=False))
+
     def member(self, t):
         """(date, colaborator) pentru sesiunea de portal, doar dacă sesiunea e a acestei firme."""
         with db.tx() as c:
@@ -1271,7 +1287,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return None, None
         d = self.tenant_data(t["tid"]) or {}
         m = next((x for x in d.get("team", []) if x.get("id") == s["subject"]), None)
-        if not m or not m.get("auth") or str(m["auth"].get("v")) != s["v"]:
+        if not m or not m.get("auth") or str(m["auth"].get("v")) != s["v"] or not mod_on(d, "echipa"):
             return d, None
         return d, m
 
@@ -1305,12 +1321,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.not_found()
             return self.send_public(page_for("booking", base))
         if rest == "/b/api/config":
-            return self.send_json(200, core.booking_public(self.tenant_data(t["tid"]) or {}))
+            return self.send_json(200, core.booking_public(self.booking_data(t["tid"])))
         if rest == "/b/api/slots":
             if slots_too_many(self.ip()):
                 return self.send_json(429, {"error": "Prea multe cereri. Mai încearcă peste câteva minute."})
             q = urllib.parse.parse_qs(self.path.partition("?")[2])
-            d = self.tenant_data(t["tid"]) or {}
+            d = self.booking_data(t["tid"])
             bt = core.book_type(d, (q.get("type") or [""])[0]) if (d.get("booking") or {}).get("enabled") else None
             if not bt:
                 return self.send_json(404, {"error": "Tipul de programare nu e disponibil"})
@@ -1329,7 +1345,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if mt:
             d = self.tenant_data(t["tid"]) or {}
             m = next((x for x in d.get("team", []) if x.get("icalToken") and hmac.compare_digest(x["icalToken"], mt.group(1)) and x.get("auth")), None)
-            if not m:
+            if not m or not mod_on(d, "echipa"):
                 return self.not_found()
             return self.send_bytes(200, core.ical_for(d, m), "text/calendar; charset=utf-8")
         return self.not_found()
@@ -1354,7 +1370,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 user, pw = str(req.get("user", "")).strip().lower(), str(req.get("pass", ""))
             except Exception:
                 return self.send_json(400, {"error": "Cerere invalidă"})
-            m, err = core.portal_check_login(self.tenant_data(t["tid"]) or {}, user, pw, ip, t["tid"])
+            d = self.tenant_data(t["tid"]) or {}
+            if not mod_on(d, "echipa"):
+                return self.send_json(403, {"error": PORTAL_OFF})
+            m, err = core.portal_check_login(d, user, pw, ip, t["tid"])
             if err:
                 return self.send_json(err[0], {"error": err[1]})
             with db.tx() as c:
@@ -1411,6 +1430,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     d, ver, _ = doc_get(c, t["tid"], "data")
                     if d is None:
                         raise core.BookError(503, "Rezervările nu sunt disponibile acum")
+                    if not mod_on(d, "calendar"):
+                        raise core.BookError(403, "Rezervările online nu sunt active")
                     log, lver, _ = doc_get(c, t["tid"], "bookings")
                     log = log or []
                     reply, wrote = core.book_apply(d, log, req, prep, dt.datetime.now())

@@ -99,6 +99,7 @@ h3{font:600 12.5px/1.3 var(--f-body);margin:0;color:var(--muted);text-transform:
 .panel-h .meta{font-size:13px;color:var(--muted)}
 .grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:20px;align-items:start}
 .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.kpis.k3{grid-template-columns:repeat(3,minmax(0,1fr))}.kpis.k2{grid-template-columns:repeat(2,minmax(0,1fr))}
 .kpi{padding:16px 20px;border-left:1px solid var(--line);display:grid;gap:3px;min-width:0}
 .kpi:first-child{border-left:0}
 .kpi .k{font-size:13px;color:var(--muted)}
@@ -280,6 +281,11 @@ mark.mf{background:var(--accent-soft);color:inherit;border-radius:3px;padding:0 
 .vopt{display:grid;gap:4px;text-align:left;padding:14px 16px;border:1px solid var(--line-strong);border-radius:12px;background:var(--surface);cursor:pointer;font:inherit;color:inherit}
 .vopt span{font-size:13px;color:var(--muted)}.vopt:hover{border-color:var(--fg)}
 .vopt[aria-checked="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:var(--surface-2)}
+.mods{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
+.mod{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border:1px solid var(--line-strong);border-radius:12px;background:var(--surface);cursor:pointer}
+.mod:hover{border-color:var(--fg)}.mod.on{background:var(--surface-2)}.mod.wait{cursor:default;opacity:.7}.mod.wait:hover{border-color:var(--line-strong)}
+.mod input{width:18px;height:18px;margin:1px 0 0;flex:none;accent-color:var(--accent)}
+.mod>span{display:grid;gap:3px;min-width:0}.mod b{display:flex;gap:8px;align-items:center}.mod b svg{width:16px;height:16px;color:var(--muted)}.mod .ds{font-size:13px;color:var(--muted)}.mod .nd{font-size:13px;color:var(--warn)}
 .gearrow{display:grid;grid-template-columns:minmax(0,2fr) 110px minmax(0,1.7fr) 110px;gap:16px;align-items:center;padding:13px 4px;border-top:1px solid var(--line);cursor:pointer}
 .rows>.gearrow:first-child{border-top:0}
 .gearrow:hover .nm{color:var(--accent)}
@@ -562,7 +568,7 @@ select.mini{font-size:12px;padding:3px 6px;width:auto;max-width:220px;border-rad
   .save{margin-top:0;padding:6px 10px}
   .nav{flex-direction:row;overflow-x:auto;gap:4px;scrollbar-width:none}
   .nav .badge{margin-left:4px}
-  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpis,.kpis.k3{grid-template-columns:repeat(2,minmax(0,1fr))}.kpis.k1{grid-template-columns:minmax(0,1fr)}
   .kpi:nth-child(3){border-left:0}
   .kpi:nth-child(n+3){border-top:1px solid var(--line)}
   .prow{grid-template-columns:minmax(0,1fr) auto;gap:8px 12px}
@@ -916,7 +922,7 @@ function freshData(){
   deals:[],projects:[],retainers:[],rates:JSON.parse(JSON.stringify(RATE_DEFAULTS)),shootRates:JSON.parse(JSON.stringify(SHOOT_DEFAULTS)),payHourly:['filmare'],events:[],contracts:[],emails:[],
   tplContracts:JSON.parse(JSON.stringify(DEFAULT_TPL_C)),tplEmails:JSON.parse(JSON.stringify(DEFAULT_TPL_E)),
   invoices:[],payouts:[],expenses:[],gear:[],gearBookings:[],customFields:[],brand:{logo:'',logoDark:'',accent:'',font:'allboard'},
-  booking:null,bookingSeen:[],avail:{},
+  booking:null,bookingSeen:[],avail:{},modules:{},
   rules:{a1:true,a2:true,a3:true,a4:true,a5:true},ruleCfg:JSON.parse(JSON.stringify(RULE_DEFAULTS)),customRules:[],seq:{project:1,contract:1,retainer:1,invoice:1}};
 }
 function migrate(d){
@@ -941,6 +947,8 @@ function migrate(d){
  d.booking=Object.assign(bookingDefaults(d.vertical),d.booking);d.bookingSeen=d.bookingSeen||[];
  /* disponibilitatea colaboratorilor, trecută de ei în portal */
  if(!d.avail||typeof d.avail!=='object'||Array.isArray(d.avail))d.avail={};
+ /* modulele debifate de firmă (doar în cloud): lipsă = bifat */
+ if(!d.modules||typeof d.modules!=='object'||Array.isArray(d.modules))d.modules={};
  (d.team||[]).forEach(m=>{if(!m.payType)m.payType=m.id===d.me?'fix':'proiect';if(m.rate==null)m.rate=0;if(!m.login)m.login=slugLogin(m.name,d.team,m.id)});
  (d.tplContracts||[]).forEach(t=>{if(!t.body.includes('{{client.cui}}'))t.body=t.body.replace('{{client.firma}}, reprezentată de {{client.reprezentant}}','{{client.firma}}, cu sediul în {{client.sediu}}, CUI {{client.cui}}, reprezentată de {{client.reprezentant}}')});
  return d;
@@ -1434,7 +1442,7 @@ function setStage(d,stage){
  const old=d.stage;d.stage=stage;d.stageAt=today();
  addTimeline(d,`Mutat din „${stageName(old)}” în „${stageName(stage)}”`);
  UI.flash=d.id;
- if(stage==='castigat'&&D.rules.a1&&!d.projectId&&!d.retainerId)runA1(d);
+ if(stage==='castigat'&&D.rules.a1&&!d.projectId&&!d.retainerId&&(isAbn(d)||modOn('proiecte')))runA1(d);
  else toast(`${d.company} → ${stageName(stage)}`);
  ruleNotify('stage',d);
  save();render();
@@ -1462,7 +1470,7 @@ function runA1(d){
  if(abn){r=createRetainer(d,{name,team,loc,isNew:true});d.retainerId=r.id}
  else{p=createProject({name,client:d.company,dealId:d.id,team,due:d.deadline||'',deliverables:(d.deliverables||[]).map(t=>({t,d:false,editor:defEditor(team),vtype:guessVtype(t)})),budget:d.value||0,loc,isNew:true});d.projectId=p.id}
  const code=abn?r.code:p.code;
- const rc=ruleCfg('a1');const slot=rc.kickoff?findSlot(team,addWorkdays(today(),rc.kickoffDays),60):null;
+ const rc=Object.assign({},ruleCfg('a1'));if(!modOn('calendar'))rc.kickoff=false;const slot=rc.kickoff?findSlot(team,addWorkdays(today(),rc.kickoffDays),60):null;
  let kick='';
  if(slot){const e={id:uid(),title:`Kickoff: ${d.company}`,type:'intalnire',date:slot.date,start:slot.start,end:slot.end,people:team,loc:'Online',projectId:abn?'':p.id,retainerId:abn?r.id:'',dealId:d.id,notes:'Programat automat după semnarea contractului.',isNew:true};D.events.push(e);kick=`${fmtDay(slot.date)}, ${slot.start}`}
  addTimeline(d,`${abn?'Abonamentul':'Proiectul'} ${code} creat automat${kick?`, kickoff ${kick.toLowerCase()}`:''}`,'auto');
@@ -1476,7 +1484,7 @@ function setPhase(p,phase){
   p.deliveredAt=today();
   p.deliverables.forEach(x=>{if(!x.d){x.d=true;x.doneAt=today()}});
   const d=p.dealId&&deal(p.dealId);
-  if(D.rules.a5&&d)toast(`${p.code} livrat`,['Emailul de livrare e pregătit'],'Automatizare',9000,[{label:ruleMailLabel('a5','Scrie emailul de livrare'),a:'email-deal',id:d.id,tpl:ruleTpl('a5')}]);
+  if(D.rules.a5&&d&&modOn('email'))toast(`${p.code} livrat`,['Emailul de livrare e pregătit'],'Automatizare',9000,[{label:ruleMailLabel('a5','Scrie emailul de livrare'),a:'email-deal',id:d.id,tpl:ruleTpl('a5')}]);
   else toast(`${p.code} marcat ca livrat`);
   if(d)addTimeline(d,`Proiectul ${p.code} a fost livrat`);
  }else toast(`${p.code} → ${PHASES[phaseIdx(phase)].name}`);
@@ -1508,8 +1516,8 @@ function ruleMatches(r){
  return out;
 }
 const ruleDue=r=>ruleMatches(r).filter(x=>!(r.done||{})[x.key]&&(r.action!=='email'||x.d));
-const customRuleAlerts=()=>(D.customRules||[]).filter(r=>r.on).flatMap(r=>ruleDue(r).map(x=>({sev:'info',title:`${r.name}: ${x.who}`,text:r.action==='email'?x.text:((r.text||'').trim()||x.text),btn:r.action==='email'?'Scrie emailul':'Deschide',a:'crule-go',id:r.id,key:x.key,btn2:'Gata',a2:'crule-done'})));
-function ruleNotify(kind,obj){(D.customRules||[]).filter(r=>r.on&&r.when===kind&&!(+r.days)).forEach(r=>{
+const customRuleAlerts=()=>(D.customRules||[]).filter(cruleOn).flatMap(r=>ruleDue(r).map(x=>({sev:'info',title:`${r.name}: ${x.who}`,text:r.action==='email'?x.text:((r.text||'').trim()||x.text),btn:r.action==='email'?'Scrie emailul':'Deschide',a:'crule-go',id:r.id,key:x.key,btn2:'Gata',a2:'crule-done'})));
+function ruleNotify(kind,obj){(D.customRules||[]).filter(r=>cruleOn(r)&&r.when===kind&&!(+r.days)).forEach(r=>{
  const x=ruleDue(r).find(m=>(kind==='stage'?m.d:m.p)===obj);if(!x)return;
  toast(r.name,[r.action==='email'?`Emailul „${tplName(r.tpl)}” e pregătit`:((r.text||'').trim()||'Apare și pe pagina Azi')],'Automatizare',9000,[{label:r.action==='email'?'Scrie emailul':'Deschide',a:'crule-go',id:r.id,key:x.key}])})}
 function ruleWhenSync(id){const c=ruleCfg(id),set=(tid,re,txt)=>{const t=D.tplEmails.find(x=>x.id===tid);if(t&&re.test(t.when||''))t.when=txt};
@@ -1524,7 +1532,7 @@ function ruleFieldHTML(r,f,c){
  return`<div class="field"><label for="${id}">${f.label}</label><select id="${id}" data-rcfg="${r.id}" data-k="${f.k}">${tplOptions(ruleTpl(r.id))}</select></div>`;
 }
 function rulesSettings(){
- const fixed=RULES.map(r=>{const c=ruleCfg(r.id),on=!!D.rules[r.id];return`<div class="rule ${on?'':'off'}"><div><div class="nm">${r.name()}</div><div class="ds" id="rds-${r.id}">${r.ds(c)}</div></div><button class="switch" role="switch" aria-checked="${on}" aria-label="${on?'Oprește':'Pornește'} ${esc(r.name())}" data-a="rule" data-id="${r.id}"></button>${r.fields.length?`<div class="rule-cfg">${r.fields.map(f=>ruleFieldHTML(r,f,c)).join('')}</div>`:''}</div>`}).join('');
+ const fixed=RULES.filter(r=>RULE_MODS[r.id].every(modOn)).map(r=>{const c=ruleCfg(r.id),on=!!D.rules[r.id];return`<div class="rule ${on?'':'off'}"><div><div class="nm">${r.name()}</div><div class="ds" id="rds-${r.id}">${r.ds(c)}</div></div><button class="switch" role="switch" aria-checked="${on}" aria-label="${on?'Oprește':'Pornește'} ${esc(r.name())}" data-a="rule" data-id="${r.id}"></button>${r.fields.length?`<div class="rule-cfg">${r.fields.map(f=>ruleFieldHTML(r,f,c)).join('')}</div>`:''}</div>`}).join('');
  const mine=(D.customRules||[]).map(r=>`<div class="rule ${r.on?'':'off'}"><div><div class="nm">${esc(r.name)}</div><div class="ds">${esc(ruleSentence(r))}</div></div><div class="rule-sw"><button class="icon-btn" data-a="crule-edit" data-id="${r.id}" aria-label="Editează ${esc(r.name)}">${ic('edit')}</button><button class="switch" role="switch" aria-checked="${!!r.on}" aria-label="${r.on?'Oprește':'Pornește'} ${esc(r.name)}" data-a="crule" data-id="${r.id}"></button></div></div>`).join('');
  return`<section class="panel"><h2>Automatizări</h2><p class="muted small">Rulează local, cât timp ai Allboard deschis. Emailurile nu pleacă singure: Allboard le pregătește, iar tu le trimiți din Gmail.</p>
   <div>${fixed}</div></section>
@@ -1539,10 +1547,10 @@ function mRule(m){
  return`<div class="modal-h"><div><p class="eyebrow">Automatizare</p><h2>${m.id?'Editează automatizarea':'Automatizare nouă'}</h2></div><button class="icon-btn" data-a="close-modal" aria-label="Închide">${ic('x')}</button></div>
  <div class="modal-b"><div class="form-grid">
   <div class="field full"><label for="rf-name">Nume</label><input type="text" id="rf-name" data-rf="name" value="${esc(f.name)}" placeholder="ex. Cere feedback după livrare"></div>
-  <div class="field"><label for="rf-when">Când</label><select id="rf-when" data-rf="when">${RULE_WHEN.map(([v,n])=>`<option value="${v}" ${v===w?'selected':''}>${n}</option>`).join('')}</select></div>
+  <div class="field"><label for="rf-when">Când</label><select id="rf-when" data-rf="when">${RULE_WHEN.filter(([v])=>v===w||modOn(WHEN_MOD[v])).map(([v,n])=>`<option value="${v}" ${v===w?'selected':''}>${n}</option>`).join('')}</select></div>
   <div class="field"><label for="rf-target">${tgL}</label><select id="rf-target" data-rf="target">${ruleTargets(w).map(([v,n])=>`<option value="${esc(v)}" ${v===f.target?'selected':''}>${esc(n)}</option>`).join('')}</select></div>
   <div class="field"><label for="rf-days">${daysL}</label><input type="number" id="rf-days" data-rf="days" value="${esc(f.days)}" min="0" max="365"></div>
-  <div class="field"><label for="rf-action">Atunci</label><select id="rf-action" data-rf="action"><option value="email" ${f.action==='email'?'selected':''}>Pregătește un email</option><option value="note" ${f.action!=='email'?'selected':''}>Amintire pe pagina Azi</option></select></div>
+  <div class="field"><label for="rf-action">Atunci</label><select id="rf-action" data-rf="action">${modOn('email')||f.action==='email'?`<option value="email" ${f.action==='email'?'selected':''}>Pregătește un email</option>`:''}<option value="note" ${f.action!=='email'?'selected':''}>Amintire pe pagina Azi</option></select></div>
   ${f.action==='email'?`<div class="field full"><label for="rf-tpl">Template de email</label><select id="rf-tpl" data-rf="tpl">${tplOptions(f.tpl)}</select></div>`:`<div class="field full"><label for="rf-text">Ce să-ți amintească</label><input type="text" id="rf-text" data-rf="text" value="${esc(f.text)}" placeholder="ex. Sună clientul pentru feedback"></div>`}
   <p class="full small" id="rule-prev" style="margin:0">${esc(ruleSentence(f))}</p>
   <p class="full note" style="margin:0">Se aplică de azi înainte, nu și pentru ce s-a întâmplat deja.${f.action==='email'?` Emailul nu pleacă singur: îl trimiți tu din Gmail.${w!=='stage'?' Apare doar dacă '+(w==='phase'?'proiectul':'programarea')+' e '+(w==='phase'?'legat':'legată')+' de un client.':''}`:''}</p>
@@ -1593,8 +1601,8 @@ function getAlerts(){
  const ws=weekStart(t);D.team.forEach(m=>{const h=hoursFor(m.id,ws);if(m.cap&&h>=0.85*m.cap)out.push({sev:'crit',title:`${m.name} are ${fmtH(h)} programate din ${m.cap} h săptămâna asta`,text:'Verifică înainte să programezi altceva',btn:'Vezi echipa',a:'go',view:'echipa'})});
  out.push(...bookingAlerts());
  out.push(...customRuleAlerts());
- out.push(...gearAlerts());
- const o={crit:0,warn:1,info:2};return out.sort((a,b)=>o[a.sev]-o[b.sev]);
+ if(modOn('echipamente'))out.push(...gearAlerts());
+ const o={crit:0,warn:1,info:2};return modAlerts(out).sort((a,b)=>o[a.sev]-o[b.sev]);
 }
 
 /* ---------- financiar: date și calcule ---------- */
@@ -1716,10 +1724,62 @@ function barsHTML(months){
 
 /* ---------- views ---------- */
 const NAV=[['azi','Azi'],['crm','Clienți'],['proiecte','Proiecte'],['calendar','Calendar'],['contracte','Contracte'],['email','Email'],['echipa','Echipă'],['echipamente','Echipamente'],['financiar','Financiar'],['setari','Setări']];
+/* ---------- module: fiecare firmă din cloud bifează ce folosește. Debifarea doar ascunde; datele rămân. ---------- */
+const MODULES=[
+ ['crm','Clienții, ofertele și etapele de vânzare, cu abonamentele lunare.'],
+ ['proiecte','Proiectele, livrabilele, etapele și rundele de revizii.'],
+ ['calendar','Programările echipei și pagina publică de rezervări. Cât e debifat, pagina de rezervări e oprită.'],
+ ['contracte','Contracte generate din template-uri, cu datele clientului.'],
+ ['email','Emailuri pregătite din template-uri, pe care le trimiți din Gmail.'],
+ ['echipa','Încărcarea echipei, deconturile și portalul colaboratorilor. Cât e debifat, colaboratorii nu pot intra în portal.'],
+ ['echipamente','Inventarul și rezervarea echipamentelor pe proiecte.'],
+ ['financiar','Facturi, încasări, plăți și cheltuieli.']];
+const MOD_NEEDS={contracte:['crm'],email:['crm']};
+const modOn=k=>!FS.cloud||!D||!!D.portal||((D.modules||{})[k]!==false&&(MOD_NEEDS[k]||[]).every(modOn));
+const modName=k=>(NAV.find(x=>x[0]===k)||['',k])[1];
+/* acțiunea unui buton → modulele fără care nu are sens; abonamentele se văd și din Clienți, și din Proiecte */
+const MOD_ACTS={deal:['crm'],'new-deal':['crm'],'edit-deal':['crm'],'import-csv':['crm'],
+ project:['proiecte'],'new-project':['proiecte'],'project-from-deal':['proiecte'],'edit-project':['proiecte'],
+ event:['calendar'],'new-event':['calendar'],'edit-event':['calendar'],'meet-deal':['calendar'],'event-project':['calendar'],'event-retainer':['calendar'],'bk-confirm':['calendar'],'bk-refuse':['calendar'],'bk-seen':['calendar'],
+ 'gen-contract':['contracte'],'open-contract':['contracte'],
+ 'email-deal':['email'],'confirm-event':['email','calendar'],'send-contract':['email','contracte'],'inv-email':['email','financiar'],'ret-email':['email'],'bk-mail':['email','calendar'],
+ 'gear-book':['echipamente'],'gear-state':['echipamente'],'gear-state-all':['echipamente'],
+ 'inv-new':['financiar'],'inv-ret':['financiar'],'inv-edit':['financiar'],'inv-spv':['financiar'],'pay-new':['financiar']};
+const retOn=()=>modOn('crm')||modOn('proiecte');
+const actOn=(a,view)=>a==='go'?(!MODULES.some(m=>m[0]===view)||modOn(view)):a==='retainer'?retOn():(MOD_ACTS[a]||[]).every(modOn);
+const SET_TAB_MODS={tplc:['contracte'],tple:['email'],plati:['echipa','financiar'],rezervari:['calendar']};
+const setTabOn=k=>k==='module'?!!FS.cloud:!SET_TAB_MODS[k]||SET_TAB_MODS[k].some(modOn);
+const RULE_MODS={a1:['crm','proiecte'],a2:['crm'],a3:['calendar','email'],a4:['proiecte'],a5:['proiecte','email']};
+const WHEN_MOD={stage:'crm',phase:'proiecte','ev-before':'calendar','ev-after':'calendar'};
+const cruleOn=r=>r.on&&modOn(WHEN_MOD[r.when])&&(r.action!=='email'||modOn('email'));
+/* butoanele și secțiunile (data-mod) modulelor debifate se ascund dintr-un singur loc, oriunde ar apărea: ecran, fișe, ferestre, notificări */
+function renderModCss(){
+ let el=$('#modCss');if(!el){el=document.createElement('style');el.id='modCss';document.head.appendChild(el)}
+ const off=MODULES.map(m=>m[0]).filter(k=>!modOn(k));
+ const sel=off.length?[...off.flatMap(k=>[`[data-mod="${k}"]`,`[data-a="go"][data-view="${k}"]`]),...Object.keys(MOD_ACTS).filter(a=>!actOn(a)).map(a=>`[data-a="${a}"]`),...(retOn()?[]:['[data-a="retainer"]'])]:[];
+ const css=sel.length?`${sel.join(',')}{display:none!important}`:'';if(el.textContent!==css)el.textContent=css;
+}
+/* o alertă rămâne doar dacă butonul ei duce undeva; unde se poate, duce la alt modul bifat */
+function modAlerts(list){return list.map(a=>{
+  if(a.a==='email-deal'&&!modOn('email'))return Object.assign({},a,{a:'deal',btn:'Deschide'});
+  if(a.gear&&a.a==='project'&&!modOn('proiecte'))return Object.assign({},a,{a:'go',id:'',view:'echipamente'});
+  return a}).filter(a=>actOn(a.a,a.view))}
+function modulesPanel(){
+ return`<section class="panel"><h2>Modulele firmei tale</h2><p class="muted small">Bifează ce folosești. Ce debifezi dispare din aplicație pentru toată firma, dar datele rămân și revin când bifezi din nou.</p>
+ <div class="mods">${MODULES.map(([k,ds])=>{const miss=(MOD_NEEDS[k]||[]).filter(n=>!modOn(n)),on=modOn(k);return`<label class="mod ${on?'on':''} ${miss.length?'wait':''}"><input type="checkbox" id="mod-${k}" data-modk="${k}" ${on?'checked':''} ${miss.length?'disabled':''}><span><b>${ic(k)}${modName(k)}</b><span class="ds">${ds}</span>${miss.length?`<span class="nd">Are nevoie de modulul ${miss.map(modName).join(', ')}.</span>`:''}</span></label>`}).join('')}</div>
+ <p class="note">Paginile Azi și Setări rămân mereu.</p></section>`;
+}
+function setModule(k,on){
+ D.modules=D.modules||{};if(on)delete D.modules[k];else D.modules[k]=false;
+ save();render();const i=document.getElementById('mod-'+k);if(i)i.focus();
+ const dep=Object.keys(MOD_NEEDS).filter(x=>MOD_NEEDS[x].includes(k)&&D.modules[x]!==false).map(modName);
+ toast(`${modName(k)}: ${on?'modul pornit':'modul oprit'}`,on?(dep.length?[`Revin și: ${dep.join(', ')}`]:null):['Datele rămân salvate',...(dep.length?[`Se opresc și: ${dep.join(', ')}`]:[]),...(k==='calendar'&&D.booking&&D.booking.enabled?['Pagina de rezervări e oprită']:[]),...(k==='echipa'&&D.team.some(m=>m.auth)?['Colaboratorii nu mai pot intra în portal']:[])]);
+}
 function renderNav(){
+ renderModCss();
  renderBrand();
  const n=getAlerts().length;
- $('#nav').innerHTML=NAV.map(([id,nm])=>`<button data-a="go" data-view="${id}" ${UI.view===id?'aria-current="page"':''}>${ic(id==='azi'?'azi':id)}${nm}${id==='azi'&&n?`<span class="badge">${n}</span>`:''}</button>`).join('');
+ $('#nav').innerHTML=NAV.filter(([id])=>actOn('go',id)).map(([id,nm])=>`<button data-a="go" data-view="${id}" ${UI.view===id?'aria-current="page"':''}>${ic(id==='azi'?'azi':id)}${nm}${id==='azi'&&n?`<span class="badge">${n}</span>`:''}</button>`).join('');
  const s=D.studio;$('#studioBox').innerHTML=`<b>${esc(s.nume)}</b><span>${esc(D.locations.join(' · '))} · ${D.team.length} oameni</span>`;
 }
 function eventRow(e,showDay){const t=ET[e.type];return`<div class="row clickable" data-a="event" data-id="${e.id}"><span class="t">${showDay?`${DOW[dow(e.date)]} `:''}${e.start}</span><div class="grow"><div class="ti">${esc(e.title)}</div><div class="meta">${e.start}–${e.end} · ${esc(e.loc)}</div></div><span class="chip ${t.c}">${t.name}</span>${avs(e.people,'sm')}</div>`}
@@ -1737,27 +1797,27 @@ function vAzi(){
  const alerts=getAlerts();
  const sv=STAGES.map(s=>({s,v:D.deals.filter(d=>d.stage===s.id).reduce((a,d)=>a+dealValue(d),0),n:D.deals.filter(d=>d.stage===s.id).length}));
  const mx=Math.max(...sv.map(x=>x.v),1);
- const steps=[[!!D.verticalChosen,'Alege tipul de business: creativ sau evenimente','setari'],[!!D.studio.firma,'Completează datele firmei pentru contracte','setari'],[D.team.every(m=>m.loc),'Verifică echipa și orașul fiecăruia','setari'],[D.deals.length>0,'Adaugă primul client sau importă-i dintr-un CSV','crm'],[D.events.length>0,W('firstShoot'),'calendar']];
+ const steps=[[!!D.verticalChosen,'Alege tipul de business: creativ sau evenimente','setari'],[!!D.studio.firma,'Completează datele firmei pentru contracte','setari'],[D.team.every(m=>m.loc),'Verifică echipa și orașul fiecăruia','setari'],...(modOn('crm')?[[D.deals.length>0,'Adaugă primul client sau importă-i dintr-un CSV','crm']]:[]),...(modOn('calendar')?[[D.events.length>0,W('firstShoot'),'calendar']]:[])];
  const h=new Date().getHours();const hi=h<12?'Bună dimineața':h<18?'Bună ziua':'Bună seara';
  const me=person(D.me);
+ const kpis=[
+  (modOn('crm'))&&`<div class="kpi"><span class="k">Pipeline deschis</span><span class="v">${fmtMoney(open.reduce((a,d)=>a+dealValue(d),0))}</span><span class="n">${open.length} oportunități active</span></div>`,
+  (modOn('crm')||modOn('financiar'))&&`<div class="kpi"><span class="k">Venit lunar din abonamente</span><span class="v">${fmtMoney(activeRet.reduce((a,r)=>a+(+r.fee||0),0))}</span><span class="n">${activeRet.length===1?'1 abonament activ':`${activeRet.length} abonamente active`}${pend.length&&modOn('contracte')?` · ${pend.length} contracte de semnat`:''}</span></div>`,
+  (modOn('proiecte'))&&`<div class="kpi"><span class="k">Proiecte în lucru</span><span class="v">${act.length}</span><span class="n">${act.filter(p=>p.due&&diffDays(t,p.due)<=7).length} cu livrare în 7 zile</span></div>`,
+  (modOn('calendar'))&&`<div class="kpi"><span class="k">Ore programate</span><span class="v">${fmtH(hrs)}</span><span class="n">${cap?Math.round(hrs/cap*100):0}% din capacitatea săptămânii</span></div>`].filter(Boolean);
  return`
- <header class="page-h"><div><p class="eyebrow">${esc(fmtDay(t))} ${new Date().getFullYear()}</p><h1>${hi}${me?`, ${esc(me.name.split(' ')[0])}`:''}</h1><p class="sub">${todayEv.length?`${todayEv.length===1?'O programare':`${todayEv.length} programări`} azi`:'Nicio programare azi'}${alerts.length?`, ${alerts.length} lucruri care cer atenție.`:'.'}</p></div>
+ <header class="page-h"><div><p class="eyebrow">${esc(fmtDay(t))} ${new Date().getFullYear()}</p><h1>${hi}${me?`, ${esc(me.name.split(' ')[0])}`:''}</h1><p class="sub">${modOn('calendar')?`${todayEv.length?`${todayEv.length===1?'O programare':`${todayEv.length} programări`} azi`:'Nicio programare azi'}${alerts.length?`, ${alerts.length} lucruri care cer atenție.`:'.'}`:alerts.length?`${alerts.length} lucruri care cer atenție.`:'Totul e la zi.'}</p></div>
  <div class="actions"><button class="btn" data-a="new-event">${ic('calendar')}Programare</button><button class="btn primary" data-a="new-deal">${ic('plus')}Client nou</button></div></header>
  ${steps.some(s=>!s[0])?`<section class="panel"><div class="panel-h"><h2>Primii pași</h2><span class="meta">${steps.filter(s=>s[0]).length} din ${steps.length}</span></div><div class="steps">${steps.map((s,i)=>`<div class="step ${s[0]?'done':''}"><span class="n">${s[0]?'✓':i+1}</span><span class="grow">${s[1]}</span>${s[0]?'':`<button class="btn sm" data-a="go" data-view="${s[2]}">Deschide</button>`}</div>`).join('')}</div></section>`:''}
- <section class="kpis" aria-label="Indicatori">
-  <div class="kpi"><span class="k">Pipeline deschis</span><span class="v">${fmtMoney(open.reduce((a,d)=>a+dealValue(d),0))}</span><span class="n">${open.length} oportunități active</span></div>
-  <div class="kpi"><span class="k">Venit lunar din abonamente</span><span class="v">${fmtMoney(activeRet.reduce((a,r)=>a+(+r.fee||0),0))}</span><span class="n">${activeRet.length===1?'1 abonament activ':`${activeRet.length} abonamente active`}${pend.length?` · ${pend.length} contracte de semnat`:''}</span></div>
-  <div class="kpi"><span class="k">Proiecte în lucru</span><span class="v">${act.length}</span><span class="n">${act.filter(p=>p.due&&diffDays(t,p.due)<=7).length} cu livrare în 7 zile</span></div>
-  <div class="kpi"><span class="k">Ore programate</span><span class="v">${fmtH(hrs)}</span><span class="n">${cap?Math.round(hrs/cap*100):0}% din capacitatea săptămânii</span></div>
- </section>
+ ${kpis.length?`<section class="kpis k${kpis.length}" aria-label="Indicatori">${kpis.join('')}</section>`:''}
  <div class="grid-2">
-  <section class="panel"><div class="panel-h"><h2>Azi</h2><button class="btn ghost sm" data-a="go" data-view="calendar">Calendar</button></div>
+  <section class="panel" data-mod="calendar"><div class="panel-h"><h2>Azi</h2><button class="btn ghost sm" data-a="go" data-view="calendar">Calendar</button></div>
    <div class="rows">${todayEv.map(e=>eventRow(e)).join('')||'<p class="empty">Nicio programare azi.</p>'}</div>
    ${nextEv.length?`<h3 style="margin-top:6px">Următoarele 7 zile</h3><div class="rows">${nextEv.map(e=>eventRow(e,true)).join('')}</div>`:''}</section>
   <section class="panel"><div class="panel-h"><h2>Cer atenție</h2><span class="meta">${alerts.length}</span></div>
    <div class="rows">${alertRows(alerts)||'<p class="empty">Totul e la zi.</p>'}</div></section>
  </div>
- ${D.deals.length?`<section class="panel"><div class="panel-h"><h2>Pipeline pe etape</h2><button class="btn ghost sm" data-a="go" data-view="crm">Clienți</button></div>
+ ${D.deals.length?`<section class="panel" data-mod="crm"><div class="panel-h"><h2>Pipeline pe etape</h2><button class="btn ghost sm" data-a="go" data-view="crm">Clienți</button></div>
   <div class="pbars">${sv.map(x=>`<div class="pbar"><span>${x.s.name} <span class="faint">· ${x.n}</span></span><div class="track"><div class="fill ${x.s.id==='castigat'?'won':x.s.id==='pierdut'?'lost':''}" style="width:${x.v/mx*100}%"></div></div><span class="money">${fmtMoney(x.v)}</span></div>`).join('')}</div></section>`:''}`;
 }
 
@@ -1954,19 +2014,20 @@ function vEchipa(){
  <div class="team">${D.team.map(m=>{const h=hoursFor(m.id,ws);const pr=D.projects.filter(p=>p.team.includes(m.id)&&p.phase!=='livrat');const rr=(D.retainers||[]).filter(r=>r.status==='activ'&&r.team.includes(m.id));const pct=m.cap?Math.min(h/m.cap*100,100):0;
   return`<article class="tcard"><div class="hd">${av(m.id,'lg')}<div><div class="nm">${esc(m.name)}${m.id===D.me?' <span class="faint" style="font:400 13px var(--f-body)">(tu)</span>':''}</div><div class="rl">${esc(m.role||'')}</div></div></div>
   <div class="actions">${m.loc?`<span class="chip plain line">${esc(m.loc)}</span>`:'<span class="chip warn">Oraș nesetat</span>'}</div>
-  <div class="load"><div class="top"><span>Ore programate</span><span class="mono">${fmtH(h)} / ${m.cap||0} h</span></div><div class="track"><div class="fill ${pct>=85?'hi':''}" style="width:${pct}%"></div></div></div>
-  <div class="week">${days.map((day,i)=>{const dh=hoursFor(m.id,ws,day);const film=D.events.some(e=>e.date===day&&e.type==='filmare'&&e.people.includes(m.id));return`<div title="${DOWL[i]}: ${fmtH(dh)}"><i class="${film?'f':''}" style="height:${Math.min(dh/10,1)*40}px"></i><span>${DOW[i].charAt(0)}</span></div>`}).join('')}</div>
+  <div class="load" data-mod="calendar"><div class="top"><span>Ore programate</span><span class="mono">${fmtH(h)} / ${m.cap||0} h</span></div><div class="track"><div class="fill ${pct>=85?'hi':''}" style="width:${pct}%"></div></div></div>
+  <div class="week" data-mod="calendar">${days.map((day,i)=>{const dh=hoursFor(m.id,ws,day);const film=D.events.some(e=>e.date===day&&e.type==='filmare'&&e.people.includes(m.id));return`<div title="${DOWL[i]}: ${fmtH(dh)}"><i class="${film?'f':''}" style="height:${Math.min(dh/10,1)*40}px"></i><span>${DOW[i].charAt(0)}</span></div>`}).join('')}</div>
   ${m.id!==D.me?availCardHTML(m,ws):''}
   ${m.id!==D.me?(()=>{const st=statement(m.id,cm);return`<div class="paybox"><div><span class="small muted">${m.payType==='fix'?`Sumă fixă · ${esc(MONL[+cm.slice(5)-1])}`:m.payType==='retainer'?`Retainer · ${esc(MONL[+cm.slice(5)-1])}`:`De facturat în ${esc(MONL[+cm.slice(5)-1])}`}</span><b>${m.payType==='fix'?`${fmtH(st.hTot)} · ${st.vCnt} ${W('items')}`:fmtMoney(st.total)}</b>${m.payType==='retainer'?`<span class="small muted">${st.incH==null?fmtH(st.hTot):`${fmtH(st.hTot)} / ${st.incH} h incluse`} · ${st.incV==null?`${st.vCnt} ${W('items')}`:`${st.vCnt} / ${st.incV} ${W('items')} incluse`}${st.extraH+st.extraV?` · <span style="color:var(--warn)">${fmtMoney(st.extraH+st.extraV)} extra</span>`:''}</span>`:''}</div><button class="btn sm" data-a="statement" data-id="${m.id}">Decont</button></div>`})():''}
   ${m.id!==D.me?`<div class="actions"><span class="small ${m.auth?'':'muted'}">${m.auth?`Portal: <b>${esc(m.login)}</b>`:'Fără acces la portal'}</span><button class="btn ghost sm" data-a="access" data-id="${m.id}">${m.auth?'Acces':'Dă acces'}</button></div>`:''}
-  <div class="sec"><h3>Proiecte active</h3>${pr.map(p=>`<div class="row clickable" data-a="project" data-id="${p.id}" style="padding:6px 0;border:0"><span class="grow ti">${esc(p.name)}</span><span class="chip plain">${PHASES[phaseIdx(p.phase)].name}</span></div>`).join('')}${rr.map(r=>`<div class="row clickable" data-a="retainer" data-id="${r.id}" style="padding:6px 0;border:0"><span class="grow ti">${esc(r.client)}</span><span class="chip meet plain">Abonament</span></div>`).join('')}${pr.length||rr.length?'':'<span class="muted small">Niciun proiect activ</span>'}</div>
+  <div class="sec" data-mod="proiecte"><h3>Proiecte active</h3>${pr.map(p=>`<div class="row clickable" data-a="project" data-id="${p.id}" style="padding:6px 0;border:0"><span class="grow ti">${esc(p.name)}</span><span class="chip plain">${PHASES[phaseIdx(p.phase)].name}</span></div>`).join('')}${rr.map(r=>`<div class="row clickable" data-a="retainer" data-id="${r.id}" style="padding:6px 0;border:0"><span class="grow ti">${esc(r.client)}</span><span class="chip meet plain">Abonament</span></div>`).join('')}${pr.length||rr.length?'':'<span class="muted small">Niciun proiect activ</span>'}</div>
   </article>`}).join('')}</div>`;
 }
 
 function vSetari(){
- const tab=UI.setTab;const s=D.studio;
- const tabs=[['studio','Firmă'],['brand','Brand'],['echipa','Echipă și orașe'],['tplc','Template-uri contracte'],['tple','Template-uri email'],['plati','Plăți colaboratori'],['rezervari','Pagina de rezervări'],['auto','Automatizări'],['date','Date și backup']];
+ const tab=UI.setTab=setTabOn(UI.setTab)?UI.setTab:'studio';const s=D.studio;
+ const tabs=[['studio','Firmă'],['module','Module'],['brand','Brand'],['echipa','Echipă și orașe'],['tplc','Template-uri contracte'],['tple','Template-uri email'],['plati','Plăți colaboratori'],['rezervari','Pagina de rezervări'],['auto','Automatizări'],['date','Date și backup']].filter(([k])=>setTabOn(k));
  let body='';
+ if(tab==='module')body=modulesPanel();
  if(tab==='studio'){
   const F=(k,l,ph,full)=>`<div class="field ${full?'full':''}"><label for="st-${k}">${l}</label><input type="text" id="st-${k}" data-set="${k}" value="${esc(s[k]||'')}" placeholder="${esc(ph||'')}"></div>`;
   body=`${verticalPanel()}<section class="panel"><h2>Datele firmei</h2><p class="muted small">Apar în contracte și în semnătura emailurilor.</p><div class="form-grid">
@@ -2339,12 +2400,12 @@ function dDeal(d){
  return`<div class="drawer-h"><div><p class="eyebrow">${stageName(d.stage)}</p><h2 style="font-size:22px">${esc(d.company)}</h2>${d.service?`<p class="muted" style="font-size:14px;margin-top:2px">${esc(d.service)}</p>`:''}</div><div class="actions"><button class="icon-btn" data-a="edit-deal" data-id="${d.id}" aria-label="Editează">${ic('edit')}</button><button class="icon-btn" data-a="close-drawer" aria-label="Închide">${ic('x')}</button></div></div>
  <div class="drawer-b">
   <div class="actions"><button class="btn primary sm" data-a="gen-contract" data-id="${d.id}">${ic('contracte')}Contract</button><button class="btn sm" data-a="email-deal" data-id="${d.id}" data-tpl="${d.stage==='oferta'?ruleTpl('a2'):''}">${ic('email')}Email</button><button class="btn sm" data-a="meet-deal" data-id="${d.id}">${ic('calendar')}Programează</button>${d.retainerId&&ret(d.retainerId)?`<button class="btn sm" data-a="retainer" data-id="${d.retainerId}">${ic('proiecte')}Abonament</button>`:!p&&!isAbn(d)?`<button class="btn sm" data-a="project-from-deal" data-id="${d.id}">${ic('proiecte')}Proiect</button>`:''}</div>
-  <div class="sec"><h3>Etapă</h3><div class="seg">${STAGES.map(s=>`<button data-a="stage" data-id="${d.id}" data-stage="${s.id}" aria-pressed="${d.stage===s.id}">${s.name}</button>`).join('')}</div>${D.rules.a1&&!p&&d.stage!=='castigat'?`<p class="note">La „Contract semnat” se creează automat proiectul${ruleCfg('a1').kickoff?' și kickoff-ul':''}.</p>`:''}</div>
-  <dl class="kv sec">${d.cui?`<dt>CUI</dt><dd class="mono" style="font-size:13px">${esc(d.cui)}${d.anaf?` · ${d.anaf.tva?'plătitor TVA':'neplătitor TVA'}${d.anaf.inactiv?' · <span style="color:var(--rec)">inactiv</span>':''}`:''}</dd>`:''}${d.regcom?`<dt>Reg. Com.</dt><dd class="mono" style="font-size:13px">${esc(d.regcom)}</dd>`:''}${d.address?`<dt>Sediu</dt><dd>${esc(d.address)}</dd>`:''}<dt>Tip</dt><dd>${isAbn(d)?`Abonament lunar${d.startDate?`, din ${fmtLong(d.startDate)}`:''}${(+d.months)?`, minim ${+d.months} luni`:''}`:'Proiect'}</dd><dt>Valoare</dt><dd class="money" style="font-size:14px">${dealMoney(d)}</dd><dt>Contact</dt><dd>${esc(d.contact||'—')}</dd><dt>Email</dt><dd class="mono" style="font-size:13px">${esc(d.email||'—')}</dd><dt>Telefon</dt><dd class="mono" style="font-size:13px">${esc(d.phone||'—')}</dd><dt>Oraș</dt><dd>${esc(d.city||'—')}</dd><dt>Sursă</dt><dd>${esc(d.source||'—')}</dd><dt>${W('dealDueL')}</dt><dd>${d.deadline?fmtLong(d.deadline):'—'}</dd>${p?`<dt>Proiect</dt><dd><button class="btn sm" data-a="project" data-id="${p.id}">${esc(p.code)}</button></dd>`:''}</dl>
+  <div class="sec"><h3>Etapă</h3><div class="seg">${STAGES.map(s=>`<button data-a="stage" data-id="${d.id}" data-stage="${s.id}" aria-pressed="${d.stage===s.id}">${s.name}</button>`).join('')}</div>${D.rules.a1&&!p&&d.stage!=='castigat'&&(isAbn(d)||modOn('proiecte'))?`<p class="note">La „Contract semnat” se creează automat proiectul${ruleCfg('a1').kickoff&&modOn('calendar')?' și kickoff-ul':''}.</p>`:''}</div>
+  <dl class="kv sec">${d.cui?`<dt>CUI</dt><dd class="mono" style="font-size:13px">${esc(d.cui)}${d.anaf?` · ${d.anaf.tva?'plătitor TVA':'neplătitor TVA'}${d.anaf.inactiv?' · <span style="color:var(--rec)">inactiv</span>':''}`:''}</dd>`:''}${d.regcom?`<dt>Reg. Com.</dt><dd class="mono" style="font-size:13px">${esc(d.regcom)}</dd>`:''}${d.address?`<dt>Sediu</dt><dd>${esc(d.address)}</dd>`:''}<dt>Tip</dt><dd>${isAbn(d)?`Abonament lunar${d.startDate?`, din ${fmtLong(d.startDate)}`:''}${(+d.months)?`, minim ${+d.months} luni`:''}`:'Proiect'}</dd><dt>Valoare</dt><dd class="money" style="font-size:14px">${dealMoney(d)}</dd><dt>Contact</dt><dd>${esc(d.contact||'—')}</dd><dt>Email</dt><dd class="mono" style="font-size:13px">${esc(d.email||'—')}</dd><dt>Telefon</dt><dd class="mono" style="font-size:13px">${esc(d.phone||'—')}</dd><dt>Oraș</dt><dd>${esc(d.city||'—')}</dd><dt>Sursă</dt><dd>${esc(d.source||'—')}</dd><dt>${W('dealDueL')}</dt><dd>${d.deadline?fmtLong(d.deadline):'—'}</dd>${p&&modOn('proiecte')?`<dt>Proiect</dt><dd><button class="btn sm" data-a="project" data-id="${p.id}">${esc(p.code)}</button></dd>`:''}</dl>
   ${(d.deliverables||[]).length?`<div class="sec"><h3>Livrabile</h3><ul style="margin:0;padding-left:18px;display:grid;gap:3px;font-size:14px">${d.deliverables.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:''}
   ${d.notes?`<div class="sec"><h3>Note</h3><p style="font-size:14px;white-space:pre-wrap">${esc(d.notes)}</p></div>`:''}
-  ${evs.length?`<div class="sec"><h3>Programări viitoare</h3><div class="rows">${evs.map(e=>eventRow(e,true)).join('')}</div></div>`:''}
-  ${cs.length?`<div class="sec"><h3>Contracte</h3><div class="rows">${cs.map(c=>`<div class="row clickable" data-a="open-contract" data-id="${c.id}"><span class="grow ti"><span class="mono">${esc(c.number)}</span> · ${esc(c.tplName||'')}</span>${contractStatus(c)}</div>`).join('')}</div></div>`:''}
+  ${evs.length?`<div class="sec" data-mod="calendar"><h3>Programări viitoare</h3><div class="rows">${evs.map(e=>eventRow(e,true)).join('')}</div></div>`:''}
+  ${cs.length?`<div class="sec" data-mod="contracte"><h3>Contracte</h3><div class="rows">${cs.map(c=>`<div class="row clickable" data-a="open-contract" data-id="${c.id}"><span class="grow ti"><span class="mono">${esc(c.number)}</span> · ${esc(c.tplName||'')}</span>${contractStatus(c)}</div>`).join('')}</div></div>`:''}
   <div class="sec"><h3>Istoric</h3><div class="notebox"><input type="text" id="note-in" placeholder="Adaugă o notă: apel, întâlnire, decizie…" aria-label="Notă nouă"><button class="btn sm" data-a="add-note" data-id="${d.id}">Adaugă</button></div>
    <div class="tl">${(d.timeline||[]).map(t=>`<div class="${t.kind||''}"><time>${fmtStamp(t.at)}</time>${esc(t.text)}</div>`).join('')}</div></div>
  </div>`;
@@ -2355,15 +2416,15 @@ function dProject(p){
  <div class="drawer-b">
   <div class="sec"><div class="stepper">${PHASES.map((ph,k)=>`<button class="${k<=i?'on':''} ${k===i?'cur':''}" data-a="phase-set" data-id="${p.id}" data-phase="${ph.id}" title="Mută în ${ph.name}">${ph.name}</button>`).join('')}</div>
    ${i<4?`<div><button class="btn primary sm" data-a="phase-next" data-id="${p.id}">Mută în ${PHASES[i+1].name}${ic('arrow')}</button></div>`:`<p class="muted" style="font-size:14px">Livrat${p.deliveredAt?` pe ${fmtDot(p.deliveredAt)}`:''}.</p>`}</div>
-  <dl class="kv sec"><dt>Termen</dt><dd>${p.due?`${fmtLong(p.due)} <span class="muted">· ${p.phase==='livrat'?'livrat':dueLabel(p.due)}</span>`:'—'}</dd><dt>Buget</dt><dd class="money" style="font-size:14px">${fmtMoney(p.budget)}</dd><dt>Revizii</dt><dd><span class="mono">${p.rev.used} din ${p.rev.max} incluse</span> ${p.phase!=='livrat'?`<button class="btn ghost sm" data-a="rev-add" data-id="${p.id}">+ rundă</button>${p.rev.used?`<button class="btn ghost sm" data-a="rev-sub" data-id="${p.id}">−</button>`:''}`:''}</dd>${d?`<dt>Client</dt><dd><button class="btn sm" data-a="deal" data-id="${d.id}">${esc(d.company)}</button></dd>`:''}</dl>
-  ${(()=>{const b=projBudget(p),done=projInvoiced(p.id),il=(D.invoices||[]).filter(x=>x.source&&x.source.type==='project'&&x.source.id===p.id);return`<div class="sec"><h3>Facturare</h3><p class="small">${b?`Facturat ${fmtMoney(done)} din ${fmtMoney(b)}${noTva(', fără TVA')}`:'Proiectul nu are buget setat.'}</p>${il.length?`<div class="rows">${il.map(x=>`<div class="row clickable" data-a="inv-edit" data-id="${x.id}" style="padding:6px 0"><span class="t">${esc(invCode(x))}</span><span class="grow small muted">${fmtDate(x.date)}</span><span class="money">${fmtMoney(invTotals(x).total)}</span>${invChip(x)}</div>`).join('')}</div>`:''}${!b||done<b-0.5?`<div><button class="btn sm" data-a="inv-new" data-type="project" data-id="${p.id}">${ic('financiar')}Emite factura</button></div>`:''}</div>`})()}
+  <dl class="kv sec"><dt>Termen</dt><dd>${p.due?`${fmtLong(p.due)} <span class="muted">· ${p.phase==='livrat'?'livrat':dueLabel(p.due)}</span>`:'—'}</dd><dt>Buget</dt><dd class="money" style="font-size:14px">${fmtMoney(p.budget)}</dd><dt>Revizii</dt><dd><span class="mono">${p.rev.used} din ${p.rev.max} incluse</span> ${p.phase!=='livrat'?`<button class="btn ghost sm" data-a="rev-add" data-id="${p.id}">+ rundă</button>${p.rev.used?`<button class="btn ghost sm" data-a="rev-sub" data-id="${p.id}">−</button>`:''}`:''}</dd>${d&&modOn('crm')?`<dt>Client</dt><dd><button class="btn sm" data-a="deal" data-id="${d.id}">${esc(d.company)}</button></dd>`:''}</dl>
+  ${(()=>{const b=projBudget(p),done=projInvoiced(p.id),il=(D.invoices||[]).filter(x=>x.source&&x.source.type==='project'&&x.source.id===p.id);return`<div class="sec" data-mod="financiar"><h3>Facturare</h3><p class="small">${b?`Facturat ${fmtMoney(done)} din ${fmtMoney(b)}${noTva(', fără TVA')}`:'Proiectul nu are buget setat.'}</p>${il.length?`<div class="rows">${il.map(x=>`<div class="row clickable" data-a="inv-edit" data-id="${x.id}" style="padding:6px 0"><span class="t">${esc(invCode(x))}</span><span class="grow small muted">${fmtDate(x.date)}</span><span class="money">${fmtMoney(invTotals(x).total)}</span>${invChip(x)}</div>`).join('')}</div>`:''}${!b||done<b-0.5?`<div><button class="btn sm" data-a="inv-new" data-type="project" data-id="${p.id}">${ic('financiar')}Emite factura</button></div>`:''}</div>`})()}
   <div class="sec"><h3>Livrabile</h3><div class="checks">${p.deliverables.map((x,k)=>`<div class="dlv"><button class="check ${x.d?'done':''}" data-a="deliv" data-id="${p.id}" data-i="${k}" aria-pressed="${x.d}"><span class="box">${ic('check')}</span><span>${esc(x.t)}${x.d&&x.doneAt?` <span class="faint small">· gata ${fmtDate(x.doneAt)}</span>`:''}</span></button><div class="dlv-meta">${edSel(x.editor,`data-c="deliv-ed" data-id="${p.id}" data-i="${k}"`)}${vtSel(x.vtype,`data-c="deliv-vt" data-id="${p.id}" data-i="${k}"`)}</div></div>`).join('')||'<p class="muted small">Niciun livrabil.</p>'}</div>
    <p class="note">${W('delivNote')}</p>
    <div class="notebox"><input type="text" id="deliv-in" placeholder="Livrabil nou" aria-label="Livrabil nou"><button class="btn sm" data-a="deliv-add" data-id="${p.id}">Adaugă</button></div></div>
   <div class="sec"><h3>Echipă</h3>${p.team.map(t=>{const m=person(t);return`<div class="team-line">${av(t)}<div class="grow"><div>${esc(m?m.name:'Fost membru')}</div><div class="muted" style="font-size:13px">${esc(m?m.role:'')} · ${fmtH(hoursFor(t,ws))} săptămâna asta</div></div><button class="icon-btn" data-a="team-rm" data-id="${p.id}" data-p="${t}" aria-label="Scoate din proiect">${ic('x')}</button></div>`}).join('')||'<p class="muted small">Nimeni atribuit.</p>'}
    ${free.length?`<select data-c="team-add" data-id="${p.id}" aria-label="Adaugă în echipă"><option value="">Adaugă pe cineva în proiect…</option>${free.map(t=>`<option value="${t.id}">${esc(t.name)}${t.loc?` · ${esc(t.loc)}`:''} · ${fmtH(hoursFor(t.id,ws))} săptămâna asta</option>`).join('')}</select>`:''}</div>
   ${projGearHTML(p)}
-  <div class="sec"><h3>În calendar</h3>${evs.length?`<div class="rows">${evs.map(e=>`<div class="row clickable" data-a="event" data-id="${e.id}"><span class="t">${fmtDate(e.date)} ${e.start}</span><span class="grow ti">${esc(e.title)}</span><span class="chip ${ET[e.type].c}">${ET[e.type].name}</span></div>`).join('')}</div>`:'<p class="muted small">Nimic programat.</p>'}
+  <div class="sec" data-mod="calendar"><h3>În calendar</h3>${evs.length?`<div class="rows">${evs.map(e=>`<div class="row clickable" data-a="event" data-id="${e.id}"><span class="t">${fmtDate(e.date)} ${e.start}</span><span class="grow ti">${esc(e.title)}</span><span class="chip ${ET[e.type].c}">${ET[e.type].name}</span></div>`).join('')}</div>`:'<p class="muted small">Nimic programat.</p>'}
    <div><button class="btn sm" data-a="event-project" data-id="${p.id}">${ic('plus')}Programează pentru proiect</button></div></div>
   ${p.notes?`<div class="sec"><h3>Note</h3><p style="font-size:14px;white-space:pre-wrap">${esc(p.notes)}</p></div>`:''}
  </div>`;
@@ -2372,7 +2433,7 @@ function dEvent(e){
  const t=ET[e.type];const p=e.projectId&&proj(e.projectId);const d=dealOf(e);
  return`<div class="drawer-h"><div><p class="eyebrow">${t.name} · ${esc(fmtDay(e.date))}</p><h2 style="font-size:22px">${esc(e.title)}</h2></div><div class="actions"><button class="icon-btn" data-a="edit-event" data-id="${e.id}" aria-label="Editează">${ic('edit')}</button><button class="icon-btn" data-a="close-drawer" aria-label="Închide">${ic('x')}</button></div></div>
  <div class="drawer-b">
-  <dl class="kv"><dt>Interval</dt><dd class="mono">${e.start}–${e.end}</dd>${(D.payHourly||['filmare']).includes(e.type)?`<dt>${W('stTypeKv')}</dt><dd>${e.shootType?`${esc(shootName(e.shootType))} · ${fmtMoney(shootRate(e.shootType))}/oră`:'<span style="color:var(--warn)">Nesetat. Alege-l din Editează, ca orele să intre corect în decont.</span>'}</dd>`:''}<dt>Locație</dt><dd>${esc(e.loc)}</dd>${p?`<dt>Proiect</dt><dd><button class="btn sm" data-a="project" data-id="${p.id}">${esc(p.code)} · ${esc(p.client)}</button></dd>`:''}${e.retainerId&&ret(e.retainerId)?`<dt>Abonament</dt><dd><button class="btn sm" data-a="retainer" data-id="${e.retainerId}" data-month="${monthKey(e.date)}">${esc(ret(e.retainerId).code)} · ${esc(ret(e.retainerId).client)}</button></dd>`:''}${d?`<dt>Client</dt><dd><button class="btn sm" data-a="deal" data-id="${d.id}">${esc(d.company)}</button></dd>`:''}${e.type==='filmare'&&d?`<dt>Confirmare</dt><dd>${e.confirmSent?'<span class="chip ship">Trimisă</span>':'<span class="chip warn">Netrimisă</span>'}</dd>`:''}</dl>
+  <dl class="kv"><dt>Interval</dt><dd class="mono">${e.start}–${e.end}</dd>${(D.payHourly||['filmare']).includes(e.type)?`<dt>${W('stTypeKv')}</dt><dd>${e.shootType?`${esc(shootName(e.shootType))} · ${fmtMoney(shootRate(e.shootType))}/oră`:'<span style="color:var(--warn)">Nesetat. Alege-l din Editează, ca orele să intre corect în decont.</span>'}</dd>`:''}<dt>Locație</dt><dd>${esc(e.loc)}</dd>${p&&modOn('proiecte')?`<dt>Proiect</dt><dd><button class="btn sm" data-a="project" data-id="${p.id}">${esc(p.code)} · ${esc(p.client)}</button></dd>`:''}${e.retainerId&&ret(e.retainerId)&&retOn()?`<dt>Abonament</dt><dd><button class="btn sm" data-a="retainer" data-id="${e.retainerId}" data-month="${monthKey(e.date)}">${esc(ret(e.retainerId).code)} · ${esc(ret(e.retainerId).client)}</button></dd>`:''}${d&&modOn('crm')?`<dt>Client</dt><dd><button class="btn sm" data-a="deal" data-id="${d.id}">${esc(d.company)}</button></dd>`:''}${e.type==='filmare'&&d&&modOn('email')?`<dt>Confirmare</dt><dd>${e.confirmSent?'<span class="chip ship">Trimisă</span>':'<span class="chip warn">Netrimisă</span>'}</dd>`:''}</dl>
   ${bookingSection(e)}
   <div class="sec"><h3>Cine participă</h3>${e.people.map(x=>`<div class="team-line">${av(x)}<div class="grow">${esc(person(x)?person(x).name:'Fost membru')}<div class="muted" style="font-size:13px">${esc(person(x)?person(x).role:'')}</div></div></div>`).join('')}</div>
   ${e.notes?`<div class="sec"><h3>Note</h3><p style="font-size:14px;white-space:pre-wrap">${esc(e.notes)}</p></div>`:''}
@@ -2390,7 +2451,7 @@ function dRetainer(r){
  return`<div class="drawer-h"><div><p class="eyebrow">${esc(r.code)} · abonament lunar${r.loc?` · ${esc(r.loc)}`:''}</p><h2 style="font-size:22px">${esc(r.client||r.name)}</h2><p class="muted" style="font-size:14px;margin-top:2px">${esc(r.name)}</p></div><div class="actions"><button class="icon-btn" data-a="edit-retainer" data-id="${r.id}" aria-label="Editează">${ic('edit')}</button><button class="icon-btn" data-a="close-drawer" aria-label="Închide">${ic('x')}</button></div></div>
  <div class="drawer-b">
   <div class="sec"><h3>Stare</h3><div class="seg">${[['activ','Activ'],['pauza','În pauză'],['incheiat','Încheiat']].map(([v,n])=>`<button data-a="ret-status" data-id="${r.id}" data-s="${v}" aria-pressed="${r.status===v}">${n}</button>`).join('')}</div>${r.status!=='activ'?'<p class="note">Cât timp nu e activ, nu se mai creează luni noi.</p>':''}</div>
-  <dl class="kv"><dt>Valoare lunară</dt><dd class="money" style="font-size:14px">${fmtMoney(r.fee)}</dd><dt>Început</dt><dd>${r.start?fmtLong(r.start):'—'}</dd><dt>Perioadă minimă</dt><dd>${r.months>0?`${r.months} luni, până la ${fmtLong(end)}`:'nedeterminată'}</dd><dt>Luni lucrate</dt><dd>${keys.length} · ${fmtMoney(keys.length*(+r.fee||0))} în total</dd>${d?`<dt>Client</dt><dd><button class="btn sm" data-a="deal" data-id="${d.id}">${esc(d.company)}</button></dd>`:''}</dl>
+  <dl class="kv"><dt>Valoare lunară</dt><dd class="money" style="font-size:14px">${fmtMoney(r.fee)}</dd><dt>Început</dt><dd>${r.start?fmtLong(r.start):'—'}</dd><dt>Perioadă minimă</dt><dd>${r.months>0?`${r.months} luni, până la ${fmtLong(end)}`:'nedeterminată'}</dd><dt>Luni lucrate</dt><dd>${keys.length} · ${fmtMoney(keys.length*(+r.fee||0))} în total</dd>${d&&modOn('crm')?`<dt>Client</dt><dd><button class="btn sm" data-a="deal" data-id="${d.id}">${esc(d.company)}</button></dd>`:''}</dl>
   <div class="sec">
    ${c?`<div class="mnav"><button class="icon-btn" data-a="ret-month" data-id="${r.id}" data-k="${keys[i-1]||''}" ${i>0?'':'disabled'} aria-label="Luna anterioară">${ic('left')}</button><b>${monthLabel(k)}</b><button class="icon-btn" data-a="ret-month" data-id="${r.id}" data-k="${keys[i+1]||''}" ${i<keys.length-1?'':'disabled'} aria-label="Luna următoare">${ic('right')}</button>${c.closed?'<span class="chip ship">Închisă</span>':k===cm?'<span class="chip meet">Luna curentă</span>':k<cm?'<span class="chip warn">Neînchisă</span>':''}</div>
    <div class="mbar"><i style="width:${pr.pct*100}%"></i></div><p class="small muted">${pr.done} din ${pr.tot} livrabile gata</p>
@@ -2399,8 +2460,8 @@ function dRetainer(r){
    <div class="actions">${c.closed?`<button class="btn sm" data-a="ret-reopen" data-id="${r.id}" data-k="${k}">Redeschide luna</button>`:`<button class="btn primary sm" data-a="ret-close" data-id="${r.id}" data-k="${k}">${ic('check')}Închide luna</button>`}</div>`
    :`<p class="muted small">${r.status==='activ'?`Prima lună începe în ${monthLabel(monthKey(r.start))}.`:'Nu există nicio lună de lucru.'}</p>`}
   </div>
-  ${k?(()=>{const x=invForRet(r.id,k);return`<div class="sec"><h3>Factura pe ${esc(monthLabel(k))}</h3>${x?`<div class="row clickable" data-a="inv-edit" data-id="${x.id}" style="padding:4px 0;border:0"><span class="t">${esc(invCode(x))}</span><span class="grow small muted">emisă ${fmtDate(x.date)}</span><span class="money">${fmtMoney(invTotals(x).total)}</span>${invChip(x)}</div>`:`<div class="actions"><span class="small muted">Nu e emisă.</span><button class="btn sm" data-a="inv-ret" data-id="${r.id}" data-month="${k}">${ic('financiar')}Emite factura</button></div>`}</div>`})():''}
-  <div class="sec"><h3>În calendar${k?` · ${esc(monthLabel(k))}`:''}</h3>${evs.length?`<div class="rows">${evs.map(e=>`<div class="row clickable" data-a="event" data-id="${e.id}"><span class="t">${fmtDate(e.date)} ${e.start}</span><span class="grow ti">${esc(e.title)}</span><span class="chip ${ET[e.type].c}">${ET[e.type].name}</span></div>`).join('')}</div>`:'<p class="muted small">Nimic programat în această lună.</p>'}
+  ${k?(()=>{const x=invForRet(r.id,k);return`<div class="sec" data-mod="financiar"><h3>Factura pe ${esc(monthLabel(k))}</h3>${x?`<div class="row clickable" data-a="inv-edit" data-id="${x.id}" style="padding:4px 0;border:0"><span class="t">${esc(invCode(x))}</span><span class="grow small muted">emisă ${fmtDate(x.date)}</span><span class="money">${fmtMoney(invTotals(x).total)}</span>${invChip(x)}</div>`:`<div class="actions"><span class="small muted">Nu e emisă.</span><button class="btn sm" data-a="inv-ret" data-id="${r.id}" data-month="${k}">${ic('financiar')}Emite factura</button></div>`}</div>`})():''}
+  <div class="sec" data-mod="calendar"><h3>În calendar${k?` · ${esc(monthLabel(k))}`:''}</h3>${evs.length?`<div class="rows">${evs.map(e=>`<div class="row clickable" data-a="event" data-id="${e.id}"><span class="t">${fmtDate(e.date)} ${e.start}</span><span class="grow ti">${esc(e.title)}</span><span class="chip ${ET[e.type].c}">${ET[e.type].name}</span></div>`).join('')}</div>`:'<p class="muted small">Nimic programat în această lună.</p>'}
    <div><button class="btn sm" data-a="event-retainer" data-id="${r.id}">${ic('plus')}${W('schedShoot')}</button></div></div>
   <div class="sec"><h3>Livrabile standard pe lună</h3><p class="small">${esc(r.items.map(x=>x.qty>1?`${x.qty} × ${x.t}`:x.t).join(' · ')||'—')}</p><p class="note">Le schimbi din Editează. Se aplică lunii curente și celor următoare.</p></div>
   <div class="sec"><h3>Echipă</h3>${r.team.map(t=>`<div class="team-line">${av(t)}<div class="grow">${esc(person(t)?person(t).name:'Fost membru')}</div></div>`).join('')||'<p class="muted small">Nimeni atribuit.</p>'}</div>
@@ -2410,6 +2471,7 @@ function dRetainer(r){
 function renderDrawer(){
  const el=$('#drawer');const k=UI.drawer;
  if(!k){el.innerHTML='';return}
+ if(!actOn(k.kind)){UI.drawer=null;el.innerHTML='';return}
  let h='';
  if(k.kind==='deal'){const d=deal(k.id);if(d)h=dDeal(d)}
  if(k.kind==='project'){const p=proj(k.id);if(p)h=dProject(p)}
@@ -2457,8 +2519,8 @@ function mProject(m){
  return`<div class="modal-h"><div><p class="eyebrow">Proiecte</p><h2>${m.id?'Editează proiectul':'Proiect nou'}</h2></div><button class="icon-btn" data-a="close-modal" aria-label="Închide">${ic('x')}</button></div>
  <div class="modal-b"><div class="form-grid">
   <div class="field full"><label for="p-name" class="req">Nume proiect</label><input type="text" id="p-name" value="${esc(p.name)}"></div>
-  <div class="field"><label for="p-deal">Client din CRM</label><select id="p-deal"><option value="">Fără client din CRM</option>${D.deals.map(x=>`<option value="${x.id}" ${x.id===p.dealId?'selected':''}>${esc(x.company)}</option>`).join('')}</select></div>
-  <div class="field"><label for="p-client">Sau nume client</label><input type="text" id="p-client" value="${esc(p.dealId?'':p.client)}"></div>
+  <div class="field" data-mod="crm"><label for="p-deal">Client din CRM</label><select id="p-deal"><option value="">Fără client din CRM</option>${D.deals.map(x=>`<option value="${x.id}" ${x.id===p.dealId?'selected':''}>${esc(x.company)}</option>`).join('')}</select></div>
+  <div class="field"><label for="p-client">${modOn('crm')?'Sau nume client':'Client'}</label><input type="text" id="p-client" value="${esc(p.dealId?'':p.client)}"></div>
   <div class="field"><label for="p-loc">${W('loc')}</label><select id="p-loc">${optList(D.locations.map(l=>[l,l]),p.loc)}</select></div>
   <div class="field"><label for="p-due">${W('dueL')}</label><input type="date" id="p-due" value="${esc(p.due)}"></div>
   <div class="field"><label for="p-budget">Buget (lei)</label><input type="number" id="p-budget" value="${esc(p.budget)}" min="0" step="100"></div>
@@ -2532,8 +2594,8 @@ function mEvent(m){
   <div class="field"><label for="ev-end">Până la</label><select id="ev-end">${TIMES.map(t=>`<option ${t===f.end?'selected':''}>${t}</option>`).join('')}</select></div>
   <div class="field full" id="ev-st-wrap" ${(D.payHourly||['filmare']).includes(f.type)?'':'hidden'}><label for="ev-st">${W('stTypeL')}</label><select id="ev-st"><option value="">Alege tipul…</option>${(D.shootRates||[]).map(r=>`<option value="${r.id}" ${r.id===(f.shootType??guessShoot(f.title))?'selected':''}>${esc(r.name)}${+r.price?` · ${fmtMoney(r.price)}/oră`:''}</option>`).join('')}</select></div>
   <div class="field"><label for="ev-loc">Locație</label><select id="ev-loc">${optList(allLocs().map(l=>[l,l]),f.loc)}</select></div>
-  <div class="field"><label for="ev-proj">Proiect sau abonament</label><select id="ev-proj"><option value="">Fără proiect</option><optgroup label="Proiecte">${D.projects.filter(p=>p.phase!=='livrat'||p.id===f.projectId).map(p=>`<option value="${p.id}" ${p.id===f.projectId?'selected':''}>${esc(p.code)} · ${esc(p.client||p.name)}</option>`).join('')}</optgroup><optgroup label="Abonamente lunare">${(D.retainers||[]).filter(r=>r.status==='activ'||r.id===f.retainerId).map(r=>`<option value="r:${r.id}" ${r.id===f.retainerId?'selected':''}>${esc(r.code)} · ${esc(r.client)}</option>`).join('')}</optgroup></select></div>
-  <div class="field full"><label for="ev-deal">Client</label><select id="ev-deal"><option value="">Fără client sau din proiect</option>${D.deals.map(x=>`<option value="${x.id}" ${x.id===f.dealId?'selected':''}>${esc(x.company)}</option>`).join('')}</select></div>
+  <div class="field" data-mod="proiecte"><label for="ev-proj">Proiect sau abonament</label><select id="ev-proj"><option value="">Fără proiect</option><optgroup label="Proiecte">${D.projects.filter(p=>p.phase!=='livrat'||p.id===f.projectId).map(p=>`<option value="${p.id}" ${p.id===f.projectId?'selected':''}>${esc(p.code)} · ${esc(p.client||p.name)}</option>`).join('')}</optgroup><optgroup label="Abonamente lunare">${(D.retainers||[]).filter(r=>r.status==='activ'||r.id===f.retainerId).map(r=>`<option value="r:${r.id}" ${r.id===f.retainerId?'selected':''}>${esc(r.code)} · ${esc(r.client)}</option>`).join('')}</optgroup></select></div>
+  <div class="field full" data-mod="crm"><label for="ev-deal">Client</label><select id="ev-deal"><option value="">Fără client sau din proiect</option>${D.deals.map(x=>`<option value="${x.id}" ${x.id===f.dealId?'selected':''}>${esc(x.company)}</option>`).join('')}</select></div>
   <div class="field full"><span class="lbl">Cine participă</span><div class="ppl">${D.team.map(t=>`<label><input type="checkbox" data-fp="${t.id}" ${f.people.includes(t.id)?'checked':''}>${av(t.id,'sm')}${esc(t.name.split(' ')[0])}${t.loc?` <span class="faint">${esc(t.loc.slice(0,3))}</span>`:''}</label>`).join('')}</div></div>
   <div class="full" id="conflict">${conflictHTML(f,m.id)}</div>
   <div class="field full"><label for="ev-notes">Note</label><textarea id="ev-notes" style="min-height:60px">${esc(f.notes||'')}</textarea></div>
@@ -2568,6 +2630,7 @@ function renderModal(){
 }
 function closeModal(){UI.modal=null;renderModal()}
 function openEmail(o){
+ if(!modOn('email'))return;
  const d=deal(o.dealId)||D.deals.find(x=>x.stage!=='pierdut');
  if(!d){toast('Adaugă întâi un client',['Emailurile se completează din fișa clientului']);return}
  UI.modal=Object.assign({kind:'email',tpl:'e1'},o,{dealId:d.id,form:null});renderModal();
@@ -2581,6 +2644,7 @@ function openEvent(pre,id){
 function render(){
  if(!D)return;
  let grew=false;(D.retainers||[]).forEach(r=>{const n=Object.keys(r.cycles||{}).length;ensureCycles(r);if(Object.keys(r.cycles).length!==n)grew=true});if(grew)save();
+ if(!actOn('go',UI.view))UI.view='azi';
  applyVertical();renderNav();$('#main').innerHTML=VIEWS[UI.view]();renderDrawer();renderSave();
  if(UI.flash){setTimeout(()=>{UI.flash=null;D.projects.forEach(p=>delete p.isNew);(D.retainers||[]).forEach(r=>delete r.isNew);D.events.forEach(e=>delete e.isNew)},2700)}
 }
@@ -2890,11 +2954,11 @@ function gearAlerts(){
  bs.filter(b=>b.state==='predat'&&b.to<t).forEach(b=>{const g=gearItem(b.gid);out.push({sev:'warn',title:`${g.name} trebuia returnat pe ${fmtDate(b.to)}`,text:`${bookRef(b)}${b.who?` · la ${firstName(b.who)}`:''}`,btn:'Returnat',a:'gear-state',id:b.id,view:'returnat'})});
  const seen=new Set();
  bs.filter(b=>b.to>=t).forEach(b=>{const g=gearItem(b.gid);
-  if(g.status==='service'||g.status==='retras'){out.push({sev:'warn',title:`${g.name} e ${g.status==='service'?'în service':'retras din uz'}, dar e rezervat`,text:`${bookRef(b)} · ${bookDates(b)}`,btn:'Deschide',a:b.projectId?'project':'go',id:b.projectId||'',view:'echipamente'});return}
+  if(g.status==='service'||g.status==='retras'){out.push({sev:'warn',title:`${g.name} e ${g.status==='service'?'în service':'retras din uz'}, dar e rezervat`,text:`${bookRef(b)} · ${bookDates(b)}`,btn:'Deschide',gear:1,a:b.projectId?'project':'go',id:b.projectId||'',view:'echipamente'});return}
   gearBusy(b.gid,b.from,b.to,b.id).forEach(o=>{const k=[b.id,o.id].sort().join();if(seen.has(k))return;seen.add(k);
-   out.push({sev:'warn',title:`${g.name} e rezervat de două ori`,text:`${bookRef(b)} (${bookDates(b)}) și ${bookRef(o)} (${bookDates(o)})`,btn:'Deschide',a:b.projectId?'project':'go',id:b.projectId||'',view:'echipamente'})})});
+   out.push({sev:'warn',title:`${g.name} e rezervat de două ori`,text:`${bookRef(b)} (${bookDates(b)}) și ${bookRef(o)} (${bookDates(o)})`,btn:'Deschide',gear:1,a:b.projectId?'project':'go',id:b.projectId||'',view:'echipamente'})})});
  const soon={};bs.filter(b=>b.state==='rezervat'&&(b.from===t||b.from===addDays(t,1))).forEach(b=>{const k=(b.projectId||'-')+b.from;(soon[k]=soon[k]||[]).push(b)});
- Object.values(soon).forEach(g=>{const b=g[0];out.push({sev:'info',title:`${g.length===1?'Un echipament':`${g.length} echipamente`} de pregătit pentru ${b.from===t?'azi':'mâine'}`,text:`${bookRef(b)} · ${g.map(x=>gearItem(x.gid).name).join(', ')}`,btn:'Deschide',a:b.projectId?'project':'go',id:b.projectId||'',view:'echipamente'})});
+ Object.values(soon).forEach(g=>{const b=g[0];out.push({sev:'info',title:`${g.length===1?'Un echipament':`${g.length} echipamente`} de pregătit pentru ${b.from===t?'azi':'mâine'}`,text:`${bookRef(b)} · ${g.map(x=>gearItem(x.gid).name).join(', ')}`,btn:'Deschide',gear:1,a:b.projectId?'project':'go',id:b.projectId||'',view:'echipamente'})});
  return out;
 }
 function bookRow(b,ctx){
@@ -2907,7 +2971,7 @@ function bookRow(b,ctx){
 }
 function projGearHTML(p){
  const bs=(D.gearBookings||[]).filter(b=>b.projectId===p.id&&gearItem(b.gid)).sort((a,b)=>(a.state==='returnat')-(b.state==='returnat')||a.from.localeCompare(b.from));
- return`<div class="sec"><h3>Echipamente</h3>${bs.length?`<div class="rows">${bs.map(b=>bookRow(b,'proj')).join('')}</div>`:`<p class="muted small">${(D.gear||[]).length?'Niciun echipament rezervat.':'Inventarul e gol. Adaugă echipamentele în pagina Echipamente.'}</p>`}
+ return`<div class="sec" data-mod="echipamente"><h3>Echipamente</h3>${bs.length?`<div class="rows">${bs.map(b=>bookRow(b,'proj')).join('')}</div>`:`<p class="muted small">${(D.gear||[]).length?'Niciun echipament rezervat.':'Inventarul e gol. Adaugă echipamentele în pagina Echipamente.'}</p>`}
   <div class="actions">${(D.gear||[]).length?`<button class="btn sm" data-a="gear-book" data-pid="${p.id}">${ic('plus')}Rezervă echipament</button>`:`<button class="btn sm" data-a="go" data-view="echipamente">Deschide Echipamente</button>`}${bs.some(b=>b.state==='rezervat')?`<button class="btn ghost sm" data-a="gear-state-all" data-id="${p.id}" data-view="predat">Toate predate</button>`:''}${bs.some(b=>b.state==='predat')?`<button class="btn ghost sm" data-a="gear-state-all" data-id="${p.id}" data-view="returnat">Toate returnate</button>`:''}</div></div>`;
 }
 function vEchipamente(){
@@ -3052,6 +3116,7 @@ document.addEventListener('keydown',e=>{
 });
 document.addEventListener('change',e=>{
  const t=e.target;
+ if(t.dataset&&t.dataset.modk){setModule(t.dataset.modk,t.checked);return}
  if(t.dataset&&t.dataset.av==='on'){pAvailInput(t);return}
  if(t.id==='fileIn'&&String(UI.fileMode||'').startsWith('logo:')){const f=t.files[0];t.value='';t.accept='.csv,.json,text/csv,application/json';const k=UI.fileMode.slice(5);UI.fileMode='';if(!f)return;readLogoFile(f).then(url=>{D.brand=brandOf();D.brand[k]=url;save();render();toast('Logo-ul a fost încărcat',['Îl vezi în bara din stânga și pe documente'])}).catch(err=>toast('Logo-ul nu a putut fi încărcat',[err.message]));return}
  if(t.id==='fileIn'){const f=t.files[0];t.value='';if(!f)return;const r=new FileReader();r.onload=()=>{
@@ -3186,10 +3251,11 @@ function bookingChange(t){
 const bkExtra=e=>({'rezervare.tip':e.booking.type||e.title,'rezervare.data':fmtDay(e.date).toLowerCase(),'rezervare.ora':e.start,'rezervare.locatie':e.loc==='Online'?'online':`în ${e.loc}`});
 function bkEmail(e,tpl,title){const d=dealOf(e);if(!d||!d.email){if(d&&d.phone)toast('Clientul a lăsat doar telefonul',[d.phone]);return}openEmail({tpl,dealId:d.id,lock:true,title,extra:bkExtra(e),after:{type:'event-confirm',id:e.id}})}
 function bookingAlerts(){
+ const mail=e=>modOn('email')&&(dealOf(e)||{}).email;
  return D.events.filter(e=>e.booking&&(bkPending(e)||!e.booking.seen)).sort(byStart).map(e=>{
   const when=`${fmtDay(e.date)}, ${e.start}–${e.end} · ${e.loc}`;
   return bkPending(e)?{sev:'warn',title:`De confirmat: ${e.title}`,text:when+availSummary(e),btn:'Confirmă',a:'bk-confirm',id:e.id,btn2:'Refuză',a2:'bk-refuse'}
-   :{sev:'info',title:`Rezervare nouă: ${e.title}`,text:when,btn:(dealOf(e)||{}).email?'Trimite confirmarea':'Am văzut',a:(dealOf(e)||{}).email?'bk-mail':'bk-seen',id:e.id,btn2:(dealOf(e)||{}).email?'Am văzut':'',a2:'bk-seen'}});
+   :{sev:'info',title:`Rezervare nouă: ${e.title}`,text:when,btn:mail(e)?'Trimite confirmarea':'Am văzut',a:mail(e)?'bk-mail':'bk-seen',id:e.id,btn2:mail(e)?'Am văzut':'',a2:'bk-seen'}});
 }
 function availChips(e){
  if(!(e.people||[]).length)return'';
@@ -3240,7 +3306,7 @@ const BOOKING_A={
  'bk-type-del':(ds,b)=>{if(!armBtn(b,'Apasă din nou ca să ștergi acest tip. Programările deja făcute rămân.'))return;D.booking.types=D.booking.types.filter(t=>t.id!==ds.id);save();render()},
  'bk-seen':ds=>{const e=D.events.find(x=>x.id===ds.id);if(e&&e.booking){e.booking.seen=true;save();render()}},
  'bk-mail':ds=>{const e=D.events.find(x=>x.id===ds.id);if(!e||!e.booking)return;e.booking.seen=true;save();render();bkEmail(e,'e8','Confirmare rezervare')},
- 'bk-confirm':ds=>{const e=D.events.find(x=>x.id===ds.id);if(!e||!e.booking)return;e.booking.state='confirmata';e.booking.seen=true;const d=dealOf(e);if(d)addTimeline(d,`Rezervare confirmată: ${fmtDay(e.date)}, ${e.start}`,'auto');save();render();toast('Rezervare confirmată',['Colaboratorii o văd acum în portal']);bkEmail(e,'e8','Confirmare rezervare')},
+ 'bk-confirm':ds=>{const e=D.events.find(x=>x.id===ds.id);if(!e||!e.booking)return;e.booking.state='confirmata';e.booking.seen=true;const d=dealOf(e);if(d)addTimeline(d,`Rezervare confirmată: ${fmtDay(e.date)}, ${e.start}`,'auto');save();render();toast('Rezervare confirmată',modOn('echipa')?['Colaboratorii o văd acum în portal']:null);bkEmail(e,'e8','Confirmare rezervare')},
  'bk-refuse':(ds,b)=>{const e=D.events.find(x=>x.id===ds.id);if(!e||!e.booking)return;if(!armBtn(b,'Apasă din nou pe Refuză. Programarea dispare din calendar și ora se eliberează.'))return;const d=dealOf(e);if(d)addTimeline(d,`Rezervare refuzată: ${fmtDay(e.date)}, ${e.start}`,'auto');D.events=D.events.filter(x=>x.id!==e.id);UI.drawer=null;save();render();toast('Rezervare refuzată',['Ora s-a eliberat pe pagină']);bkEmail(e,'e9','Refuz rezervare')}
 };
 
