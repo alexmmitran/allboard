@@ -12,6 +12,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -67,6 +68,42 @@ def start_server():
     return tmp, srv
 
 
+def test_verticals(pg):
+    """Tipurile de business: presetările vin și pleacă singure, dar ce a scris sau folosit firma rămâne."""
+    pg.evaluate("window.__keep=D")
+    fresh = "D=migrate(freshFirm('Contur','Ana Pop'));D.locations=['Cluj-Napoca'];"
+    same = pg.evaluate("""()=>{const k=Object.keys(VOCAB.creativ).sort().join();return Object.keys(VERTICALS).map(v=>[v,VERTICALS[v].phases.length,Object.keys(VERTICALS[v].et).sort().join(),
+      v==='evenimente'||Object.keys(VOCAB[v]).sort().join()===k])}""")
+    check([x[0] for x in same] == ["creativ", "marketing", "arhitectura", "evenimente"] and all(x[1] == 5 and x[2] == "filmare,intalnire,livrare,montaj" and x[3] for x in same),
+          "tipuri: patru, fiecare cu 5 etape și toate cuvintele")
+    for v, phase, main, month, item, words in (
+            ("marketing", "Brief și strategie", "Contract de servicii de marketing", "Contract de marketing pe abonament lunar", "mk-postare", "Sesiune de conținut"),
+            ("arhitectura", "Temă și releveu", "Contract de proiectare", "Contract de asistență lunară pe șantier", "ar-planuri", "Vizită pe teren")):
+        r = pg.evaluate("v=>{" + fresh + """const a=setVertical(v);const n=JSON.stringify(D);setVertical(v);const bad=/film|montaj/i;
+          const m=D.tplEmails.filter(t=>bad.test((t.name+t.when+t.subject+t.body).replace(/\\{\\{.*?\\}\\}/g,''))).map(t=>t.id);
+          const un=D.tplContracts.filter(t=>V_TPL[v].some(x=>x.id===t.id)).flatMap(t=>missingVars(t.title+t.body)).filter(k=>varKind(k)==='unknown');
+          return{phase:PHASES[0].name,et:ET.filmare.name,main:mainTpl().name,abn:mainTpl(true).name,rates:D.rates.map(x=>x.id),again:JSON.stringify(D)===n,m,un,
+            g:guessVtype(v==='marketing'?'12 postări':'Set de planuri'),call:D.booking.types.map(t=>t.name),pay:D.payHourly}}""", v)
+        check(r["phase"] == phase and r["et"] == words and r["main"] == main and r["abn"] == month, f"{v}: etapele, programările și contractele lui")
+        check(r["g"] == item and item in r["rates"] and "aftermovie" not in r["rates"] and r["pay"] == ["filmare"], f"{v}: tarifele lui, fără cele de video")
+        check(not r["m"] and not r["un"] and r["again"], f"{v}: emailuri fără filmare, câmpuri cunoscute, ales de două ori nu schimbă nimic ({r['m']}, {r['un']})")
+        for view in VIEWS:
+            pg.evaluate(f"go('{view}')")
+        txt = pg.evaluate("['azi','crm','proiecte','calendar','echipa','echipamente','financiar'].map(v=>{go(v);return $('#main').innerText}).join(' ')")
+        check(not re.search(r"film|montaj|studio", txt, re.I), f"{v}: niciun ecran nu vorbește despre filmări")
+    back = pg.evaluate("()=>{" + fresh + """const a=JSON.stringify([D.shootRates,D.rates,D.tplEmails,D.payHourly,D.booking]);['arhitectura','evenimente','marketing','creativ'].forEach(setVertical);
+      return a===JSON.stringify([D.shootRates,D.rates,D.tplEmails.filter(t=>t.id!=='e7'),D.payHourly,D.booking])&&mainTpl().id==='tc1'&&mainTpl(true).id==='tc5'}""")
+    check(back, "tipuri: după ce le încerci pe toate, la creativ totul e ca la început")
+    kept = pg.evaluate("()=>{" + fresh + """D.rates.find(x=>x.id==='reel').price=150;D.events.push({id:'z',title:'Z',type:'filmare',date:today(),start:'10:00',end:'11:00',people:[],shootType:'drona'});
+      D.tplEmails.find(t=>t.id==='e5').body='Textul meu';D.customFields.push({key:'camp.x',label:'X',def:''});const n=D.tplContracts.length;setVertical('arhitectura');
+      return D.rates.find(x=>x.id==='reel').price===150&&D.rates.some(x=>x.id==='aftermovie')&&D.rates.some(x=>x.id==='ar-randare')&&D.shootRates.some(x=>x.id==='drona')&&!D.shootRates.some(x=>x.id==='corporate')
+        &&D.tplEmails.find(t=>t.id==='e5').body==='Textul meu'&&D.customFields[0].key==='camp.x'&&D.tplContracts.length===n+2}""")
+    check(kept, "tipuri: tarifele puse, tipurile folosite și emailurile scrise de firmă rămân")
+    rev = pg.evaluate("""()=>{const p=createProject({name:'P',client:'C',team:[D.me],budget:1,deliverables:[]});p.phase='filmare';A['rev-add']({id:p.id});const a=p.phase;setVertical('marketing');A['rev-add']({id:p.id});return[a,p.phase]}""")
+    check(rev == ["filmare", "revizii"], "tipuri: runda de revizii nu sare etapa la arhitectură")
+    pg.evaluate("UI.drawer=null;UI.gen.tpl='';D=window.__keep;applyVertical();render()")
+
+
 def test_server_and_app(pw):
     tmp, srv = start_server()
     try:
@@ -98,6 +135,7 @@ def test_server_and_app(pw):
         check(pg.evaluate("vert()") == "evenimente", "comutarea pe Evenimente")
         for v in VIEWS:
             pg.evaluate(f"go('{v}')")
+        test_verticals(pg)
         check(not errs, "aplicația deschide toate ecranele fără erori" + ("" if not errs else ": " + " | ".join(errs[:5])))
         b.close()
     finally:

@@ -827,10 +827,24 @@ def book_too_many(ip, scope=""):
         return False
 
 
+# cum se numesc programările în fiecare tip de business; la fel ca `et` din VERTICALS, în Allboard.html
+EVENT_NAMES = {
+    "creativ": {"filmare": "Filmare", "intalnire": "Întâlnire", "montaj": "Montaj", "livrare": "Livrare"},
+    "marketing": {"filmare": "Sesiune de conținut", "intalnire": "Întâlnire", "montaj": "Lucru la materiale", "livrare": "Publicare"},
+    "arhitectura": {"filmare": "Vizită pe teren", "intalnire": "Întâlnire", "montaj": "Lucru la proiect", "livrare": "Predare"},
+    "evenimente": {"filmare": "Eveniment", "intalnire": "Întâlnire", "montaj": "Montaj și demontaj", "livrare": "Transport"},
+}
+
+
+def event_names(d):
+    v = d.get("vertical")
+    return EVENT_NAMES.get(v if isinstance(v, str) else "", EVENT_NAMES["creativ"])
+
+
 def ical_for(d, m):
     def esc(s):
         return str(s or "").replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
-    names = {"filmare": "Filmare", "intalnire": "Întâlnire", "montaj": "Montaj", "livrare": "Livrare"}
+    names = event_names(d)
     v = portal_view(d, m["id"])
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Allboard//Calendar//RO", f"X-WR-CALNAME:{esc(v['studio']['nume'] or 'Allboard')} · {esc(m.get('name'))}",

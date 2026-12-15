@@ -111,10 +111,14 @@ dist/                     rezultate construite (ignorat de git)
 
 ### Tipuri de business (verticale)
 
+- **Tipurile de acum:** `creativ` (producție video și foto), `marketing` (agenții), `arhitectura` (arhitectură și design interior), `evenimente`.
 - **Configurare:** `VERTICALS` definește tipurile, iar `VOCAB` și `W(cheie)` dau cuvântul potrivit pentru tipul curent: proiect/eveniment, filmare/programare etc. Funcții ajutătoare: `vert()` și `isEv()`.
 - **La schimbarea tipului:**
   - `applyVertical()` schimbă etapele, tipurile de programări și grupurile de variabile;
-  - `setVertical(v)` adaugă preseturile lipsă și nu șterge nimic.
+  - `setVertical(v)` adaugă presetările lipsă (tarife, contracte din `V_TPL`, câmpuri, emailuri). Tipurile de tarif presetate, fără preț și nefolosite, și emailurile standard nemodificate se înlocuiesc cu cele ale tipului ales; tot ce a scris, a tarifat sau a folosit firma rămâne;
+  - `mainTpl(abn)` alege contractul propus din start, fără presetările altor tipuri.
+- **Id-urile etapelor și ale programărilor** (`preproductie`, `filmare`, `montaj`, `revizii`, `livrat`; `filmare`, `intalnire`, `montaj`, `livrare`) sunt aceleași la toate tipurile; se schimbă doar numele.
+- **Când adaugi sau redenumești un tip:** actualizează și `PHASES` și `TYPES` din `cloud/client_mail.py`, și `EVENT_NAMES` din `app/allboard_server.py`. `test_vertical_names` din `cloud_smoke.py` le compară.
 - **Când adaugi text în interfață:** dacă depinde de tipul de business, folosește `W()`, nu un cuvânt fix.
 
 ### Serverul (allboard_server.py)
@@ -182,8 +186,8 @@ Utilizatorul nu le vede, dar datele și sesiunile existente depind de ele. Dacă
   - pachetul Echipă, 59 €/lună, e standardul;
   - pachetul Agenție costă 119 €/lună.
 - **Tipuri de business următoare:**
-  - mai întâi studiourile creative (CAEN 5911, 7311, 8230);
-  - apoi arhitectură (7111), curățenie (8121), traduceri (7430).
+  - gata: studiouri creative (CAEN 5911, 8230), agenții de marketing (7311), arhitectură (7111), evenimente;
+  - apoi curățenie (8121), traduceri (7430).
 
 ## Ce nu e aici
 

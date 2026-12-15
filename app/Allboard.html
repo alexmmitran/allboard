@@ -278,7 +278,7 @@ mark.mf{background:var(--accent-soft);color:inherit;border-radius:3px;padding:0 
 .form-grid[data-type="proiect"] .only-abn{display:none}
 .form-grid[data-type="abonament"] .only-proj{display:none}
 .vpick{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
-.vopt{display:grid;gap:4px;text-align:left;padding:14px 16px;border:1px solid var(--line-strong);border-radius:12px;background:var(--surface);cursor:pointer;font:inherit;color:inherit}
+.vopt{display:grid;gap:4px;align-content:start;text-align:left;padding:14px 16px;border:1px solid var(--line-strong);border-radius:12px;background:var(--surface);cursor:pointer;font:inherit;color:inherit}
 .vopt span{font-size:13px;color:var(--muted)}.vopt:hover{border-color:var(--fg)}
 .vopt[aria-checked="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:var(--surface-2)}
 .mods{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
@@ -316,7 +316,7 @@ mark.mf{background:var(--accent-soft);color:inherit;border-radius:3px;padding:0 
 .rev{font:500 12.5px var(--f-mono);color:var(--muted);text-align:right}
 .rev.max{color:var(--rec)}
 .stepper{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
-.stepper button{font-size:11.5px;color:var(--muted);padding:7px 0 0;border:0;border-top:4px solid var(--line);background:none;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.stepper button{font-size:11.5px;color:var(--muted);padding:7px 0 0;border:0;border-top:4px solid var(--line);background:none;text-align:left;vertical-align:top;align-self:start;line-height:1.3;overflow-wrap:break-word;cursor:pointer}
 .stepper button.on{border-color:var(--accent);color:var(--fg)}
 .stepper button.cur{font-weight:600}
 .team-line{display:flex;align-items:center;gap:10px;padding:6px 0;font-size:14px}
@@ -710,15 +710,43 @@ const RATE_DEFAULTS=[{id:'reel',name:'Reel sau short (sub 60 s)',price:0},{id:'s
 
 /* ---------- tipul de business: același motor, alte cuvinte și presetări ---------- */
 const VERTICALS={
- creativ:{name:'Producție video, foto și creativ',desc:'Studiouri video și foto, agenții, designeri. Filmări, montaj și livrabile video.',
+ creativ:{name:'Producție video, foto și creativ',desc:'Studiouri video și foto, designeri. Filmări, montaj și livrabile video.',
   phases:['Pre-producție','Filmare','Montaj','Revizii','Livrat'],et:{filmare:'Filmare',intalnire:'Întâlnire',montaj:'Montaj',livrare:'Livrare'},
   gearCats:['Camere','Obiective','Lumini','Audio','Stabilizare și grip','Stocare și carduri','Baterii și alimentare','Monitoare','Calculatoare','Altele']},
+ marketing:{name:'Agenție de marketing',desc:'Agenții de marketing, social media și publicitate. Campanii, abonamente lunare, conținut și reclame.',
+  phases:['Brief și strategie','Concept','Producție','Revizii','Livrat'],et:{filmare:'Sesiune de conținut',intalnire:'Întâlnire',montaj:'Lucru la materiale',livrare:'Publicare'},
+  gearCats:['Camere','Obiective','Lumini','Audio','Calculatoare','Licențe software','Materiale de promovare','Altele'],
+  shootTypes:[{id:'mk-continut',name:'Sesiune foto-video pentru social media',price:0,unit:'ora'},{id:'mk-produs',name:'Fotografii de produs',price:0,unit:'ora'},{id:'mk-workshop',name:'Workshop sau training la client',price:0,unit:'ora'},{id:'mk-eveniment',name:'Prezență la un eveniment al clientului',price:0,unit:'ora'},{id:'mk-altele',name:'Altă sesiune',price:0,unit:'ora'}],
+  rates:[{id:'reel',name:'Reel sau short (sub 60 s)',price:0},{id:'mk-postare',name:'Postare statică sau carusel',price:0},{id:'mk-grafica',name:'Vizual de campanie sau grafică',price:0},{id:'mk-text',name:'Text: articol, newsletter, descriere',price:0},{id:'mk-reclame',name:'Campanie de reclame: setare și optimizare',price:0},{id:'foto',name:'Set de fotografii editate',price:0},{id:'mk-raport',name:'Raport lunar',price:0},{id:'altele',name:'Altele',price:0}],
+  fields:[{key:'camp.canalele_incluse',label:'Canalele incluse',def:''},{key:'camp.bugetul_de_promovare',label:'Bugetul de promovare',def:''}],
+  guessItem:[[/reel|short|tiktok|story|video/,'reel'],[/reclam|ads|campanie platita/,'mk-reclame'],[/raport|analiza/,'mk-raport'],[/foto/,'foto'],[/postar|carusel/,'mk-postare'],[/text|articol|newsletter|copy|blog|descrier/,'mk-text'],[/vizual|grafic|banner|afis|logo|identitate/,'mk-grafica']],
+  guessShoot:[[/workshop|training|curs/,'mk-workshop'],[/produs|packshot|e-?commerce/,'mk-produs'],[/eveniment|conferint|targ|lansare/,'mk-eveniment'],[/reel|social|tiktok|instagram|continut|foto|video/,'mk-continut']],
+  added:{shoot:'tipuri de sesiuni de conținut',rate:'tipuri de livrabile',fields:'câmpurile canale și buget de promovare pentru contracte'},
+  mails:{
+   e2:{body:'Bună ziua, {{client.reprezentant}},\n\nVă trimit atașat contractul {{contract.numar}} pentru {{proiect.serviciu}}. Vă rog să-l citiți, să-l semnați și să ni-l trimiteți înapoi pe email.\n\nDupă semnare vă trimitem factura și propunerea de dată pentru întâlnirea de brief.\n\nCu drag,\n{{eu.nume}}\n{{studio.nume}}'},
+   e3:{name:'Confirmare sesiune de conținut',when:'Cu 48 de ore înainte de sesiune',subject:'Confirmare sesiune de conținut pentru {{client.firma}}',body:'Bună ziua, {{client.reprezentant}},\n\nConfirmăm sesiunea de conținut de {{filmare.data}}, la {{filmare.locatie}}. Echipa ajunge la {{filmare.calltime}}.\n\nCe ne ajută să fim rapizi:\n• produsele sau spațiul pregătite\n• o persoană de contact disponibilă pe toată durata\n• acordul oamenilor care apar în imagini\n\nPe curând,\n{{eu.nume}}\n{{studio.nume}}'},
+   e5:{body:'Bună ziua, {{client.reprezentant}},\n\nMulțumim pentru încredere! Am deschis proiectul {{proiect.serviciu}}.\n\nUrmătorul pas este întâlnirea de brief, unde stabilim obiectivele, publicul, mesajele și canalele. Până atunci ne ajută accesul la conturile de social media și de reclame, plus logo-ul și materialele de brand. Revin în curând cu o propunere de dată.\n\nCu drag,\n{{eu.nume}}\n{{studio.nume}}'}}},
+ arhitectura:{name:'Arhitectură și design interior',desc:'Birouri de arhitectură, designeri de interior, peisagiști. Concept, avize, proiect tehnic și vizite pe șantier.',
+  phases:['Temă și releveu','Concept','Avize și autorizare','Proiect tehnic','Predat'],et:{filmare:'Vizită pe teren',intalnire:'Întâlnire',montaj:'Lucru la proiect',livrare:'Predare'},
+  gearCats:['Măsurare și scanare','Foto și dronă','Calculatoare','Imprimante și plottere','Licențe software','Machete și mostre','Transport','Altele'],
+  shootTypes:[{id:'ar-releveu',name:'Releveu',price:0,unit:'eveniment'},{id:'ar-santier',name:'Vizită pe șantier',price:0,unit:'eveniment'},{id:'ar-avize',name:'Depunere sau ridicare de avize',price:0,unit:'ora'},{id:'ar-mostre',name:'Alegere de materiale cu clientul',price:0,unit:'ora'},{id:'ar-altele',name:'Altă vizită',price:0,unit:'ora'}],
+  rates:[{id:'ar-planuri',name:'Set de planuri',price:0},{id:'ar-3d',name:'Model 3D',price:0},{id:'ar-randare',name:'Randare',price:0},{id:'ar-detalii',name:'Detalii de execuție',price:0},{id:'ar-avize-doc',name:'Documentație pentru avize și autorizație',price:0},{id:'ar-cantitati',name:'Liste de cantități',price:0},{id:'altele',name:'Altele',price:0}],
+  fields:[{key:'camp.adresa_imobilului',label:'Adresa imobilului',def:''},{key:'camp.suprafata_mp',label:'Suprafața (mp)',def:''},{key:'camp.vizite_pe_santier_incluse',label:'Vizite pe șantier incluse',def:''}],
+  guessItem:[[/randar|render/,'ar-randare'],[/3d|macheta/,'ar-3d'],[/aviz|autoriz|dtac|certificat/,'ar-avize-doc'],[/detali|executie/,'ar-detalii'],[/cantitat|deviz/,'ar-cantitati'],[/plan|sectiun|fatad|releveu/,'ar-planuri']],
+  guessShoot:[[/releveu|masurat/,'ar-releveu'],[/santier/,'ar-santier'],[/aviz|primari|autoriz/,'ar-avize'],[/material|mostr|showroom/,'ar-mostre']],
+  added:{shoot:'tipuri de vizite, cu tarif pe oră sau pe vizită',rate:'tipuri de livrabile',fields:'câmpurile adresă, suprafață și vizite incluse pentru contracte'},
+  mails:{
+   e2:{body:'Bună ziua, {{client.reprezentant}},\n\nVă trimit atașat contractul {{contract.numar}} pentru {{proiect.serviciu}}. Vă rog să-l citiți, să-l semnați și să ni-l trimiteți înapoi pe email.\n\nDupă semnare vă trimitem factura de avans și propunerea de dată pentru releveu.\n\nCu drag,\n{{eu.nume}}\n{{studio.nume}}'},
+   e3:{name:'Confirmare vizită pe teren',when:'Cu 48 de ore înainte de vizită',subject:'Confirmare vizită pentru {{client.firma}}',body:'Bună ziua, {{client.reprezentant}},\n\nConfirmăm vizita de {{filmare.data}}, la {{filmare.locatie}}. Ajungem la {{filmare.calltime}}.\n\nCe ne ajută:\n• acces în toate încăperile și pe teren\n• planurile sau actele mai vechi ale imobilului, dacă le aveți\n• o persoană de contact disponibilă pe toată durata\n\nPe curând,\n{{eu.nume}}\n{{studio.nume}}'},
+   e4:{name:'Predare documentație',when:'Când proiectul trece în Predat',subject:'Documentația pentru {{proiect.serviciu}} e gata',body:'Bună ziua, {{client.reprezentant}},\n\nDocumentația finală e gata: {{proiect.livrabile}}.\n\nLinkul de descărcare: [link]\n\nDacă aveți întrebări sau vreți să o parcurgem împreună, stabilim o întâlnire.\n\nMulțumim pentru colaborare,\n{{eu.nume}}\n{{studio.nume}}'},
+   e5:{body:'Bună ziua, {{client.reprezentant}},\n\nMulțumim pentru încredere! Am deschis proiectul {{proiect.serviciu}}.\n\nUrmătorul pas este întâlnirea de început, unde stabilim tema de proiectare și data releveului. Până atunci ne ajută actele imobilului: extrasul de carte funciară, planul cadastral și certificatul de urbanism, dacă îl aveți. Revin în curând cu o propunere de dată.\n\nCu drag,\n{{eu.nume}}\n{{studio.nume}}'}}},
  evenimente:{name:'Evenimente',desc:'Organizatori, sonorizare și lumini, foto-video de eveniment, wedding planners, foto-booth.',
   phases:['Planificare','Pregătire','Eveniment','Închidere','Finalizat'],et:{filmare:'Eveniment',intalnire:'Întâlnire',montaj:'Montaj și demontaj',livrare:'Transport'},
   gearCats:['Sunet','Lumini','Video și proiecție','Scenă și truss','Cabluri și curent','Mobilier','Decor','Foto și foto-booth','Transport','Altele'],
   shootTypes:[{id:'ev-nunta',name:'Nuntă sau botez',price:0,unit:'eveniment'},{id:'ev-corporate',name:'Eveniment corporate sau team building',price:0,unit:'eveniment'},{id:'ev-conferinta',name:'Conferință sau seminar',price:0,unit:'ora'},{id:'ev-concert',name:'Concert sau festival',price:0,unit:'ora'},{id:'ev-privat',name:'Petrecere privată',price:0,unit:'eveniment'},{id:'ev-montaj',name:'Montaj și demontaj tehnic',price:0,unit:'ora'},{id:'ev-altele',name:'Alt eveniment',price:0,unit:'ora'}],
   rates:[{id:'ev-album',name:'Album foto sau galerie editată',price:0},{id:'ev-highlights',name:'Video highlights',price:0},{id:'ev-grafica',name:'Grafică: invitații, afișe, scenografie',price:0},{id:'ev-raport',name:'Raport după eveniment',price:0},{id:'altele',name:'Altele',price:0}],
-  fields:[{key:'camp.locatia_evenimentului',label:'Locația evenimentului',def:''},{key:'camp.ora_de_inceput',label:'Ora de început',def:''},{key:'camp.numarul_de_invitati',label:'Numărul de invitați',def:''}]}
+  fields:[{key:'camp.locatia_evenimentului',label:'Locația evenimentului',def:''},{key:'camp.ora_de_inceput',label:'Ora de început',def:''},{key:'camp.numarul_de_invitati',label:'Numărul de invitați',def:''}],
+  added:{shoot:'tipuri de evenimente, cu tarif pe oră sau pe eveniment',rate:'tipuri de livrabile',fields:'câmpurile locație, oră și invitați pentru contracte'}}
 };
 const VOCAB={
  creativ:{askShoot:'Cere o filmare',Shoot:'Filmare',shoot:'filmare',shoots:'filmări',Shoots:'Filmări',shootGen:'filmării',atShoots:'la filmări',hoursAtShoots:'Ore la filmări',totalShoots:'Total filmări',
@@ -740,7 +768,56 @@ const VOCAB={
   evTitlePh:'ex. Filmare interviuri',stTypeL:'Tip de filmare (pentru plata echipei)',stTypeKv:'Tip filmare',newShootType:'Tip nou de filmare',schedShoot:'Programează filmare',
   retItemsPh:'8 × Reels verticale&#10;1 × Zi de filmare&#10;4 × Fotografii de produs',stmtNote:'Se socotește automat: filmări terminate și video bifate ca gata.',
   worksHis:'montajele atribuite lui',loginMsg:'Acolo vezi filmările și montajele tale',shootsEnded:'orele la filmările terminate',itemsChecked:'video-urile bifate ca gata',
-  bookCall:'Call de cunoaștere',bookShoot:'Sesiune de filmare',confirmTitle:'Confirmare zi de filmare',dueL:'Termen de livrare',dealDueL:'Termen dorit',qtyH:'Ore',inclUnitItems:'video'},
+  bookCall:'Call de cunoaștere',bookShoot:'Sesiune de filmare',confirmTitle:'Confirmare zi de filmare',dueL:'Termen de livrare',dealDueL:'Termen dorit',qtyH:'Ore',inclUnitItems:'video',
+  noShootType:'Tip de filmare nesetat',allLocs:'Toate studiourile',locsH:'Orașe și studiouri',fromBiz:'studio',doneP:'Proiectul e livrat',
+  linePh:'ex. Video de prezentare',servicePh:'ex. Film de prezentare pentru hotel',delivPh:'Film de prezentare 2:00&#10;8 × Reels verticale (pentru abonament)',qtyEx:'8 × Reels',matPh:'ex. Film v1',
+  gearPh:'Adaugă camerele, obiectivele, luminile și restul echipamentului.',gearNotePh:'ex. cu 3 carduri CFexpress'},
+ marketing:{askShoot:'Cere o sesiune de conținut',Shoot:'Sesiune',shoot:'sesiune',shoots:'sesiuni',Shoots:'Sesiuni',shootGen:'sesiunii',atShoots:'la sesiuni',hoursAtShoots:'Ore la sesiuni de conținut',totalShoots:'Total sesiuni',
+  noShootEnded:'Nicio sesiune terminată în această lună.',shootTypeUnset:'tip de sesiune nesetat',oneNoType:'O sesiune nu are',nNoType:'sesiuni nu au',
+  firstShoot:'Programează prima întâlnire sau sesiune de conținut',calSub:'Sesiuni de conținut, întâlniri și publicări',shootDays:'zilele cu sesiuni de conținut',
+  itemsDoneH:'Livrabile gata',itemDone1:'livrabil gata',itemDoneN:'livrabile gata',items:'livrabile',totalItems:'Total livrabile',noItemDone:'Niciun livrabil bifat ca gata în această lună.',
+  itemTypeSel:'Tip livrabil…',itemTypeAria:'Tip livrabil',workerSel:'Responsabil…',workerAria:'Cine se ocupă',workerGen:'responsabilului',itemTypeGen:'tipului de livrabil',
+  works:'livrabilele',toWork:'De livrat',noWork:'Niciun livrabil de făcut',worksMine:'Livrabilele atribuite ție',aWorkDone:'un livrabil',workIP1:'livrabil în lucru',workIPn:'livrabile în lucru',
+  nextShoot:'Următoarea sesiune',noShootPlanned:'Nicio sesiune programată în următoarele săptămâni.',toAShoot:'la o sesiune sau la o întâlnire',forAShoot:'pentru o sesiune',
+  theBiz:'agenția',TheBiz:'Agenția',theBizGen:'agenției',loc:'Sediu',
+  ratesItemH:'Tarife pe livrabil',ratesItemP:'Când bifezi un livrabil ca gata (reel, postare, vizual), responsabilul lui primește tariful tipului. Se aplică colaboratorilor plătiți pe proiect și livrabilelor extra din retainer.',
+  ratesShootH:'Tarife la sesiunile de conținut',ratesShootP:'Fiecare sesiune din calendar primește un tip. Colaboratorii programați la ea primesc tariful tipului, pe oră sau pe sesiune, după ce s-a terminat.',
+  perShoot:'lei/sesiune',payHourlyH:'Ce se plătește după tarif',payHourlyP:'Tipurile de programări din calendar care se plătesc după tarif. Pentru ele alegi tipul de sesiune, cu tariful lui.',
+  payHourlyNote:'Recomandat: doar Sesiune de conținut. Lucrul la materiale se plătește pe livrabil, ca să nu fie plătit de două ori.',
+  payProj:'Fiecare sesiune la tariful tipului ei, plus fiecare livrabil gata la tariful lui.',payByRates:'Plătit după tarifele de sesiuni și de livrabile de mai sus.',
+  retHoursL:'Ore la sesiuni incluse',retItemsL:'Livrabile incluse',hoursExtra:'Ore extra la sesiuni',itemsExtra:'Livrabile extra',
+  csvRates:'Tarifele de sesiuni și de livrabile',monthNote:'se termină sesiunile și se bifează livrabilele',
+  delivNote:'Când bifezi un livrabil, intră automat în decontul responsabilului ales, la tariful tipului de livrabil.',
+  evTitlePh:'ex. Fotografii pentru colecția de iarnă',stTypeL:'Tip de sesiune (pentru plata echipei)',stTypeKv:'Tip sesiune',newShootType:'Tip nou de sesiune',schedShoot:'Programează sesiune',
+  retItemsPh:'8 × Reels&#10;12 × Postări&#10;1 × Raport lunar',stmtNote:'Se socotește automat: sesiuni terminate și livrabile bifate ca gata.',
+  worksHis:'livrabilele atribuite lui',loginMsg:'Acolo vezi programările și livrabilele tale',shootsEnded:'orele la sesiunile terminate',itemsChecked:'livrabilele bifate ca gata',
+  bookCall:'Call de cunoaștere',bookShoot:'Sesiune de conținut',confirmTitle:'Confirmare sesiune de conținut',dueL:'Termen de livrare',dealDueL:'Termen dorit',qtyH:'Ore',inclUnitItems:'livrabile',
+  noShootType:'Tip de sesiune nesetat',allLocs:'Toate sediile',locsH:'Orașe și sedii',fromBiz:'agenție',doneP:'Proiectul e livrat',
+  linePh:'ex. Campanie de lansare',servicePh:'ex. Campanie de lansare pentru cafenea',delivPh:'Concept și mesaj de campanie&#10;8 × Reels (pentru abonament)',qtyEx:'8 × Reels',matPh:'ex. Vizual campanie v1',
+  gearPh:'Adaugă camerele, laptopurile, materialele de promovare și restul echipamentului.',gearNotePh:'ex. cu încărcător și trepied'},
+ arhitectura:{askShoot:'Cere o vizită',Shoot:'Vizită',shoot:'vizită',shoots:'vizite',Shoots:'Vizite',shootGen:'vizitei',atShoots:'la vizite',hoursAtShoots:'Ore la vizite pe teren',totalShoots:'Total vizite',
+  noShootEnded:'Nicio vizită terminată în această lună.',shootTypeUnset:'tip de vizită nesetat',oneNoType:'O vizită nu are',nNoType:'vizite nu au',
+  firstShoot:'Programează prima întâlnire sau vizită pe teren',calSub:'Vizite pe teren, întâlniri și predări',shootDays:'zilele cu vizite pe teren',
+  itemsDoneH:'Livrabile gata',itemDone1:'livrabil gata',itemDoneN:'livrabile gata',items:'livrabile',totalItems:'Total livrabile',noItemDone:'Niciun livrabil bifat ca gata în această lună.',
+  itemTypeSel:'Tip livrabil…',itemTypeAria:'Tip livrabil',workerSel:'Responsabil…',workerAria:'Cine se ocupă',workerGen:'responsabilului',itemTypeGen:'tipului de livrabil',
+  works:'livrabilele',toWork:'De predat',noWork:'Niciun livrabil de făcut',worksMine:'Livrabilele atribuite ție',aWorkDone:'un livrabil',workIP1:'livrabil în lucru',workIPn:'livrabile în lucru',
+  nextShoot:'Următoarea vizită',noShootPlanned:'Nicio vizită programată în următoarele săptămâni.',toAShoot:'la o vizită sau la o întâlnire',forAShoot:'pentru o vizită',
+  theBiz:'biroul',TheBiz:'Biroul',theBizGen:'biroului',loc:'Birou',
+  ratesItemH:'Tarife pe livrabil',ratesItemP:'Când bifezi un livrabil ca gata (set de planuri, randare, detalii), responsabilul lui primește tariful tipului. Se aplică colaboratorilor plătiți pe proiect și livrabilelor extra din retainer.',
+  ratesShootH:'Tarife la vizite',ratesShootP:'Fiecare vizită din calendar primește un tip. Colaboratorii programați la ea primesc tariful tipului, pe oră sau pe vizită, după ce s-a terminat.',
+  perShoot:'lei/vizită',payHourlyH:'Ce se plătește după tarif',payHourlyP:'Tipurile de programări din calendar care se plătesc după tarif. Pentru ele alegi tipul de vizită, cu tariful lui.',
+  payHourlyNote:'Recomandat: doar Vizită pe teren. Lucrul la proiect se plătește pe livrabil, ca să nu fie plătit de două ori.',
+  payProj:'Fiecare vizită la tariful tipului ei, plus fiecare livrabil gata la tariful lui.',payByRates:'Plătit după tarifele de vizite și de livrabile de mai sus.',
+  retHoursL:'Ore la vizite incluse',retItemsL:'Livrabile incluse',hoursExtra:'Ore extra la vizite',itemsExtra:'Livrabile extra',
+  csvRates:'Tarifele de vizite și de livrabile',monthNote:'se termină vizitele și se bifează livrabilele',
+  delivNote:'Când bifezi un livrabil, intră automat în decontul responsabilului ales, la tariful tipului de livrabil.',
+  evTitlePh:'ex. Releveu apartament',stTypeL:'Tip de vizită (pentru plata echipei)',stTypeKv:'Tip vizită',newShootType:'Tip nou de vizită',schedShoot:'Programează vizită',
+  retItemsPh:'2 × Vizite pe șantier&#10;1 × Raport de șantier',stmtNote:'Se socotește automat: vizite terminate și livrabile bifate ca gata.',
+  worksHis:'livrabilele atribuite lui',loginMsg:'Acolo vezi vizitele și livrabilele tale',shootsEnded:'orele la vizitele terminate',itemsChecked:'livrabilele bifate ca gata',
+  bookCall:'Discuție de început',bookShoot:'Vizită la locație',confirmTitle:'Confirmare vizită pe teren',dueL:'Termen de predare',dealDueL:'Termen dorit',qtyH:'Ore',inclUnitItems:'livrabile',
+  noShootType:'Tip de vizită nesetat',allLocs:'Toate birourile',locsH:'Orașe și birouri',fromBiz:'birou',doneP:'Proiectul e predat',
+  linePh:'ex. Proiect pentru casă unifamilială',servicePh:'ex. Casă unifamilială, parter și etaj',delivPh:'Planuri parter și etaj&#10;3 × Randări exterioare',qtyEx:'2 × Vizite pe șantier',matPh:'ex. Plan parter v1',
+  gearPh:'Adaugă telemetrele, dronele, laptopurile și restul echipamentului.',gearNotePh:'ex. cu trepied și baterii'},
  evenimente:{askShoot:'Cere un eveniment',Shoot:'Eveniment',shoot:'eveniment',shoots:'evenimente',Shoots:'Evenimente',shootGen:'evenimentului',atShoots:'la evenimente',hoursAtShoots:'Evenimente lucrate',totalShoots:'Total evenimente',
   noShootEnded:'Niciun eveniment încheiat în această lună.',shootTypeUnset:'tip de eveniment nesetat',oneNoType:'Un eveniment nu are',nNoType:'evenimente nu au',
   firstShoot:'Programează primul eveniment sau prima întâlnire',calSub:'Evenimente, montaj și demontaj, întâlniri și transport',shootDays:'zilele cu evenimente',
@@ -760,7 +837,8 @@ const VOCAB={
   evTitlePh:'ex. Nuntă Ana și Mihai',stTypeL:'Tip de eveniment (pentru plata echipei)',stTypeKv:'Tip eveniment',newShootType:'Tip nou de eveniment',schedShoot:'Programează eveniment',
   retItemsPh:'1 × Eveniment lunar&#10;2 × Galerii foto&#10;1 × Raport după eveniment',stmtNote:'Se socotește automat: evenimente încheiate și livrabile bifate ca gata.',
   worksHis:'livrabilele atribuite lui',loginMsg:'Acolo vezi evenimentele și livrabilele tale',shootsEnded:'evenimentele încheiate',itemsChecked:'livrabilele bifate ca gata',
-  bookCall:'Call de cunoaștere',bookShoot:'Rezervare eveniment',confirmTitle:'Confirmare eveniment',dueL:'Data evenimentului',dealDueL:'Data evenimentului',qtyH:'Cantitate',inclUnitItems:'livrabile'}
+  bookCall:'Call de cunoaștere',bookShoot:'Rezervare eveniment',confirmTitle:'Confirmare eveniment',dueL:'Data evenimentului',dealDueL:'Data evenimentului',qtyH:'Cantitate',inclUnitItems:'livrabile',
+  noShootType:'Tip de eveniment nesetat',allLocs:'Toate sediile',locsH:'Orașe și sedii',fromBiz:'firmă'}
 };
 const vert=()=>((typeof D!=='undefined'&&D&&VERTICALS[D.vertical])?D.vertical:'creativ');
 const W=k=>{const v=VOCAB[vert()];return v[k]!=null?v[k]:(VOCAB.creativ[k]!=null?VOCAB.creativ[k]:k)};
@@ -801,31 +879,155 @@ Prestatorul poate folosi fotografii și înregistrări de la eveniment în porto
 Contractul intră în vigoare la data semnării. Litigiile se soluționează pe cale amiabilă, iar dacă nu e posibil, de instanțele competente de la sediul Prestatorului. Contractul s-a încheiat în două exemplare, câte unul pentru fiecare parte.`};
 const TPL_EV_MAIL={id:'e7',name:'Confirmare eveniment',when:'Cu 48 de ore înainte de eveniment',subject:'Confirmare eveniment pentru {{client.firma}}',
  body:'Bună ziua, {{client.reprezentant}},\n\nConfirmăm evenimentul de {{filmare.data}}, la {{filmare.locatie}}. Echipa ajunge la {{filmare.calltime}}.\n\nCe ne ajută în ziua evenimentului:\n• acces pentru descărcarea echipamentelor și un loc de parcare aproape;\n• o priză sau un tablou electric disponibil la locul montajului;\n• o persoană de contact de la locație, cu numărul de telefon.\n\nDacă s-a schimbat ceva în program, vă rog să ne spuneți până mâine.\n\nCu drag,\n{{eu.nume}}\n{{studio.nume}}'};
+const TPL_PARTI=`{{studio.firma}}, cu sediul în {{studio.sediu}}, CUI {{studio.cui}}, reprezentată de {{studio.reprezentant}}, în calitate de Prestator, și {{client.firma}}, cu sediul în {{client.sediu}}, CUI {{client.cui}}, reprezentată de {{client.reprezentant}}, în calitate de Beneficiar.`;
+const TPL_FINAL='Contractul intră în vigoare la data semnării. Litigiile se soluționează pe cale amiabilă, iar dacă nu e posibil, de instanțele competente de la sediul Prestatorului. Contractul s-a încheiat în două exemplare, câte unul pentru fiecare parte.';
+const TPL_MK={id:'tc-mk1',main:true,name:'Contract de servicii de marketing',title:'Contract de prestări servicii de marketing',body:
+`## 1. Părțile
+${TPL_PARTI}
+
+## 2. Obiectul contractului
+Prestatorul realizează pentru Beneficiar: {{proiect.serviciu}}, pe canalele: {{camp.canalele_incluse}}. Livrabilele incluse sunt: {{proiect.livrabile}}.
+
+## 3. Termen
+Livrarea finală are loc până la {{proiect.termen}}, cu condiția ca Beneficiarul să transmită feedback-ul în cel mult 3 zile lucrătoare de la fiecare versiune primită.
+
+## 4. Preț și plată
+Valoarea totală a serviciilor este de {{proiect.valoare}}. Beneficiarul achită un avans de {{plata.avans}} la semnare, iar diferența la livrarea finală, în contul {{studio.iban}}.
+
+## 5. Bugetul de promovare
+Bugetul de promovare este de {{camp.bugetul_de_promovare}}. Nu este inclus în prețul serviciilor și se plătește de Beneficiar direct către platforme.
+
+## 6. Aprobări și revizii
+Niciun material nu se publică fără aprobarea scrisă a Beneficiarului. Prețul include {{revizii.incluse}} de revizii. Rundele suplimentare se facturează separat.
+
+## 7. Obligațiile Beneficiarului
+Beneficiarul pune la dispoziție materialele de brand, accesul la conturile necesare și informațiile corecte despre produsele și serviciile promovate, pentru care răspunde.
+
+## 8. Rezultate
+Prestatorul lucrează cu diligență pentru obiectivele stabilite împreună, dar nu garantează un număr de vânzări, de urmăritori sau de afișări, care depind și de platforme și de piață.
+
+## 9. Drepturi de autor
+Drepturile patrimoniale de autor asupra materialelor finale se transmit prin contract de cesiune separat, după plata integrală, conform Legii nr. 8/1996.
+
+## 10. Dispoziții finale
+${TPL_FINAL}`};
+const TPL_MK_ABN={id:'tc-mk2',main:true,abn:true,name:'Contract de marketing pe abonament lunar',title:'Contract de prestări servicii de marketing în regim de abonament lunar',body:
+`## 1. Părțile
+${TPL_PARTI}
+
+## 2. Obiectul contractului
+Prestatorul realizează lunar pentru Beneficiar: {{proiect.serviciu}}, pe canalele: {{camp.canalele_incluse}}. Livrabilele incluse în fiecare lună sunt: {{abonament.livrabile}}.
+
+## 3. Durată
+Contractul intră în vigoare la {{abonament.start}} și are o durată minimă de {{abonament.durata}}. După această perioadă se prelungește automat cu câte o lună, dacă niciuna dintre părți nu îl denunță cu 30 de zile înainte.
+
+## 4. Preț și plată
+Onorariul este de {{abonament.valoare}}. Factura se emite la începutul fiecărei luni și se achită în 10 zile de la emitere, în contul {{studio.iban}}.
+
+## 5. Bugetul de promovare
+Bugetul lunar de promovare este de {{camp.bugetul_de_promovare}}. Nu este inclus în onorariu și se plătește de Beneficiar direct către platforme.
+
+## 6. Planificare și aprobări
+Planul de conținut pentru luna următoare se trimite spre aprobare până în data de 25 a lunii curente. Niciun material nu se publică fără aprobarea scrisă a Beneficiarului. Livrabilele nefolosite într-o lună nu se reportează, dacă părțile nu convin altfel în scris.
+
+## 7. Revizii
+Fiecare livrabil include {{revizii.incluse}} de revizii. Rundele suplimentare se facturează separat.
+
+## 8. Drepturi de autor
+Drepturile patrimoniale de autor asupra materialelor livrate într-o lună se transmit Beneficiarului după plata facturii lunii respective, prin contract de cesiune sau anexă.
+
+## 9. Încetare
+După perioada minimă, oricare parte poate denunța contractul cu un preaviz de 30 de zile, comunicat în scris. La încetare, Prestatorul predă accesul la toate conturile Beneficiarului.`};
+const TPL_AR={id:'tc-ar1',main:true,name:'Contract de proiectare',title:'Contract de proiectare',body:
+`## 1. Părțile
+${TPL_PARTI}
+
+## 2. Obiectul contractului
+Prestatorul elaborează pentru Beneficiar documentația pentru: {{proiect.serviciu}}, la imobilul din {{camp.adresa_imobilului}}, cu o suprafață de aproximativ {{camp.suprafata_mp}} mp. Livrabilele incluse sunt: {{proiect.livrabile}}.
+
+## 3. Etape
+Lucrarea se desfășoară pe etape: temă și releveu, concept, documentația pentru avize și autorizare, proiect tehnic. Prestatorul trece la etapa următoare după ce Beneficiarul aprobă în scris etapa anterioară.
+
+## 4. Termen de predare
+Documentația finală se predă până la {{proiect.termen}}. Timpul în care autoritățile analizează documentele și timpul în care Beneficiarul transmite aprobările prelungesc termenul cu aceeași durată.
+
+## 5. Obligațiile Beneficiarului
+Beneficiarul pune la dispoziție actele imobilului, extrasul de carte funciară, certificatul de urbanism și studiile de specialitate necesare, asigură accesul la imobil și plătește taxele pentru avize, acorduri și autorizații, care nu sunt incluse în preț.
+
+## 6. Preț și plată
+Valoarea totală a serviciilor este de {{proiect.valoare}}. Beneficiarul achită un avans de {{plata.avans}} la semnare, iar diferența la predarea documentației finale, în contul {{studio.iban}}.
+
+## 7. Revizii
+Prețul include {{revizii.incluse}} de revizii pentru etapa de concept. Modificările cerute după aprobarea unei etape se facturează separat, conform unei anexe agreate în scris.
+
+## 8. Vizite pe șantier
+Prețul include {{camp.vizite_pe_santier_incluse}} vizite pe șantier. Vizitele suplimentare se facturează separat.
+
+## 9. Drepturi de autor
+Prestatorul păstrează drepturile de autor asupra proiectului, conform Legii nr. 8/1996. După plata integrală, Beneficiarul poate folosi documentația o singură dată, pentru imobilul de la punctul 2.
+
+## 10. Dispoziții finale
+${TPL_FINAL}`};
+const TPL_AR_ABN={id:'tc-ar2',main:true,abn:true,name:'Contract de asistență lunară pe șantier',title:'Contract de asistență tehnică lunară pe durata execuției',body:
+`## 1. Părțile
+${TPL_PARTI}
+
+## 2. Obiectul contractului
+Prestatorul asigură lunar pentru Beneficiar: {{proiect.serviciu}}, la imobilul din {{camp.adresa_imobilului}}. În fiecare lună sunt incluse: {{abonament.livrabile}}.
+
+## 3. Durată
+Contractul intră în vigoare la {{abonament.start}} și are o durată minimă de {{abonament.durata}}. După această perioadă se prelungește automat cu câte o lună, dacă niciuna dintre părți nu îl denunță cu 30 de zile înainte.
+
+## 4. Preț și plată
+Onorariul este de {{abonament.valoare}}. Factura se emite la începutul fiecărei luni și se achită în 10 zile de la emitere, în contul {{studio.iban}}.
+
+## 5. Limitele asistenței
+Asistența lămurește soluțiile din proiect și nu înlocuiește dirigintele de șantier sau responsabilul tehnic cu execuția, pe care îi angajează Beneficiarul.
+
+## 6. Încetare
+După perioada minimă, oricare parte poate denunța contractul cu un preaviz de 30 de zile, comunicat în scris.`};
+/* template-urile de contract ale fiecărui tip, în ordinea din listă */
+const V_TPL={marketing:[TPL_MK,TPL_MK_ABN],arhitectura:[TPL_AR,TPL_AR_ABN],evenimente:[TPL_EV]};
+/* contractul propus din start: primul principal, fără presetările altor tipuri de business (dacă e altul de ales) */
+function mainTpl(abn){
+ const own=V_TPL[vert()]||[],other=new Set(Object.values(V_TPL).flat().filter(t=>!own.includes(t)).map(t=>t.id));if(own.length){other.add('tc1');if(own.some(t=>t.abn))other.add('tc5')}
+ const ok=D.tplContracts.filter(t=>abn?t.abn:t.main&&!t.abn);
+ return ok.find(t=>!other.has(t.id))||ok[0]||D.tplContracts[0]||null;
+}
+const vMail=(id,v)=>Object.assign({},DEFAULT_TPL_E.find(t=>t.id===id),((VERTICALS[v]||{}).mails||{})[id]);
 function setVertical(v){
- if(!VERTICALS[v])return[];const added=[];D.vertical=v;D.verticalChosen=true;
- if(D.booking)D.booking.types.forEach(t=>{Object.values(VOCAB).forEach(o=>{if(t.name===o.bookShoot)t.name=VOCAB[v].bookShoot})});
- const V=VERTICALS[v];
- if(v==='evenimente'){
-  const untouched=(arr,defs)=>(arr||[]).every(r=>defs.some(x=>x.id===r.id&&x.name===r.name)&&!+r.price);
-  if(untouched(D.shootRates,SHOOT_DEFAULTS))D.shootRates=[];
-  if(untouched(D.rates,RATE_DEFAULTS))D.rates=[];
-  let n=0;V.shootTypes.forEach(x=>{if(!D.shootRates.some(r=>r.id===x.id||norm(r.name)===norm(x.name))){D.shootRates.push(Object.assign({},x));n++}});if(n)added.push(`${n} tipuri de evenimente, cu tarif pe oră sau pe eveniment`);
-  n=0;V.rates.forEach(x=>{if(!D.rates.some(r=>r.id===x.id||norm(r.name)===norm(x.name))){D.rates.push(Object.assign({},x));n++}});if(n)added.push(`${n} tipuri de livrabile`);
-  D.payHourly=[...new Set([...(D.payHourly||[]),'filmare','montaj'])];
-  if(!D.tplContracts.some(t=>t.id===TPL_EV.id)){D.tplContracts.unshift(JSON.parse(JSON.stringify(TPL_EV)));added.push('contractul pentru eveniment')}
-  if(!D.tplEmails.some(t=>t.id===TPL_EV_MAIL.id)){D.tplEmails.push(JSON.parse(JSON.stringify(TPL_EV_MAIL)));added.push('emailul de confirmare a evenimentului')}
-  D.customFields=D.customFields||[];n=0;V.fields.forEach(f=>{if(!D.customFields.some(c=>c.key===f.key)){D.customFields.push(Object.assign({},f));n++}});if(n)added.push('câmpurile locație, oră și invitați pentru contracte');
-  UI.gen.tpl=TPL_EV.id;
- }else{
-  if(!(D.shootRates||[]).length)D.shootRates=JSON.parse(JSON.stringify(SHOOT_DEFAULTS));
-  if(!(D.rates||[]).length)D.rates=JSON.parse(JSON.stringify(RATE_DEFAULTS));
- }
+ if(!VERTICALS[v])return[];const added=[],prev=vert(),copy=x=>JSON.parse(JSON.stringify(x));D.vertical=v;D.verticalChosen=true;
+ if(D.booking)D.booking.types.forEach(t=>['bookShoot','bookCall'].forEach(k=>{if(Object.values(VOCAB).some(o=>t.name===o[k]))t.name=VOCAB[v][k]}));
+ const V=VERTICALS[v],all=Object.values(VERTICALS);
+ const presets={shootRates:[SHOOT_DEFAULTS,...all.map(x=>x.shootTypes||[])].flat(),rates:[RATE_DEFAULTS,...all.map(x=>x.rates||[])].flat()};
+ const items=[...D.projects.flatMap(p=>p.deliverables||[]),...(D.retainers||[]).flatMap(r=>[...(r.items||[]),...Object.values(r.cycles||{}).flatMap(c=>c.items||[])])];
+ const used={shootRates:new Set(D.events.map(e=>e.shootType)),rates:new Set(items.map(x=>x.vtype))};
+ /* tipurile presetate, neatinse și fără tarif lasă locul celor noi; rămân doar cele folosite deja */
+ const fill=(key,defs,txt)=>{
+  let l=D[key]||[];const clean=l.every(r=>!+r.price&&presets[key].some(x=>x.id===r.id&&x.name===r.name));
+  if(v!==prev&&clean)l=l.filter(r=>used[key].has(r.id));
+  let n=0;if(v!=='creativ'||!l.length||(v!==prev&&clean))defs.forEach(x=>{if(!l.some(r=>r.id===x.id||norm(r.name)===norm(x.name))){l.push(copy(x));n++}});
+  D[key]=l;if(n&&txt)added.push(`${n} ${txt}`);return clean};
+ const T=V.added||{};
+ const clean=fill('shootRates',V.shootTypes||SHOOT_DEFAULTS,T.shoot);fill('rates',V.rates||RATE_DEFAULTS,T.rate);
+ if(v==='evenimente')D.payHourly=[...new Set([...(D.payHourly||[]),'filmare','montaj'])];
+ else if(prev==='evenimente'&&clean)D.payHourly=['filmare'];
+ const tpls=(V_TPL[v]||[]).filter(t=>!D.tplContracts.some(x=>x.id===t.id));
+ if(tpls.length){D.tplContracts.unshift(...copy(tpls));added.push(v==='evenimente'?'contractul pentru eveniment':`${tpls.length===1?'contractul':'contractele'} ${tpls.map(t=>`„${t.name}”`).join(' și ')}`)}
+ if(v==='evenimente'&&!D.tplEmails.some(t=>t.id===TPL_EV_MAIL.id)){D.tplEmails.push(copy(TPL_EV_MAIL));added.push('emailul de confirmare a evenimentului')}
+ /* emailurile standard pe care nu le-a modificat nimeni iau textul tipului ales */
+ let m=0;['e2','e3','e4','e5'].forEach(id=>{const t=D.tplEmails.find(x=>x.id===id),to=vMail(id,v);
+  if(!t||t.body===to.body||!Object.keys(VERTICALS).some(k=>{const o=vMail(id,k);return t.name===o.name&&t.subject===o.subject&&t.body===o.body}))return;
+  Object.assign(t,{name:to.name,when:to.when,subject:to.subject,body:to.body});m++});
+ if(m){ruleWhenSync('a3');if(V.mails)added.push(`${m} emailuri standard, adaptate`)}
+ D.customFields=D.customFields||[];let n=0;(V.fields||[]).forEach(f=>{if(!D.customFields.some(c=>c.key===f.key)){D.customFields.push(copy(f));n++}});if(n)added.push(T.fields);
+ UI.gen.tpl=(mainTpl()||{}).id;
  applyVertical();return added;
 }
 function verticalPanel(){const cur=vert();
  return`<section class="panel"><div class="panel-h"><h2>Tipul de business</h2>${D.verticalChosen?'':'<span class="chip warn plain">De ales</span>'}</div><p class="muted small">Schimbă cuvintele din aplicație, etapele proiectelor, tipurile de programări și pune template-urile potrivite. Datele existente rămân neatinse.</p>
- <div class="vpick" role="radiogroup" aria-label="Tipul de business">${Object.entries(VERTICALS).map(([k,v])=>`<button type="button" role="radio" aria-checked="${k===cur}" class="vopt" data-a="set-vertical" data-v="${k}"><b>${esc(v.name)}</b><span>${esc(v.desc)}</span><span class="faint small">Etape: ${esc(v.phases.join(' → '))}</span></button>`).join('')}</div>
- <p class="note">Urmează: arhitectură și design interior, traduceri, curățenie, instalații. Același motor, alte presetări.</p></section>`;
+ <div class="vpick" style="grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))" role="radiogroup" aria-label="Tipul de business">${Object.entries(VERTICALS).map(([k,v])=>`<button type="button" role="radio" aria-checked="${k===cur}" class="vopt" data-a="set-vertical" data-v="${k}"><b>${esc(v.name)}</b><span>${esc(v.desc)}</span><span class="faint small">Etape: ${esc(v.phases.join(' → '))}</span></button>`).join('')}</div>
+ <p class="note">Urmează: traduceri, curățenie, instalații. Același motor, alte presetări.</p></section>`;
 }
 function slugLogin(name,team,id){let b=String(name||'user').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').split(/\s+/)[0].replace(/[^a-z0-9]/g,'')||'user';let x=b,i=2;while((team||[]).some(t=>t.id!==id&&t.login===x))x=b+(i++);return x}
 const DEFAULT_TPL_C=[
@@ -928,7 +1130,7 @@ const RULES=[
  {id:'a3',name:()=>W('confirmTitle'),ds:c=>`Cu ${zile(c.days)} înainte de ziua ${W('shootGen')}, dacă programarea e legată de un client, apare pe pagina Azi cu emailul de confirmare pregătit.`,
   fields:[{k:'days',type:'num',label:'Cu câte zile înainte',min:1,max:30},{k:'tpl',type:'tpl',label:'Email de confirmare'}]},
  {id:'a4',name:()=>'Revizii peste limită',ds:()=>'Când se deschide o rundă de revizii peste cele incluse, primești un avertisment ca s-o facturezi separat. Limita de runde se setează în fiecare proiect.',fields:[]},
- {id:'a5',name:()=>'Livrare și email',ds:()=>'Când un proiect trece în „Livrat”, îți pregătește emailul de livrare către client.',
+ {id:'a5',name:()=>'Livrare și email',ds:()=>`Când un proiect trece în „${PHASES[4].name}”, îți pregătește emailul de livrare către client.`,
   fields:[{k:'tpl',type:'tpl',label:'Email de livrare'}]}
 ];
 function freshData(){
@@ -1151,12 +1353,13 @@ const ICON={
 };
 
 /* ---------- plăți colaboratori ---------- */
-function guessVtype(t){const s=norm(t);if(/filmar|\bzi(le)? de\b|sedinta|shooting/.test(s))return'';if(/reel|short|vertical|tiktok|story/.test(s))return'reel';if(/aftermovie/.test(s))return'aftermovie';if(/interviu/.test(s))return'interviu';if(/foto/.test(s))return'foto';if(/teaser|spot|clip|recap|highlight|trailer|\b(15|30|45|60) ?s\b/.test(s))return'scurt';if(/prezentare|corporate|documentar|\bfilm\b/.test(s))return'prezentare';return''}
+const vGuess=(k,s)=>{const g=VERTICALS[vert()][k];return g?((g.find(x=>x[0].test(s))||[])[1]||''):null};
+function guessVtype(t){const s=norm(t);if(/filmar|\bzi(le)? de\b|sedinta|shooting/.test(s))return'';const g=vGuess('guessItem',s);if(g!=null)return g;if(/reel|short|vertical|tiktok|story/.test(s))return'reel';if(/aftermovie/.test(s))return'aftermovie';if(/interviu/.test(s))return'interviu';if(/foto/.test(s))return'foto';if(/teaser|spot|clip|recap|highlight|trailer|\b(15|30|45|60) ?s\b/.test(s))return'scurt';if(/prezentare|corporate|documentar|\bfilm\b/.test(s))return'prezentare';return''}
 const defEditor=team=>((team||[]).find(id=>id!==D.me&&person(id))||'');
-function guessShoot(t){const s=norm(t);if(/drona|drone|aerian/.test(s))return'drona';if(/eveniment|conferint|festival|nunta|concert|gala|summit|targ/.test(s))return'eveniment';if(/interviu|corporate|employer|testimonial|podcast/.test(s))return'corporate';if(/produs|studio|packshot|e-?commerce/.test(s))return'produs';if(/reel|social|tiktok|instagram|continut/.test(s))return'social';return''}
+function guessShoot(t){const s=norm(t);const g=vGuess('guessShoot',s);if(g!=null)return g;if(/drona|drone|aerian/.test(s))return'drona';if(/eveniment|conferint|festival|nunta|concert|gala|summit|targ/.test(s))return'eveniment';if(/interviu|corporate|employer|testimonial|podcast/.test(s))return'corporate';if(/produs|studio|packshot|e-?commerce/.test(s))return'produs';if(/reel|social|tiktok|instagram|continut/.test(s))return'social';return''}
 const shootRate=(st,DD=D)=>{const r=(DD.shootRates||[]).find(x=>x.id===st);return r?(+r.price||0):0};
 const shootUnit=(st,DD=D)=>((DD.shootRates||[]).find(x=>x.id===st)||{}).unit==='eveniment'?'eveniment':'ora';
-const shootName=(st,DD=D)=>((DD.shootRates||[]).find(x=>x.id===st)||{}).name||(DD.vertical==='evenimente'?'Tip de eveniment nesetat':'Tip de filmare nesetat');
+const shootName=(st,DD=D)=>((DD.shootRates||[]).find(x=>x.id===st)||{}).name||(VOCAB[DD.vertical]||VOCAB.creativ).noShootType;
 const rateFor=(vt,DD=D)=>{const r=(DD.rates||[]).find(x=>x.id===vt);return r?(+r.price||0):0};
 const vtypeName=(vt,DD=D)=>((DD.rates||[]).find(x=>x.id===vt)||{}).name||'Tip nesetat';
 function eventEnded(e){const t=today();if(e.date<t)return true;if(e.date>t)return false;const n=new Date();return toMin(e.end)<=n.getHours()*60+n.getMinutes()}
@@ -1188,7 +1391,7 @@ function statementHTML(st,DD=D){
  const paid=st.payType!=='fix';
  const money=v=>paid?`<td class="r money">${fmtMoney(v)}</td>`:'';
  const tbl=(head,rows)=>`<div class="tbl-wrap"><table class="st-tbl"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
- return`${paid?`<div class="st-total"><span class="muted">De facturat pentru ${esc(monthLabel(st.month))}</span><b>${fmtMoney(st.total)}</b><span class="small muted">${DD.vertical==='evenimente'?`${st.hours.length} ${st.hours.length===1?'eveniment':'evenimente'}`:`${fmtH(st.hTot)} la filmări`} · ${st.vCnt} ${st.vCnt===1?W('itemDone1'):W('itemDoneN')}</span></div>`:`<div class="st-total"><span class="muted">${esc(monthLabel(st.month))} · colaborare cu sumă fixă</span><b>${fmtH(st.hTot)} · ${st.vCnt} ${W('items')}</b><span class="small muted">Lista e informativă: suma lunară e cea din contract.</span></div>`}
+ return`${paid?`<div class="st-total"><span class="muted">De facturat pentru ${esc(monthLabel(st.month))}</span><b>${fmtMoney(st.total)}</b><span class="small muted">${DD.vertical==='evenimente'?`${st.hours.length} ${st.hours.length===1?'eveniment':'evenimente'}`:`${fmtH(st.hTot)} ${W('atShoots')}`} · ${st.vCnt} ${st.vCnt===1?W('itemDone1'):W('itemDoneN')}</span></div>`:`<div class="st-total"><span class="muted">${esc(monthLabel(st.month))} · colaborare cu sumă fixă</span><b>${fmtH(st.hTot)} · ${st.vCnt} ${W('items')}</b><span class="small muted">Lista e informativă: suma lunară e cea din contract.</span></div>`}
  ${st.missing&&paid?`<p class="small" style="color:var(--warn)">Unele tarife sunt 0. ${W('TheBiz')} le completează în Setări → Plăți colaboratori.</p>`:''}
  <h3>${W('hoursAtShoots')}</h3>${st.hours.length?tbl(`<th>Zi</th><th>${W('Shoot')}</th><th class="r">${W('qtyH')}</th>${paid?'<th class="r">Sumă</th>':''}`,st.hours.map(h=>`<tr><td class="mono">${fmtDate(h.date)}</td><td>${esc(h.title)}<br><span class="muted small">${h.client?`${esc(h.client)} · `:''}${h.shootType?esc(shootName(h.shootType,DD)):`<span style="color:var(--warn)">${W('shootTypeUnset')}</span>`}${paid?` · ${fmtMoney(h.rate)}/${h.unit==='eveniment'?W('shoot'):'oră'}`:''}</span></td><td class="r mono">${h.unit==='eveniment'?`1 · ${fmtH(h.hrs)}`:fmtH(h.qty)}</td>${money(h.sum)}</tr>`).join('')+(paid?`<tr class="sub"><td></td><td>${W('totalShoots')}</td><td class="r mono">${DD.vertical==='evenimente'?st.hours.length:fmtH(st.hTot)}</td>${money(st.hSum)}</tr>`:'')):`<p class="muted small">${W('noShootEnded')}</p>`}
  <h3>${W('itemsDoneH')}</h3>${st.videos.length?tbl(`<th>Zi</th><th>Livrabil</th><th class="r">Buc.</th>${paid?'<th class="r">Sumă</th>':''}`,st.videos.map(v=>`<tr><td class="mono">${fmtDate(v.date)}</td><td>${esc(v.title)}<br><span class="muted small">${esc(v.client)} · ${esc(vtypeName(v.vtype,DD))}${paid?` · ${fmtMoney(v.rate)}/buc.`:''}</span></td><td class="r mono">${v.qty}</td>${money(v.sum)}</tr>`).join('')+(paid?`<tr class="sub"><td></td><td>${W('totalItems')}</td><td class="r mono">${st.vCnt}</td>${money(st.vSum)}</tr>`:'')):`<p class="muted small">${W('noItemDone')}</p>`}`;
@@ -1299,7 +1502,7 @@ function varPicker(scope){
  const cf=D.customFields||[];
  return`<div class="vpick">${VAR_GROUPS.filter(g=>g[1]==='all'||g[1]===scope).map(g=>`<div class="vgrp"><h3>${esc(g[0])}</h3><div class="vars">${g[2].map(([k,l])=>`<button class="var vbtn" data-a="var-ins" data-k="${k}" title="Inserează {{${k}}}">${esc(l)}</button>`).join('')}</div></div>`).join('')}
  ${scope==='contract'?`<div class="vgrp"><h3>Câmpurile mele</h3>${cf.length?`<div class="vars">${cf.map(c=>`<button class="var cust vbtn" data-a="var-ins" data-k="${c.key}" title="Inserează {{${c.key}}}">${esc(c.label)}</button>`).join('')}</div>`:'<p class="note">Încă nu ai câmpuri proprii.</p>'}
-  <div class="notebox"><input type="text" id="cf-new" placeholder="ex. Locația filmării" aria-label="Nume câmp nou"><button class="btn sm" data-a="cf-add">${ic('plus')}Câmp</button></div>
+  <div class="notebox"><input type="text" id="cf-new" placeholder="ex. Locația ${W('shootGen')}" aria-label="Nume câmp nou"><button class="btn sm" data-a="cf-add">${ic('plus')}Câmp</button></div>
   <p class="note">Un câmp propriu se completează când generezi contractul. Allboard ține minte valoarea pentru fiecare client.</p></div>`:''}</div>`;
 }
 const fillText=(t,f)=>String(t).replace(/\{\{([\w.]+)\}\}/g,(m,k)=>f[k]!=null?f[k]:m);
@@ -1461,7 +1664,7 @@ function startApp(){$('#boot').hidden=true;$('#app').hidden=false;if(!UI.week)UI
 
 /* ---------- UI state ---------- */
 let D=null;
-const UI={view:'azi',week:null,calLoc:'toate',calPeople:[],crmQ:'',projFilter:'active',gen:{tpl:'tc1',deal:''},openContract:null,setTab:'studio',tplC:'tc1',tplE:'e1',drawer:null,modal:null,flash:null};
+const UI={view:'azi',week:null,calLoc:'toate',calPeople:[],crmQ:'',projFilter:'active',gen:{tpl:'',deal:''},openContract:null,setTab:'studio',tplC:'tc1',tplE:'e1',drawer:null,modal:null,flash:null};
 
 /* ---------- toasts ---------- */
 function toast(title,lines,label,ms=5000,acts){
@@ -1563,7 +1766,7 @@ function ruleNotify(kind,obj){(D.customRules||[]).filter(r=>cruleOn(r)&&r.when==
  toast(r.name,[r.action==='email'?`Emailul „${tplName(r.tpl)}” e pregătit`:((r.text||'').trim()||'Apare și pe pagina Azi')],'Automatizare',9000,[{label:r.action==='email'?'Scrie emailul':'Deschide',a:'crule-go',id:r.id,key:x.key}])})}
 function ruleWhenSync(id){const c=ruleCfg(id),set=(tid,re,txt)=>{const t=D.tplEmails.find(x=>x.id===tid);if(t&&re.test(t.when||''))t.when=txt};
  if(id==='a2')set('e1',/^La .+ după ofertă$/,`La ${zile(c.days)} după ofertă`);
- if(id==='a3'){const z=c.days===2?'48 de ore':zile(c.days);set('e3',/^Cu .+ înainte de filmare$/,`Cu ${z} înainte de filmare`);set('e7',/^Cu .+ înainte de eveniment$/,`Cu ${z} înainte de eveniment`)}}
+ if(id==='a3'){const z=c.days===2?'48 de ore':zile(c.days);set('e3',/^Cu .+ înainte de (filmare|sesiune|vizită)$/,vMail('e3',vert()).when.replace('48 de ore',z));set('e7',/^Cu .+ înainte de eveniment$/,`Cu ${z} înainte de eveniment`)}}
 function tplUsedBy(id){return[...RULES.filter(r=>ruleCfg(r.id).tpl===id).map(r=>r.name()),...(D.customRules||[]).filter(r=>r.action==='email'&&r.tpl===id).map(r=>r.name)]}
 const tplOptions=sel=>D.tplEmails.map(t=>`<option value="${esc(t.id)}" ${t.id===sel?'selected':''}>${esc(t.name)}</option>`).join('');
 function ruleFieldHTML(r,f,c){
@@ -1578,7 +1781,7 @@ function rulesSettings(){
  return`<section class="panel"><h2>Automatizări</h2><p class="muted small">Rulează local, cât timp ai Allboard deschis. Emailurile nu pleacă singure: Allboard le pregătește, iar tu le trimiți din Gmail.</p>
   <div>${fixed}</div></section>
  <section class="panel"><div class="panel-h"><h2>Automatizările tale</h2><button class="btn sm" data-a="crule-new">${ic('plus')}Automatizare nouă</button></div>
-  ${mine?`<div>${mine}</div>`:'<p class="muted small">Nu ai încă nicio automatizare proprie. De exemplu: la 7 zile după ce un proiect ajunge în „Livrat”, apare pe pagina Azi cu emailul prin care ceri feedback.</p>'}</section>`;
+  ${mine?`<div>${mine}</div>`:'<p class="muted small">Nu ai încă nicio automatizare proprie. De exemplu: la 7 zile după ce un proiect ajunge în „'+PHASES[4].name+'”, apare pe pagina Azi cu emailul prin care ceri feedback.</p>'}</section>`;
 }
 function ruleBlank(){return{name:'',when:'stage',target:ruleTargetDef('stage'),days:0,action:'email',tpl:D.tplEmails[0]?D.tplEmails[0].id:'',text:''}}
 function mRule(m){
@@ -1841,7 +2044,7 @@ function vAzi(){
  const alerts=getAlerts();
  const sv=STAGES.map(s=>({s,v:D.deals.filter(d=>d.stage===s.id).reduce((a,d)=>a+dealValue(d),0),n:D.deals.filter(d=>d.stage===s.id).length}));
  const mx=Math.max(...sv.map(x=>x.v),1);
- const steps=[[!!D.verticalChosen,'Alege tipul de business: creativ sau evenimente','setari'],[!!D.studio.firma,'Completează datele firmei pentru contracte','setari'],[D.team.every(m=>m.loc),'Verifică echipa și orașul fiecăruia','setari'],...(modOn('crm')?[[D.deals.length>0,'Adaugă primul client sau importă-i dintr-un CSV','crm']]:[]),...(modOn('calendar')?[[D.events.length>0,W('firstShoot'),'calendar']]:[])];
+ const steps=[[!!D.verticalChosen,'Alege tipul de business','setari'],[!!D.studio.firma,'Completează datele firmei pentru contracte','setari'],[D.team.every(m=>m.loc),'Verifică echipa și orașul fiecăruia','setari'],...(modOn('crm')?[[D.deals.length>0,'Adaugă primul client sau importă-i dintr-un CSV','crm']]:[]),...(modOn('calendar')?[[D.events.length>0,W('firstShoot'),'calendar']]:[])];
  const h=new Date().getHours();const hi=h<12?'Bună dimineața':h<18?'Bună ziua':'Bună seara';
  const me=person(D.me);
  const kpis=[
@@ -1973,7 +2176,7 @@ function vContracte(){
  const live=D.deals.filter(x=>x.stage!=='pierdut');
  if(UI.gen.deal&&!deal(UI.gen.deal))UI.gen.deal='';
  if(!UI.gen.deal&&live[0])UI.gen.deal=live[0].id;
- if(!D.tplContracts.find(t=>t.id===UI.gen.tpl))UI.gen.tpl=(D.tplContracts[0]||{}).id;
+ if(!D.tplContracts.find(t=>t.id===UI.gen.tpl))UI.gen.tpl=(mainTpl()||{}).id;
  const c=UI.openContract?D.contracts.find(x=>x.id===UI.openContract):null;
  const t=D.tplContracts.find(x=>x.id===UI.gen.tpl),d=deal(UI.gen.deal);
  let preview='';
@@ -2112,7 +2315,7 @@ function vSetari(){
    <div class="field" style="max-width:320px"><label for="me-sel">Eu sunt</label><select id="me-sel" data-c="me">${D.team.map(m=>`<option value="${m.id}" ${m.id===D.me?'selected':''}>${esc(m.name)}</option>`).join('')}</select></div>
    <div>${D.team.map(m=>`<div class="trow">${''}<input type="text" aria-label="Nume" data-tm="${m.id}" data-k="name" value="${esc(m.name)}"><input type="text" aria-label="Rol" data-tm="${m.id}" data-k="role" value="${esc(m.role||'')}" placeholder="Rol"><select aria-label="Oraș" data-tm="${m.id}" data-k="loc"><option value="">Oraș…</option>${D.locations.map(l=>`<option ${l===m.loc?'selected':''}>${esc(l)}</option>`).join('')}</select><input type="number" aria-label="Ore pe săptămână" data-tm="${m.id}" data-k="cap" value="${esc(m.cap)}" min="0" max="80" title="Ore disponibile pe săptămână"><select aria-label="Tip plată" data-tm="${m.id}" data-k="payType"><option value="proiect" ${m.payType!=='fix'&&m.payType!=='retainer'?'selected':''}>Pe proiect</option><option value="retainer" ${m.payType==='retainer'?'selected':''}>Retainer lunar</option><option value="fix" ${m.payType==='fix'?'selected':''}>Sumă fixă</option></select><button class="icon-btn" data-a="team-del" data-id="${m.id}" aria-label="Scoate pe ${esc(m.name)}" ${m.id===D.me?'disabled':''}>${ic('x')}</button></div>`).join('')}</div>
    <p class="note">Coloane: nume, rol, oraș, ore disponibile pe săptămână, tip plată. ${W('csvRates')} sunt în „Plăți colaboratori”.</p></section>
-   <section class="panel"><h2>Orașe și studiouri</h2><div class="field"><label for="locs">Unul pe linie</label><textarea id="locs" data-c="locs" style="min-height:80px" placeholder="ex. Cluj-Napoca">${esc(D.locations.join('\n'))}</textarea></div></section>`;
+   <section class="panel"><h2>${W('locsH')}</h2><div class="field"><label for="locs">Unul pe linie</label><textarea id="locs" data-c="locs" style="min-height:80px" placeholder="ex. Cluj-Napoca">${esc(D.locations.join('\n'))}</textarea></div></section>`;
  }
  if(tab==='tplc'){
   const t=D.tplContracts.find(x=>x.id===UI.tplC)||D.tplContracts[0];
@@ -2304,7 +2507,7 @@ function mInvoice(m){
   <div class="field"><label for="inv-due">Scadența</label><input type="date" id="inv-due" data-if="due" value="${esc(f.due)}"></div>
   <div class="field full"><span class="lbl">Produse și servicii</span>
    <div class="ilines"><div class="ihead"><span>Denumire</span><span>Cant.</span><span>${+f.vatRate?'Preț fără TVA':'Preț unitar'}</span><span class="r">Valoare</span><span></span></div>
-   ${f.lines.map((l,n)=>`<div class="iline"><input type="text" aria-label="Denumire" data-il="${n}" data-k="desc" value="${esc(l.desc)}" placeholder="ex. Video de prezentare"><input type="number" aria-label="Cantitate" data-il="${n}" data-k="qty" value="${esc(l.qty)}" min="0" step="any"><input type="number" aria-label="Preț unitar" data-il="${n}" data-k="price" value="${esc(l.price)}" min="0" step="any"><span class="money r" id="il-v-${n}">${fmtMoney2(r2((+l.qty||0)*(+l.price||0)))}</span><button class="icon-btn" data-a="inv-del-line" data-n="${n}" aria-label="Șterge linia" ${f.lines.length<2?'disabled':''}>${ic('x')}</button></div>`).join('')}</div>
+   ${f.lines.map((l,n)=>`<div class="iline"><input type="text" aria-label="Denumire" data-il="${n}" data-k="desc" value="${esc(l.desc)}" placeholder="${W('linePh')}"><input type="number" aria-label="Cantitate" data-il="${n}" data-k="qty" value="${esc(l.qty)}" min="0" step="any"><input type="number" aria-label="Preț unitar" data-il="${n}" data-k="price" value="${esc(l.price)}" min="0" step="any"><span class="money r" id="il-v-${n}">${fmtMoney2(r2((+l.qty||0)*(+l.price||0)))}</span><button class="icon-btn" data-a="inv-del-line" data-n="${n}" aria-label="Șterge linia" ${f.lines.length<2?'disabled':''}>${ic('x')}</button></div>`).join('')}</div>
    <div class="actions"><button class="btn sm" data-a="inv-add-line">${ic('plus')}Linie</button>${p?`<button class="btn ghost sm" data-a="inv-fill" data-w="avans">Avans ${esc(D.studio.avans||'50%')} din ${fmtMoney(projBudget(p))}</button><button class="btn ghost sm" data-a="inv-fill" data-w="rest">Restul de ${fmtMoney(Math.max(projBudget(p)-projInvoiced(p.id)+(i&&i.source.id===p.id?invTotals(i).net:0),0))}</button>`:''}</div></div>
   <div class="field" style="align-content:start" ${TVA()||+f.vatRate?'':'hidden'}><label for="inv-vat">TVA</label><select id="inv-vat" data-if="vatRate">${vatOpts.map(([v,n])=>`<option value="${v}" ${+f.vatRate===v?'selected':''}>${n}</option>`).join('')}</select></div>
   <div class="field"><span class="lbl">Total</span><div class="itot" id="inv-tot">${invTotHTML(t,f.vatRate)}</div></div>
@@ -2549,7 +2752,7 @@ function mDeal(m){
   <div class="field full"><label for="f-contact">Persoană de contact</label><input type="text" id="f-contact" value="${esc(d.contact)}"></div>
   <div class="field"><label for="f-email">Email</label><input type="email" id="f-email" value="${esc(d.email)}"></div>
   <div class="field"><label for="f-phone">Telefon</label><input type="tel" id="f-phone" value="${esc(d.phone)}"></div>
-  <div class="field full"><label for="f-service">Ce își dorește</label><input type="text" id="f-service" value="${esc(d.service)}" placeholder="ex. Film de prezentare pentru hotel"></div>
+  <div class="field full"><label for="f-service">Ce își dorește</label><input type="text" id="f-service" value="${esc(d.service)}" placeholder="${W('servicePh')}"></div>
   <div class="only-proj"><div class="field"><label for="f-value">Valoare (lei${noTva(', fără TVA')})</label><input type="number" id="f-value" value="${esc(d.value)}" min="0" step="100"></div>
   <div class="field"><label for="f-deadline">${W('dealDueL')}</label><input type="date" id="f-deadline" value="${esc(d.deadline)}"></div></div>
   <div class="only-abn"><div class="field"><label for="f-fee">Valoare lunară (lei${noTva(', fără TVA')})</label><input type="number" id="f-fee" value="${esc(d.fee)}" min="0" step="100"></div>
@@ -2557,7 +2760,7 @@ function mDeal(m){
   <div class="field"><label for="f-months">Perioadă minimă (luni, 0 = nedeterminată)</label><input type="number" id="f-months" value="${esc(d.months??12)}" min="0" max="60"></div><div class="field"></div></div>
   <div class="field"><label for="f-source">Sursă</label><select id="f-source">${optList(SOURCES.map(s=>[s,s]),d.source)}</select></div>
   ${m.id?'':`<div class="field"><label for="f-stage">Etapă</label><select id="f-stage">${optList(STAGES.map(s=>[s.id,s.name]),'lead')}</select></div>`}
-  <div class="field full"><label for="f-deliv"><span class="only-proj">Livrabile, unul pe linie</span><span class="only-abn">Livrabile pe lună, cu cantitatea în față</span></label><textarea id="f-deliv" placeholder="Film de prezentare 2:00&#10;8 × Reels verticale (pentru abonament)">${esc((d.deliverables||[]).join('\n'))}</textarea></div>
+  <div class="field full"><label for="f-deliv"><span class="only-proj">Livrabile, unul pe linie</span><span class="only-abn">Livrabile pe lună, cu cantitatea în față</span></label><textarea id="f-deliv" placeholder="${W('delivPh')}">${esc((d.deliverables||[]).join('\n'))}</textarea></div>
   <div class="field full"><label for="f-notes">Note</label><textarea id="f-notes" style="min-height:70px">${esc(d.notes||'')}</textarea></div>
  </div></div>
  <div class="modal-f">${m.id?`<button class="btn danger ${m.armed?'armed':''}" data-a="del-deal" data-id="${m.id}">${m.armed?'Confirmă ștergerea':'Șterge clientul'}</button>`:'<span></span>'}<div class="actions"><button class="btn ghost" data-a="close-modal">Anulează</button><button class="btn primary" data-a="save-deal">${m.id?'Salvează':'Adaugă clientul'}</button></div></div>`;
@@ -2588,7 +2791,7 @@ function mRetainer(m){
   <div class="field"><label for="r-loc">${W('loc')}</label><select id="r-loc">${optList(D.locations.map(l=>[l,l]),r.loc)}</select></div>
   <div class="field"><label for="r-start">Început</label><input type="date" id="r-start" value="${esc(r.start)}"></div>
   <div class="field"><label for="r-months">Perioadă minimă (luni, 0 = nedeterminată)</label><input type="number" id="r-months" value="${esc(r.months)}" min="0" max="60"></div>
-  <div class="field full"><label for="r-items">Livrabile pe lună, unul pe linie</label><textarea id="r-items" placeholder="${W('retItemsPh')}">${esc(itemsText(r.items))}</textarea><span class="note">Scrie cantitatea în față, de exemplu „8 × Reels”.</span></div>
+  <div class="field full"><label for="r-items">Livrabile pe lună, unul pe linie</label><textarea id="r-items" placeholder="${W('retItemsPh')}">${esc(itemsText(r.items))}</textarea><span class="note">Scrie cantitatea în față, de exemplu „${W('qtyEx')}”.</span></div>
   <div class="field full"><span class="lbl">Echipă</span><div class="ppl">${D.team.map(t=>`<label><input type="checkbox" data-rp="${t.id}" ${r.team.includes(t.id)?'checked':''}>${av(t.id,'sm')}${esc(t.name.split(' ')[0])}</label>`).join('')}</div></div>
   <div class="field full"><label for="r-notes">Note</label><textarea id="r-notes" style="min-height:70px">${esc(r.notes||'')}</textarea></div>
  </div></div>
@@ -2764,7 +2967,7 @@ const A={
  'tunnel-start':async()=>{try{await api('/api/tunnel/start',{method:'POST',body:'{}'})}catch(e){toast('Link-ul nu a putut porni',[e.message])}UI.tunnel=Object.assign({},UI.tunnel,{tunnel:'starting'});render();refreshTunnel()},
  'tunnel-stop':async()=>{try{await api('/api/tunnel/stop',{method:'POST',body:'{}'})}catch(e){}refreshTunnel()},
  'srate-new':()=>{D.shootRates=D.shootRates||[];D.shootRates.push({id:'s'+uid(),name:W('newShootType'),price:0,unit:isEv()?'eveniment':'ora'});save();render()},
- 'srate-del':ds=>{const used=D.events.some(e=>e.shootType===ds.id);const b=document.querySelector(`[data-a="srate-del"][data-id="${ds.id}"]`);if(used&&!b.dataset.armed){b.dataset.armed='1';b.style.color='var(--rec)';toast('Tipul e folosit la filmări',['Apasă din nou ca să-l ștergi. Filmările rămân fără tip.']);return}D.shootRates=D.shootRates.filter(r=>r.id!==ds.id);save();render()},
+ 'srate-del':ds=>{const used=D.events.some(e=>e.shootType===ds.id);const b=document.querySelector(`[data-a="srate-del"][data-id="${ds.id}"]`);if(used&&!b.dataset.armed){b.dataset.armed='1';b.style.color='var(--rec)';toast(`Tipul e folosit ${W('atShoots')}`,['Apasă din nou ca să-l ștergi. Programările rămân fără tip.']);return}D.shootRates=D.shootRates.filter(r=>r.id!==ds.id);save();render()},
  'rate-new':()=>{D.rates=D.rates||[];D.rates.push({id:'t'+uid(),name:'Tip nou',price:0});save();render()},
  'rate-del':ds=>{const used=D.projects.some(p=>p.deliverables.some(x=>x.vtype===ds.id))||(D.retainers||[]).some(r=>r.items.some(x=>x.vtype===ds.id));const b=document.querySelector(`[data-a="rate-del"][data-id="${ds.id}"]`);if(used&&!b.dataset.armed){b.dataset.armed='1';b.style.color='var(--rec)';toast('Tipul e folosit la livrabile',['Apasă din nou ca să-l ștergi. Livrabilele rămân fără tip.']);return}D.rates=D.rates.filter(r=>r.id!==ds.id);save();render()},
  'server-import':()=>{UI.fileMode='server-import';$('#fileIn').click()},
@@ -2846,7 +3049,7 @@ const A={
   closeModal();UI.drawer=null;save();render();toast('Client șters',['Proiectele și programările lui au rămas']);},
  stage:ds=>{setStage(deal(ds.id),ds.stage);UI.drawer={kind:'deal',id:ds.id,keep:true};renderDrawer()},
  'add-note':ds=>{const i=$('#note-in');const t=i&&i.value.trim();if(!t)return;addTimeline(deal(ds.id),t,'note');save();UI.drawer={kind:'deal',id:ds.id,keep:true};renderDrawer()},
- 'gen-contract':ds=>{UI.gen.deal=ds.id;const gd=deal(ds.id);UI.gen.tpl=((isAbn(gd)?D.tplContracts.find(t=>t.abn):D.tplContracts.find(t=>t.main&&!t.abn))||D.tplContracts[0]||{}).id;UI.openContract=null;go('contracte')},
+ 'gen-contract':ds=>{UI.gen.deal=ds.id;const gd=deal(ds.id);UI.gen.tpl=(mainTpl(isAbn(gd))||{}).id;UI.openContract=null;go('contracte')},
  'email-deal':ds=>{openEmail({tpl:ds.tpl||'e1',dealId:ds.id||(UI.drawer&&UI.drawer.kind==='deal'?UI.drawer.id:'')})},
  'meet-deal':ds=>{const d=deal(ds.id);openEvent({title:`Întâlnire: ${d.company}`,type:'intalnire',date:addWorkdays(today(),1),start:'11:00',end:'12:00',people:[D.me],loc:'Online',dealId:d.id})},
  'project-from-deal':ds=>{const d=deal(ds.id);UI.modal={kind:'project',pre:{name:d.service||d.company,dealId:d.id,loc:D.locations.includes(d.city)?d.city:(D.locations[0]||''),due:d.deadline,budget:d.value,team:[D.me],deliverables:(d.deliverables||[]).map(t=>({t,d:false})),rev:{max:parseInt(D.studio.revizii)||2},notes:''}};renderModal()},
@@ -2874,7 +3077,7 @@ const A={
  'rev-add':ds=>{const p=proj(ds.id);p.rev.used++;
   if(p.rev.used>p.rev.max){if(D.rules.a4)toast('Revizii peste limită',[`Runda ${p.rev.used} depășește cele ${p.rev.max} incluse în contract`,'Facturează runda suplimentară separat'],'Automatizare',8000);}
   else toast(`${p.code}: runda ${p.rev.used} din ${p.rev.max}`);
-  if(phaseIdx(p.phase)<3){p.phase='revizii';p.phaseAt=today();ruleNotify('phase',p)}
+  if(PHASES[3].name==='Revizii'&&phaseIdx(p.phase)<3){p.phase='revizii';p.phaseAt=today();ruleNotify('phase',p)}
   save();UI.drawer={kind:'project',id:ds.id,keep:true};render()},
  'rev-sub':ds=>{const p=proj(ds.id);if(p.rev.used>0)p.rev.used--;save();UI.drawer={kind:'project',id:ds.id,keep:true};render()},
  'team-rm':ds=>{const p=proj(ds.id);p.team=p.team.filter(x=>x!==ds.p);save();UI.drawer={kind:'project',id:ds.id,keep:true};render()},
@@ -2960,7 +3163,7 @@ const A={
  'team-del':ds=>{const b=document.querySelector(`[data-a="team-del"][data-id="${ds.id}"]`);if(!b.dataset.armed){b.dataset.armed='1';b.style.color='var(--rec)';b.title='Apasă din nou ca să confirmi';toast('Apasă din nou ca să scoți persoana din echipă',['Rămâne vizibilă în proiectele vechi ca „Fost membru”']);return}
   D.team=D.team.filter(m=>m.id!==ds.id);save();render()},
  'var-ins':ds=>{const st=UI.varSel;const el=(st&&$('#'+st.id))||$('#tc-body')||$('#te-body');if(!el)return;const tok=`{{${ds.k}}}`;const a=st&&st.id===el.id?Math.min(st.a,el.value.length):el.value.length,b=st&&st.id===el.id?Math.min(st.b,el.value.length):a;el.value=el.value.slice(0,a)+tok+el.value.slice(b);el.focus();el.setSelectionRange(a+tok.length,a+tok.length);el.dispatchEvent(new Event('input',{bubbles:true}))},
- 'cf-add':()=>{const inp=$('#cf-new');const label=(inp.value||'').trim();if(!label){toast('Scrie numele câmpului, de exemplu „Locația filmării”');inp.focus();return}if((D.customFields||[]).some(c=>norm(c.label)===norm(label))){toast(`Ai deja câmpul „${label}”`);return}
+ 'cf-add':()=>{const inp=$('#cf-new');const label=(inp.value||'').trim();if(!label){toast(`Scrie numele câmpului, de exemplu „Locația ${W('shootGen')}”`);inp.focus();return}if((D.customFields||[]).some(c=>norm(c.label)===norm(label))){toast(`Ai deja câmpul „${label}”`);return}
   const key=fieldKey(label);D.customFields=D.customFields||[];D.customFields.push({key,label,def:''});save();render();A['var-ins']({k:key});toast(`Câmpul „${label}” a fost adăugat`,['L-am inserat unde era cursorul. Se completează când generezi contractul.'])},
  'cf-del':(ds,b)=>{const c=customField(ds.k);if(!c)return;const used=D.tplContracts.some(x=>(x.title+x.body).includes(`{{${c.key}}}`));if(used&&!armBtn(b,'Câmpul e folosit în template-uri. Apasă din nou ca să-l ștergi; în text rămâne ca un câmp cerut la generare.'))return;D.customFields=D.customFields.filter(x=>x.key!==c.key);save();render()},
  'cf-adopt':()=>{const t=D.tplContracts.find(x=>x.id===UI.tplC);if(!t)return;D.customFields=D.customFields||[];missingVars(t.title+'\n'+t.body).filter(k=>varKind(k)==='unknown').forEach(k=>{const lab=k.replace(/^camp\./,'').replace(/[._]+/g,' ').trim();D.customFields.push({key:k,label:lab.charAt(0).toUpperCase()+lab.slice(1),def:''})});save();render();toast('Câmpurile au fost salvate',['Le poți redenumi în lista „Câmpurile mele”'])},
@@ -3043,14 +3246,14 @@ function vEchipamente(){
  <div class="search"><input type="search" id="gearQ" placeholder="Caută după nume, serie, notă…" value="${esc(UI.gearQ||'')}" aria-label="Caută echipamente">
   <div class="seg" role="group" aria-label="Stare">${[['toate','Toate'],['liber','Disponibile'],['folosit','Rezervate sau pe teren'],['service','În service'],['retras','Retrase']].map(([k,n])=>`<button data-a="gear-f" data-f="${k}" aria-pressed="${f===k}">${n} <span class="faint">${counts[k]}</span></button>`).join('')}</div>
   ${cats.length>1?`<select data-c="gear-cat" aria-label="Categorie" style="max-width:220px"><option value="toate">Toate categoriile</option>${cats.map(c=>`<option ${c===cat?'selected':''}>${esc(c)}</option>`).join('')}</select>`:''}
-  ${D.locations.length>1?`<select data-c="gear-loc" aria-label="Studio" style="max-width:180px"><option value="toate">${isEv()?'Toate sediile':'Toate studiourile'}</option>${D.locations.map(l=>`<option ${l===loc?'selected':''}>${esc(l)}</option>`).join('')}</select>`:''}</div>
+  ${D.locations.length>1?`<select data-c="gear-loc" aria-label="${W('loc')}" style="max-width:180px"><option value="toate">${W('allLocs')}</option>${D.locations.map(l=>`<option ${l===loc?'selected':''}>${esc(l)}</option>`).join('')}</select>`:''}</div>
  ${list.length?`<section class="panel"><div class="rows">${list.map(([g,s])=>{const det=s.b?`${s.b.who?`la ${esc(firstName(s.b.who))} · `:''}${esc(bookRef(s.b))} · până ${fmtDate(s.b.to)}`:s.next?`Următoarea rezervare: ${fmtDate(s.next.from)}, ${esc(bookRef(s.next))}`:'';return`<article class="gearrow" data-a="gear-edit" data-id="${g.id}" tabindex="0">
   <div style="min-width:0"><span class="nm">${esc(g.name)}</span><span class="cl">${esc(g.cat||'Fără categorie')}${g.serial?` · <span class="mono">${esc(g.serial)}</span>`:''}</span></div>
   <span class="small muted">${esc(g.loc||'—')}</span>
   <div style="min-width:0;display:grid;gap:3px;justify-items:start"><span class="chip ${s.c}">${s.n}</span>${det?`<span class="small muted gdet">${det}</span>`:''}</div>
   <span class="money">${g.value?fmtMoney(g.value):'—'}</span></article>`}).join('')}</div></section>`
  :`<div class="empty-big"><b>Niciun echipament pentru filtrul ales</b><span>Schimbă filtrul sau caută altceva.</span></div>`}`
- :`<div class="empty-big"><b>Inventarul e gol</b><span>Adaugă camerele, obiectivele, luminile și restul echipamentului. Apoi le poți rezerva pe proiecte, cu alertă dacă același echipament e cerut în două locuri în aceeași zi. Dacă ai deja o listă în Excel, salveaz-o ca CSV și import-o.</span><div class="actions"><button class="btn primary" data-a="gear-new">${ic('plus')}Echipament nou</button><button class="btn" data-a="gear-csv">Importă din CSV</button></div></div>`}`;
+ :`<div class="empty-big"><b>Inventarul e gol</b><span>${W('gearPh')} Apoi le poți rezerva pe proiecte, cu alertă dacă același echipament e cerut în două locuri în aceeași zi. Dacă ai deja o listă în Excel, salveaz-o ca CSV și import-o.</span><div class="actions"><button class="btn primary" data-a="gear-new">${ic('plus')}Echipament nou</button><button class="btn" data-a="gear-csv">Importă din CSV</button></div></div>`}`;
 }
 const BOOK_STATE=b=>b.state==='predat'&&b.to<today()?{n:'Nereturnat',c:'rec'}:BOOK_ST[b.state]||BOOK_ST.rezervat;
 function mGear(m){
@@ -3087,7 +3290,7 @@ function mGearBook(m){
   <div class="field"><label for="gb-from" class="req">De la</label><input type="date" id="gb-from" data-c="gb" value="${esc(f.from)}"></div>
   <div class="field"><label for="gb-to" class="req">Până la, inclusiv</label><input type="date" id="gb-to" data-c="gb" value="${esc(f.to)}" min="${esc(f.from)}"></div>
   <div class="field"><label for="gb-who">Cine îl ia</label><select id="gb-who"><option value="">Nimeni anume</option>${team.map(id=>`<option value="${id}" ${id===f.who?'selected':''}>${esc((person(id)||{}).name||'')}</option>`).join('')}</select></div>
-  <div class="field"><label for="gb-note">Notă</label><input type="text" id="gb-note" value="${esc(f.note||'')}" placeholder="ex. cu 3 carduri CFexpress"></div>
+  <div class="field"><label for="gb-note">Notă</label><input type="text" id="gb-note" value="${esc(f.note||'')}" placeholder="${W('gearNotePh')}"></div>
   ${p&&!m.id?`<p class="note full">${D.events.some(e=>e.projectId===p.id&&e.type==='filmare'&&e.date>=today())?`Datele au pornit de la ${W('shoots')} programate pentru proiect.`:`Proiectul nu are ${W('shoots')} programate, așa că datele pornesc de azi.`}</p>`:''}
  </div>
  ${m.id?`<div class="sec" style="margin-top:16px"><h3>${esc((gearItem(b.gid)||{}).name||'')}</h3>${(()=>{const s=state(gearItem(b.gid));return`<span class="chip ${s.c}" style="justify-self:start;white-space:normal">${esc(s.n)}</span>`})()}<div class="field" style="max-width:240px"><label for="gb-state">Stare</label><select id="gb-state">${optList(Object.entries(BOOK_ST).map(([k,v])=>[k,v.n]),b.state)}</select></div></div>`
@@ -3460,7 +3663,7 @@ async function portalBoot(){
   if(!r.ok)throw new Error('Eroare '+r.status);
   D=await r.json();applyBrand(D);if(D.studio&&D.studio.nume)document.title=`${D.studio.nume} · portal echipă`;PT.k=PT.k||curMonth();portalShell();portalRender();
   clearInterval(PT.timer);PT.timer=setInterval(portalRefresh,60000);
- }catch(e){$('#portal').hidden=true;$('#boot').hidden=false;$('#boot').innerHTML=`<div class="boot-card"><div class="brand">${AB_LOGO}</div><h1>Portalul nu răspunde</h1><p class="muted">Laptopul studioului e probabil oprit sau Allboard nu rulează acum. Încearcă puțin mai târziu.</p><div class="actions"><button class="btn" data-a="p-retry">Încearcă din nou</button></div></div>`}
+ }catch(e){$('#portal').hidden=true;$('#boot').hidden=false;$('#boot').innerHTML=`<div class="boot-card"><div class="brand">${AB_LOGO}</div><h1>Portalul nu răspunde</h1><p class="muted">${PFX?'Verifică internetul și încearcă din nou.':'Laptopul firmei e probabil oprit sau Allboard nu rulează acum. Încearcă puțin mai târziu.'}</p><div class="actions"><button class="btn" data-a="p-retry">Încearcă din nou</button></div></div>`}
 }
 async function portalRefresh(){if(document.hidden)return;try{const r=await fetch(PFX+'/p/api/me',{cache:'no-store',credentials:'same-origin'});if(r.status===401){r.text().catch(()=>{});clearInterval(PT.timer);return portalLogin('Sesiunea a expirat. Intră din nou.')}if(r.ok){D=await r.json();applyBrand(D);const a=document.activeElement;if(PT.tab==='disp'&&a&&a.matches('#portal input,#portal textarea'))return;portalRender()}}catch(e){}}
 async function portalLogin(msg){
@@ -3473,7 +3676,7 @@ async function portalLogin(msg){
   <div class="field"><label for="p-pass">Parolă</label><input id="p-pass" type="password" autocomplete="current-password"></div>
   <button class="btn primary lg" type="submit" id="p-go">Intră</button>
   <p id="p-err" class="small" style="color:var(--rec)">${esc(msg||'')}</p>
- </form><p class="note">Nu ai cont? Cere-i studioului utilizatorul și parola.</p>${BR&&brandOf(BR).logo?poweredHTML():''}</div>`;
+ </form><p class="note">Nu ai cont? Cere utilizatorul și parola ${BR&&BR.studio&&BR.studio.nume?`de la ${esc(BR.studio.nume)}`:'de la cine te programează'}.</p>${BR&&brandOf(BR).logo?poweredHTML():''}</div>`;
  setTimeout(()=>$('#p-user')&&$('#p-user').focus(),30);
 }
 async function portalDoLogin(){
@@ -3483,7 +3686,7 @@ async function portalDoLogin(){
  try{const r=await fetch(PFX+'/p/api/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({user,pass})});const j=await r.json().catch(()=>({}));
   if(!r.ok){err.textContent=j.error||'Nu am putut intra.';btn.disabled=false;return}
   portalBoot();
- }catch(e){err.textContent='Portalul nu răspunde. Laptopul studioului e oprit?';btn.disabled=false}
+ }catch(e){err.textContent=PFX?'Portalul nu răspunde. Verifică internetul și încearcă din nou.':'Portalul nu răspunde. Laptopul firmei e oprit?';btn.disabled=false}
 }
 function pEvent(e,past){
  const t=ET[e.type]||ET.intalnire;const others=(e.people||[]).filter(x=>x!==D.me).map(firstName);
@@ -3536,7 +3739,7 @@ async function pAvailSave(){
   if(r.status===401){PT.avBusy=false;return portalLogin('Sesiunea a expirat. Intră din nou.')}
   if(!r.ok)throw new Error(r.j.error||'Eroare '+r.status);
   D.avail=r.j.avail||{};delete PT.avd[wk];toast('Disponibilitatea a fost trimisă',[`${W('TheBiz')} o vede acum în Allboard`]);
- }catch(e){toast('Nu am putut trimite disponibilitatea',[e instanceof TypeError?'Laptopul studioului e oprit? Încearcă puțin mai târziu.':e.message])}
+ }catch(e){toast('Nu am putut trimite disponibilitatea',[e instanceof TypeError?PFX?'Verifică internetul și încearcă din nou.':'Laptopul firmei e oprit? Încearcă puțin mai târziu.':e.message])}
  PT.avBusy=false;portalRender();
 }
 function portalRender(){
@@ -3557,7 +3760,7 @@ function portalRender(){
    :`<div class="empty-big"><b>Nimic programat</b><span>Când ${W('theBiz')} te programează ${W('toAShoot')}, apare aici.</span></div>`;
   if(past.length)body+=`<details class="panel"><summary class="small muted" style="cursor:pointer">Ultimele 14 zile · ${past.length}</summary><div style="display:grid;gap:8px;margin-top:10px">${past.map(e=>`<div class="small"><span class="mono muted">${fmtDate(e.date)} ${esc(e.start)}</span> · ${esc(e.title)}${e.client?` · <span class="muted">${esc(e.client)}</span>`:''}</div>`).join('')}</div></details>`;
   if(D.icalToken){const http=`${location.origin}${PFX}/p/ical/${D.icalToken}.ics`;const wc=http.replace(/^https?:/,'webcal:');
-   body+=`<section class="panel"><h2>Programul în calendarul tău</h2><p class="muted small">Abonează-te o dată și filmările apar singure în calendarul telefonului. Se actualizează automat cât timp laptopul studioului e pornit.</p><div class="actions"><a class="btn primary sm" href="${esc(wc)}">${ic('calendar')}Adaugă în calendar</a><button class="btn sm" data-a="copy-text" data-text="${esc(http)}">${ic('copy')}Copiază link-ul</button></div><p class="note">Pentru Google Calendar: Setări → Adaugă calendar → Din adresă URL, și lipește link-ul.</p></section>`}
+   body+=`<section class="panel"><h2>Programul în calendarul tău</h2><p class="muted small">Abonează-te o dată și programările apar singure în calendarul telefonului. Se actualizează automat${PFX?'':` cât timp laptopul ${W('theBizGen')} e pornit`}.</p><div class="actions"><a class="btn primary sm" href="${esc(wc)}">${ic('calendar')}Adaugă în calendar</a><button class="btn sm" data-a="copy-text" data-text="${esc(http)}">${ic('copy')}Copiază link-ul</button></div><p class="note">Pentru Google Calendar: Setări → Adaugă calendar → Din adresă URL, și lipește link-ul.</p></section>`}
  }
  if(PT.tab==='montaj'){
   body=todo.length?`<section class="panel"><div class="rows">${todo.map(x=>`<div class="ptodo"><span class="ti">${esc(x.t)}</span><span class="${x.due&&x.due<t?'chip rec':'chip'}">${x.left!=null?`${x.left} din ${x.qty} rămase`:x.due?`până ${fmtDate(x.due)}`:'fără termen'}</span><span class="meta">${esc(x.client)} · ${esc(x.ref)}${x.vt?` · ${esc(vtypeName(x.vt))}`:''}${x.left!=null&&x.due?` · până ${fmtDate(x.due)}`:''}</span></div>`).join('')}</div></section><p class="note">Când ${W('theBiz')} bifează ${W('aWorkDone')} ca gata, intră în ${paid?'decontul tău':'activitatea ta'} din luna respectivă.</p>`
@@ -3571,7 +3774,7 @@ function portalRender(){
  if(PT.tab==='bani'){
   const st=statement(D.me,PT.k);
   body=`<section class="panel"><div class="mnav"><button class="icon-btn" data-a="p-month" data-n="-1" aria-label="Luna anterioară">${ic('left')}</button><b>${esc(monthLabel(PT.k))}</b><button class="icon-btn" data-a="p-month" data-n="1" aria-label="Luna următoare" ${PT.k>=curMonth()?'disabled':''}>${ic('right')}</button></div>${statementHTML(st)}
-  ${(()=>{const po=(D.payouts||[]).filter(x=>x.month===PT.k).sort((x,y)=>x.date.localeCompare(y.date));const due=me.payType==='fix'?(+me.fixFee||0):st.total;const pd=po.reduce((a2,x)=>a2+(+x.amount||0),0);if(!po.length&&!due)return'';return`<div class="paid-box"><h3>Plăți de la ${isEv()?'firmă':'studio'}</h3>${po.length?`<div class="rows">${po.map(x=>`<div class="row"><span class="t">${fmtDate(x.date)}</span><span class="grow small muted">${x.ref?`pentru factura ${esc(x.ref)}`:'transfer'}</span><span class="money">${fmtMoney(x.amount)}</span></div>`).join('')}</div>`:'<p class="small muted">Nicio plată înregistrată încă pentru luna asta.</p>'}${due?`<p class="small"><b>${pd>=due-0.005?'Plătit integral':`Rămas de primit: ${fmtMoney(Math.max(due-pd,0))}`}</b></p>`:''}</div>`})()}
+  ${(()=>{const po=(D.payouts||[]).filter(x=>x.month===PT.k).sort((x,y)=>x.date.localeCompare(y.date));const due=me.payType==='fix'?(+me.fixFee||0):st.total;const pd=po.reduce((a2,x)=>a2+(+x.amount||0),0);if(!po.length&&!due)return'';return`<div class="paid-box"><h3>Plăți de la ${W('fromBiz')}</h3>${po.length?`<div class="rows">${po.map(x=>`<div class="row"><span class="t">${fmtDate(x.date)}</span><span class="grow small muted">${x.ref?`pentru factura ${esc(x.ref)}`:'transfer'}</span><span class="money">${fmtMoney(x.amount)}</span></div>`).join('')}</div>`:'<p class="small muted">Nicio plată înregistrată încă pentru luna asta.</p>'}${due?`<p class="small"><b>${pd>=due-0.005?'Plătit integral':`Rămas de primit: ${fmtMoney(Math.max(due-pd,0))}`}</b></p>`:''}</div>`})()}
   <div class="actions"><button class="btn sm" data-a="p-print">${ic('print')}Printează sau PDF</button></div>
   <p class="note">Se socotește automat: ${W('shootsEnded')}${paid&&me.rate?` (${fmtMoney(me.rate)}/oră)`:''} și ${W('itemsChecked')}. Dacă lipsește ceva, scrie-i ${W('theBizGen')}.</p></section>`;
  }
@@ -3645,7 +3848,7 @@ function clRefSec(x){
    :`<p class="small muted">${esc(a.name||a.company)} vede etapa, livrabilele, termenul și materialele de mai jos.${pr?` Pentru client e <b>prioritatea ${pr.n} din ${pr.of}</b>.`:''}</p>`}
   ${due&&due.state==='cerut'?`<div class="conflict" style="background:var(--warn-soft)"><b>Clientul cere termenul ${esc(fmtLong(due.date))}</b><span class="muted">${x.due?`Acum e ${esc(fmtLong(x.due))}.`:'Acum nu e niciun termen.'}${due.note?` „${esc(due.note)}”`:''}</span><div class="actions"><button class="btn primary sm" data-a="cl-due" data-acc="${esc(a.id)}" data-ref="${x.id}" data-date="${esc(due.date)}" data-ok="1">Acceptă termenul</button><button class="btn sm" data-a="cl-due" data-acc="${esc(a.id)}" data-ref="${x.id}" data-date="${esc(due.date)}">Nu se poate</button></div></div>`:''}
   ${mats.map(m=>`<div class="row" style="padding:6px 0"><span class="grow ti">${esc(m.t)}<span class="meta" style="display:block">${fmtStamp(m.at)}</span></span>${clVChip(clVerdict(b.msgs,m.id))}<a class="btn ghost sm" href="${esc((clLink(m.url)||{}).url||'#')}" target="_blank" rel="noopener noreferrer">Deschide</a><button class="icon-btn" data-a="cl-mat-del" data-ref="${x.id}" data-id="${esc(m.id)}" aria-label="Scoate materialul">${ic('x')}</button></div>`).join('')}
-  ${d?`<div class="clp-x"><input type="text" id="cl-mat-t" maxlength="200" placeholder="Numele materialului, ex. Film v1" aria-label="Numele materialului"><div class="notebox"><input type="text" inputmode="url" id="cl-mat-u" placeholder="Link din Google Drive" aria-label="Link din Google Drive"><button class="btn sm" data-a="cl-mat-add" data-ref="${x.id}">Adaugă</button></div></div>
+  ${d?`<div class="clp-x"><input type="text" id="cl-mat-t" maxlength="200" placeholder="Numele materialului, ${W('matPh')}" aria-label="Numele materialului"><div class="notebox"><input type="text" inputmode="url" id="cl-mat-u" placeholder="Link din Google Drive" aria-label="Link din Google Drive"><button class="btn sm" data-a="cl-mat-add" data-ref="${x.id}">Adaugă</button></div></div>
   <p class="note">În Drive, la Distribuie, alege „Oricine are linkul”. Altfel clientul nu vede previzualizarea.</p>`:''}
   ${a&&a.auth?`${mats.length?`<div><button class="btn ghost sm" data-a="cl-tell" data-ref="${x.id}">${ic('copy')}Copiază anunțul pentru client</button></div>`:''}${clThread(a,x.id)}`:''}</div>`;
 }
@@ -3805,7 +4008,7 @@ async function clPost(what,body){
 function clNews(n){
  const p=n.ref&&clFind(n.ref),nm=p?p.name||p.code:'',when=n.v?`${fmtDay(n.v).toLowerCase()}${n.start?`, ${n.start}`:''}`:'',et=ET[n.type]?ET[n.type].name:'Programare';
  const x={new:['Proiect nou în portal','proiecte'],
-  phase:[n.v==='livrat'?'Proiectul e livrat':`A trecut în etapa ${(PHASES[phaseIdx(n.v)]||{}).name||''}`,'proiecte'],
+  phase:[n.v==='livrat'?W('doneP'):`A trecut în etapa ${(PHASES[phaseIdx(n.v)]||{}).name||''}`,'proiecte'],
   due:[`Termenul e acum ${n.v?fmtLong(n.v):''}`,'proiecte'],dueok:[`Termenul cerut de tine e confirmat: ${n.v?fmtLong(n.v):''}`,'proiecte'],
   dueno:[`Termenul de ${n.v?fmtLong(n.v):''} nu se poate. Vezi mesajele.`,'mesaje'],
   deliv:[`Gata: ${n.t}`,'proiecte'],qty:[`${n.t}: ${n.v} din ${n.n} gata`,'proiecte'],mat:[`Material nou de văzut: ${n.t}`,'materiale'],
@@ -3819,7 +4022,7 @@ const clBubble=m=>`<div class="clp-m ${m.from==='client'?'me':''}"><small>${m.fr
 function clMatTalk(m){const l=D.msgs.filter(x=>x.mat===m.id);
  return`${l.length?`<div class="clp-msgs">${l.map(clBubble).join('')}</div>`:''}
  <div class="field"><label for="cl-fb-${m.id}">Feedback-ul tău</label><textarea id="cl-fb-${m.id}" maxlength="2000" style="min-height:70px" placeholder="Ce îți place, ce ai schimba"></textarea></div>
- <div class="field" style="max-width:220px"><label for="cl-at-${m.id}">La minutul (opțional)</label><input type="text" id="cl-at-${m.id}" inputmode="numeric" maxlength="6" placeholder="ex. 0:45"></div>
+ <div class="field" style="max-width:220px" ${vert()==='arhitectura'?'hidden':''}><label for="cl-at-${m.id}">La minutul (opțional)</label><input type="text" id="cl-at-${m.id}" inputmode="numeric" maxlength="6" placeholder="ex. 0:45"></div>
  <div class="actions"><button class="btn primary" data-a="cl-fb" data-ref="${m.ref}" data-id="${m.id}" data-v="ok">${ic('check')}Aprob</button><button class="btn" data-a="cl-fb" data-ref="${m.ref}" data-id="${m.id}" data-v="modif">Cer modificări</button><button class="btn ghost" data-a="cl-fb" data-ref="${m.ref}" data-id="${m.id}" data-v="">Doar un comentariu</button></div>`}
 function clMatHTML(m){
  const l=clLink(m.url),op=CL.open===m.id;if(!l)return'';
@@ -3853,7 +4056,7 @@ function clRender(){
   ${free.length?`<section class="panel"><h2>Programările tale</h2><div class="rows">${free.map(clEvRow).join('')}</div></section>`:''}
   ${its.length>1?`<p class="small muted">Pune în ordine ce e mai important pentru tine. ${esc(D.studio.nume)} vede ordinea imediat.</p>`:''}
   ${its.map((x,i)=>clCard(x,i,its.length)).join('')||`<section class="panel"><p class="muted">Niciun proiect în lucru acum.</p></section>`}
-  ${old.length?`<section class="panel"><h2>Livrate</h2><div class="rows">${old.map(p=>`<div class="row"><span class="grow ti">${esc(p.name)}</span><span class="chip ship">Livrat</span></div>`).join('')}</div></section>`:''}`;
+  ${old.length?`<section class="panel"><h2>Livrate</h2><div class="rows">${old.map(p=>`<div class="row"><span class="grow ti">${esc(p.name)}</span><span class="chip ship">${esc(PHASES[4].name)}</span></div>`).join('')}</div></section>`:''}`;
  }
  if(CL.tab==='materiale'){const l=clMats();body=`<section class="panel"><h2>Materiale</h2>${l.length?l.map(clMatHTML).join(''):`<p class="muted small">Încă nu e nimic de văzut. Când ${esc(D.studio.nume)} urcă ceva, apare aici și la Noutăți.</p>`}</section>`}
  if(CL.tab==='noutati')body=`<section class="panel"><h2>Noutăți</h2>${D.feed.length?`<div class="rows">${clNewsRows(D.feed.slice().reverse())}</div>`:'<p class="muted small">Aici apar schimbările de etapă, livrabilele gata, materialele noi și programările.</p>'}${typeof D.mail==='boolean'?`<label class="small" style="display:flex;gap:10px;align-items:flex-start;border-top:1px solid var(--line);padding-top:14px;margin-top:6px"><input type="checkbox" id="cl-mail-me" ${D.mail?'checked':''} style="margin-top:3px"><span style="min-width:0;overflow-wrap:anywhere">Vreau noutățile și pe email, la ${esc(D.me.login)}</span></label>`:''}</section>`;

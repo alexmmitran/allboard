@@ -96,7 +96,7 @@ DEMO_ACTIONS=r""" 'demo-hide':()=>{UI.demoHide=true;render()},
  'demo-portal-exit':()=>{if(!DEMO_ADMIN)return;D=DEMO_ADMIN;DEMO_ADMIN=null;applyBrand();$('#portal').hidden=true;$('#app').hidden=false;render();window.scrollTo(0,0)},
 """
 rep(" 'set-tab':ds=>{UI.setTab=ds.tab;render()},\n"," 'set-tab':ds=>{UI.setTab=ds.tab;render()},\n"+DEMO_ACTIONS)
-rep("Object.assign(A,FIN_A,GEAR_A,VERT_A);","Object.assign(A,FIN_A,GEAR_A,VERT_A,DEMO_A);\nif(DEMO)A['set-vertical']=ds=>{if(ds.v===vert()){toast(`Demo-ul e deja pe ${VERTICALS[ds.v].name}`);return}A['demo-go']({step:ds.v==='evenimente'?'pulse':'lumen'})};")
+rep("Object.assign(A,FIN_A,GEAR_A,VERT_A);","Object.assign(A,FIN_A,GEAR_A,VERT_A,DEMO_A);\nif(DEMO){const setV=A['set-vertical'];A['set-vertical']=ds=>{if(ds.v!=='evenimente'&&ds.v!=='creativ')return setV(ds);if(ds.v===vert()){toast(`Demo-ul e deja pe ${VERTICALS[ds.v].name}`);return}A['demo-go']({step:ds.v==='evenimente'?'pulse':'lumen'})}};")
 # CP portal tab button exists only in demo; the Clienți page gets an entry too
 rep("<div class=\"actions\"><button class=\"btn\" data-a=\"gear-csv\">Importă din CSV</button>","<div class=\"actions\"><button class=\"btn\" data-a=\"gear-csv\">Importă din CSV</button>",1)
 open(os.path.join(OUT,'allboard-mvp.html'),'w',encoding='utf-8').write(s)

@@ -981,6 +981,26 @@ class FakeMail:
         return len(self.got)
 
 
+def test_vertical_names():
+    """Etapele și programările din emailuri și din calendarul telefonului sunt aceleași ca în aplicație."""
+    with open(os.path.join(ROOT, "app", "Allboard.html"), encoding="utf-8") as f:
+        src = f.read()
+    src = src[src.index("const VERTICALS={"):src.index("const VOCAB={")]
+    app = {}
+    for v, ph, et in re.findall(r"\n (\w+):\{name:.*\n  phases:\[(.*?)\],et:\{(.*?)\}", src):
+        app[v] = (tuple(re.findall(r"'(.*?)'", ph)), dict(re.findall(r"(\w+):'(.*?)'", et)))
+    sys.path[:0] = [os.path.join(ROOT, "app"), os.path.join(ROOT, "cloud")]
+    import allboard_server as core
+    import client_mail as cm
+    check(len(app) == 4 and {v: x[0] for v, x in app.items()} == cm.PHASES, "tipuri: etapele din emailuri sunt cele din aplicație")
+    check({v: x[1] for v, x in app.items()} == core.EVENT_NAMES and set(cm.TYPES) == set(app)
+          and all(app[v][1][k] == n for v, t in cm.TYPES.items() for k, n in t.items()), "tipuri: programările se numesc la fel în emailuri, în calendar și în aplicație")
+    say = lambda tip, **n: cm.describe(n, tip, "X")
+    check(say("arhitectura", k="phase", v="montaj") == "A trecut în etapa Avize și autorizare" and say("arhitectura", k="phase", v="livrat") == "Proiectul e predat"
+          and say("marketing", k="evok", type="filmare", v="2026-12-17", start="10:00") == "Sesiune de conținut confirmată: joi, 17 decembrie, 10:00"
+          and core.event_names({"vertical": ["x"]})["filmare"] == "Filmare", "tipuri: emailurile folosesc cuvintele firmei")
+
+
 def test_client_mail(tmp):
     """Noutățile pe email: un singur email, doar cu ce vede clientul, cu dezabonare; oprit de firmă sau de client, nu pleacă nimic."""
     db_path, box = os.path.join(tmp, "mail.db"), FakeMail()
@@ -1378,6 +1398,7 @@ def main():
         test_limits(tmp)
         test_modules(tmp)
         test_client_api(tmp)
+        test_vertical_names()
         test_client_mail(tmp)
         test_client_browser(tmp)
         test_browser_accounts(tmp)

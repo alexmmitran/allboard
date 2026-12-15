@@ -14,10 +14,15 @@ import re
 import urllib.request
 
 LINES = 12  # noutăți scrise într-un email; restul se văd în portal
+# etapele și programările pe tip de business: perechea lui VERTICALS din Allboard.html (cloud_smoke le compară)
 PHASES = {"creativ": ("Pre-producție", "Filmare", "Montaj", "Revizii", "Livrat"),
+          "marketing": ("Brief și strategie", "Concept", "Producție", "Revizii", "Livrat"),
+          "arhitectura": ("Temă și releveu", "Concept", "Avize și autorizare", "Proiect tehnic", "Predat"),
           "evenimente": ("Planificare", "Pregătire", "Eveniment", "Închidere", "Finalizat")}
 PHASE_IDS = ("preproductie", "filmare", "montaj", "revizii", "livrat")
 TYPES = {"creativ": {"filmare": "Filmare", "intalnire": "Întâlnire", "livrare": "Livrare"},
+         "marketing": {"filmare": "Sesiune de conținut", "intalnire": "Întâlnire", "livrare": "Publicare"},
+         "arhitectura": {"filmare": "Vizită pe teren", "intalnire": "Întâlnire", "livrare": "Predare"},
          "evenimente": {"filmare": "Eveniment", "intalnire": "Întâlnire", "livrare": "Transport", "montaj": "Montaj și demontaj"}}
 MONTHS = ("ianuarie", "februarie", "martie", "aprilie", "mai", "iunie", "iulie", "august", "septembrie", "octombrie", "noiembrie", "decembrie")
 DAYS = ("luni", "marți", "miercuri", "joi", "vineri", "sâmbătă", "duminică")
@@ -48,7 +53,7 @@ def describe(n, vertical, studio):
     k, v, t = n.get("k"), n.get("v"), _line(n.get("t"))
     if k == "phase":
         if v == "livrat":
-            return "Proiectul e livrat"
+            return "Proiectul e predat" if vertical == "arhitectura" else "Proiectul e livrat"
         return f"A trecut în etapa {PHASES[vertical][PHASE_IDS.index(v)]}" if v in PHASE_IDS else ""
     if k in ("ev", "evok", "evmove", "evdel"):
         kind = n.get("type")
