@@ -31,7 +31,7 @@ OUT = ROOT / 'dist' / 'site'
 DOMENIU = (os.environ.get('ALLBOARD_DOMENIU') or 'https://allboard.ro').rstrip('/')
 FIRMA = '[Allboard SRL]'
 CUI = '[CUI]'
-EMAIL = '[email]'
+EMAIL = 'ro.allboard@gmail.com'
 FORM_ENDPOINT = ''   # adresa /exec a Apps Script-ului din site/forms/inscriere_beta.gs
 DEMO_URL = os.environ.get('ALLBOARD_DEMO_URL', '')   # gol = butonul „Încearcă demo-ul” e ascuns
 # aplicația: butoanele de beta și de prețuri duc la înscrierea de acolo (contul așteaptă până îl activează Alex)

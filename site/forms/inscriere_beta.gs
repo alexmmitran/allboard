@@ -22,7 +22,7 @@
  * „Versiune nouă”. Așa adresa /exec rămâne aceeași.
  */
 
-const NOTIFICARE_EMAIL = '[email]';   // adresa care primește notificarea la fiecare înscriere
+const NOTIFICARE_EMAIL = 'ro.allboard@gmail.com';   // adresa care primește notificarea la fiecare înscriere
 const NUME_SHEET = 'Allboard · înscrieri beta';
 const DURATA_MINIMA_MS = 3000;        // sub 3 secunde de completare e aproape sigur un robot
 

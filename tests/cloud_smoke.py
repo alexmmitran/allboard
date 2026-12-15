@@ -10,9 +10,11 @@ Serverul pornește pe portul 18790, cu o bază SQLite într-un folder temporar. 
 import base64
 import datetime as dt
 import hashlib
+import http.server
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -81,7 +83,8 @@ class Client:
 
 def start(db_path, setup=True, extra=None):
     env = dict(os.environ, PORT=str(PORT), HOST="127.0.0.1", DATABASE_URL="sqlite:///" + db_path)
-    for k in ("ALLBOARD_PUBLIC_URL", "ALLBOARD_TEAM_URL", "ALLBOARD_BOOK_URL", "ALLBOARD_CLIENT_URL"):
+    for k in ("ALLBOARD_PUBLIC_URL", "ALLBOARD_TEAM_URL", "ALLBOARD_BOOK_URL", "ALLBOARD_CLIENT_URL",
+              "ALLBOARD_MAIL_FROM", "ALLBOARD_MAIL_URL", "ALLBOARD_MAIL_KEY", "ALLBOARD_MAIL_WAIT", "ALLBOARD_MAIL_TICK"):
         env.pop(k, None)
     env.update(extra or {})
     if setup:
@@ -942,10 +945,143 @@ def test_client_api(tmp):
         stop(srv)
 
 
+class FakeMail:
+    """Ține locul scriptului Google: primește emailurile și răspunde ca el (inclusiv redirectul)."""
+
+    def __init__(self):
+        self.got, self.reply = [], {"ok": True}
+        outer = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                outer.got.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                self.send_response(302)
+                self.send_header("Location", "/echo")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def do_GET(self):
+                b = json.dumps(outer.reply).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+
+            def log_message(self, *a):
+                pass
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.url = f"http://127.0.0.1:{self.srv.server_port}/exec"
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def wait(self, n, secs=6):
+        for _ in range(int(secs / 0.05)):
+            if len(self.got) >= n:
+                break
+            time.sleep(0.05)
+        return len(self.got)
+
+
+def test_client_mail(tmp):
+    """Noutățile pe email: un singur email, doar cu ce vede clientul, cu dezabonare; oprit de firmă sau de client, nu pleacă nimic."""
+    db_path, box = os.path.join(tmp, "mail.db"), FakeMail()
+    stop(start(db_path, setup=False))
+    add_tenant(db_path, "gama", "gama@gama.ro", "parola-lunga-gama")
+    env = {"ALLBOARD_CLIENT_URL": "https://client.test", "ALLBOARD_MAIL_FROM": "expeditor@test.ro"}
+    sends = dict(env, ALLBOARD_MAIL_URL=box.url, ALLBOARD_MAIL_KEY="cheie-test", ALLBOARD_MAIL_WAIT="2", ALLBOARD_MAIL_TICK="0.2")
+    H, log = {"Host": "client.test"}, ""
+    day = lambda n: (dt.date.today() + dt.timedelta(days=n)).isoformat()
+    srv = start(db_path, setup=False, extra=sends)
+    try:
+        a = Client()
+        a.req("/api/intra", "POST", {"email": "gama@gama.ro", "parola": "parola-lunga-gama"})
+        mk = lambda i, deal, name: {"id": i, "code": i, "name": name, "dealId": deal, "phase": "filmare", "due": day(20), "budget": 98765, "notes": "SECRET",
+                                    "deliverables": [{"t": "Reel", "d": False}], "materials": []}
+        acc = lambda i, name, login, deal: {"id": i, "name": name, "company": name, "login": login, "auth": member_auth("parola-" + i), "dealIds": [deal]}
+        a.req("/api/data", "PUT", {"app": "cadru", "vertical": "creativ", "studio": {"nume": 'Gama <b>"Film"</b>', "email": "contact@gama.ro"}, "team": [], "events": [],
+                                   "booking": {}, "deals": [{"id": "d1", "company": "Unu"}, {"id": "d2", "company": "Doi"}], "retainers": [],
+                                   "projects": [mk("p1", "d1", "Film <i>Unu</i>"), mk("p2", "d2", "SECRET-alt")],
+                                   "clientAccounts": [acc("c1", "Ion Unu", "ion@unu.ro", "d1"), acc("c2", "Dan Doi", "dan@doi.ro,altul@x.ro", "d2")]})
+        check(a.req("/api/status")[1]["mailFrom"] == "expeditor@test.ro", "email: aplicația știe că emailurile sunt pornite")
+
+        def edit(fn):
+            _, d, h = a.req("/api/data")
+            fn(d)
+            return a.req("/api/data", "PUT", d, {"X-Versiune": h["X-Versiune"]})[0]
+        edit(lambda d: d["projects"][0].update(phase="montaj"))
+        edit(lambda d: (d["projects"][0]["deliverables"][0].update(d=True), d["projects"][1].update(phase="livrat"),
+                        d["projects"][0]["materials"].append({"id": "m1", "t": "Film <v1>", "url": "https://drive.google.com/file/d/1234567890abcdef/view"})))
+        check(not box.got, "email: nu pleacă imediat, așteaptă să se adune schimbările")
+        box.wait(1)
+        time.sleep(1)
+        check(len(box.got) == 1, f"email: toate schimbările într-un singur email; o adresă greșită nu primește nimic ({len(box.got)})")
+        m = box.got[0]
+        raw = json.dumps(m, ensure_ascii=False)
+        check(m["to"] == "ion@unu.ro" and m["key"] == "cheie-test" and m["replyTo"] == "contact@gama.ro" and m["name"].endswith("prin Allboard") and not set('<>"') & set(m["name"]),
+              "email: ajunge la client, cu numele firmei, iar răspunsul merge la firmă")
+        check(all(x in m["text"] for x in ("Montaj", "Gata: Reel", "Material nou de văzut: Film <v1>", "https://client.test/gama")), "email: spune ce s-a schimbat și are linkul portalului")
+        check("SECRET" not in raw and "98765" not in raw and "parola" not in raw, "email: fără bugete, note sau alți clienți")
+        check("<i>Unu" not in m["html"] and "&lt;v1&gt;" in m["html"], "email: textele firmei nu pot strecura HTML")
+
+        # ce a văzut deja în portal nu mai vine pe email
+        c = Client()
+        check(c.req("/gama/c/api/login", "POST", {"user": "ion@unu.ro", "pass": "parola-c1"}, app=False, headers=H)[0] == 200, "email: clientul intră")
+        post = lambda what, body: c.req("/gama/c/api/" + what, "POST", body, app=False, headers=H)
+        edit(lambda d: d["projects"][0].update(due=day(25)))
+        post("vazut", {})
+        time.sleep(3)
+        check(len(box.got) == 1, "email: noutatea văzută în portal nu mai pleacă")
+
+        # răspunsul firmei; o încercare eșuată se reia, nu se pierde
+        box.reply = {"ok": False, "error": "quota"}
+        a.req("/api/clienti", "POST", {"acc": "c1", "action": "reply", "ref": "p1", "text": "Îl trimitem mâine"})
+        check(box.wait(2) == 2 and "Îl trimitem mâine" in box.got[1]["text"] and box.got[1]["id"] != m["id"], "email: și răspunsul firmei ajunge pe email")
+        time.sleep(0.6)
+        con = sqlite3.connect(db_path)
+        due, tries = con.execute("SELECT due, tries FROM client_mail WHERE acc = 'c1'").fetchone()
+        check(due > time.time() + 3600 and tries == 0, "email: la limita zilnică așteaptă, nu renunță")
+        box.reply = {"ok": True}
+        con.execute("UPDATE client_mail SET due = 1 WHERE acc = 'c1'")
+        con.commit()
+        con.close()
+        check(box.wait(3) == 3 and box.got[2]["id"] == box.got[1]["id"], "email: reîncercarea are același id, deci nu ajunge de două ori")
+
+        # dezabonarea din email
+        off = re.search(r"https://client\.test(/gama/c/email\?k=([\w-]+))", m["text"])
+        check(c.req("/gama/c/api/me", app=False, headers=H)[1]["mail"] is True, "email: portalul arată că emailurile sunt pornite")
+        check(Client().req(off.group(1), app=False, headers=H)[0] == 200 and c.req("/gama/c/api/me", app=False, headers=H)[1]["mail"] is True, "email: deschiderea linkului nu dezabonează singură")
+        form = lambda k: Client().req("/gama/c/email", "POST", f"k={k}".encode(), dict(H, **{"Content-Type": "application/x-www-form-urlencoded"}), app=False)[0]
+        form("x" * 43)
+        check(c.req("/gama/c/api/me", app=False, headers=H)[1]["mail"] is True, "email: un cod greșit nu oprește nimic")
+        check(form(off.group(2)) == 200 and c.req("/gama/c/api/me", app=False, headers=H)[1]["mail"] is False, "email: butonul din pagină le oprește")
+        edit(lambda d: d["projects"][0].update(phase="revizii"))
+        time.sleep(3)
+        check(len(box.got) == 3, "email: după dezabonare nu mai pleacă nimic")
+        check(post("email", {"on": "da"})[0] == 400 and post("email", {"on": True})[1]["mail"] is True, "email: clientul le pornește la loc din portal")
+        edit(lambda d: d.update(clientMail=False))
+        edit(lambda d: d["projects"][0].update(phase="livrat"))
+        time.sleep(3)
+        check(len(box.got) == 3 and "mail" not in c.req("/gama/c/api/me", app=False, headers=H)[1], "email: oprite de firmă, nu pleacă și nu mai apar în portal")
+        edit(lambda d: d.update(clientMail=True))
+        time.sleep(1)
+        check(len(box.got) == 3, "email: la repornire nu se trimit noutățile vechi")
+    finally:
+        log = stop(srv)
+    check("ion@unu.ro" not in log and off.group(2) not in log, "email: adresa clientului și codul de dezabonare nu ajung în jurnal")
+    srv = start(db_path, setup=False, extra=env)
+    try:
+        a = Client()
+        a.req("/api/intra", "POST", {"email": "gama@gama.ro", "parola": "parola-lunga-gama"})
+        check(a.req("/api/status")[1]["mailFrom"] == "", "email: fără cheie, aplicația nu promite emailuri")
+    finally:
+        stop(srv)
+        box.srv.shutdown()
+
+
 def test_client_browser(tmp):
     """Cap-coadă, în browser: firma dă acces și pune un material; clientul se uită, dă feedback, cere termen; firma vede."""
     db_path = os.path.join(tmp, "client-browser.db")
-    srv = start(db_path)
+    # emailurile pornite, dar cu o așteptare mai lungă decât testul: se verifică doar ecranele
+    srv = start(db_path, extra={"ALLBOARD_PUBLIC_URL": BASE, "ALLBOARD_MAIL_FROM": "expeditor@test.ro", "ALLBOARD_MAIL_URL": "http://127.0.0.1:1/x", "ALLBOARD_MAIL_KEY": "x"})
     errs, shots = [], os.path.join(ROOT, "dist")
     try:
         login = {"email": "mia@portal.ro", "parola": "parola-lunga-portal"}
@@ -1071,10 +1207,18 @@ def test_client_browser(tmp):
             pg.wait_for_function("clBox(D.clientAccounts[0]).msgs.some(m=>m.from==='firm')")
             pg.evaluate("UI.drawer=null;A['go-set']({tab:'portalc'})")
             check("ioana@cafea.ro" in pg.inner_text("#main"), "firmă: Setări arată clienții cu acces")
+            check(pg.is_checked("#cl-mail") and "expeditor@test.ro" in pg.inner_text("#main"), "firmă: Setări arată emailurile către clienți")
+            pg.click("#cl-mail")
+            saved()
+            check(pg.evaluate("D.clientMail") is False, "firmă: emailurile se pot opri")
+            pg.click("#cl-mail")
+            saved()
+            pg.evaluate("document.querySelector('#toasts').innerHTML=''")
             for scheme in ("light", "dark"):
                 pg.set_viewport_size({"width": 390, "height": 844})
                 pg.emulate_media(color_scheme=scheme)
                 check(pg.evaluate("document.documentElement.scrollWidth<=innerWidth"), f"firmă: Setări fără scroll orizontal ({scheme})")
+                pg.screenshot(path=os.path.join(shots, f"client-firma-setari-{scheme}.png"), full_page=True)
                 pg.evaluate("A.project({id:'p1'})")
                 check(pg.evaluate("(x=>x.scrollWidth<=x.clientWidth)(document.querySelector('.drawer-b'))"), f"firmă: fișa proiectului fără scroll orizontal ({scheme})")
                 pg.evaluate("document.querySelector('#toasts').innerHTML='';document.querySelector('#cl-mat-t').scrollIntoView({block:'center'})")
@@ -1088,6 +1232,9 @@ def test_client_browser(tmp):
             cl.click("#cl-tabs [data-tab=noutati]")
             check("Îl mărim azi" in cl.inner_text("#portal") and "Termenul cerut de tine e confirmat" in cl.inner_text("#portal"), "portal: clientul vede răspunsul și confirmarea")
             until("clUnseen()===0")
+            check(cl.is_checked("#cl-mail-me") and "ioana@cafea.ro" in cl.inner_text("#portal"), "portal: clientul vede că primește și emailuri")
+            cl.click("#cl-mail-me")
+            until("D.mail===false")
             cl.click("#cl-tabs [data-tab=proiecte]")
             cl.click(".clp-cta a")
             cl.wait_for_selector(".bk-opt")
@@ -1231,6 +1378,7 @@ def main():
         test_limits(tmp)
         test_modules(tmp)
         test_client_api(tmp)
+        test_client_mail(tmp)
         test_client_browser(tmp)
         test_browser_accounts(tmp)
         test_browser(tmp)

@@ -943,7 +943,7 @@ function freshData(){
   deals:[],projects:[],retainers:[],rates:JSON.parse(JSON.stringify(RATE_DEFAULTS)),shootRates:JSON.parse(JSON.stringify(SHOOT_DEFAULTS)),payHourly:['filmare'],events:[],contracts:[],emails:[],
   tplContracts:JSON.parse(JSON.stringify(DEFAULT_TPL_C)),tplEmails:JSON.parse(JSON.stringify(DEFAULT_TPL_E)),
   invoices:[],payouts:[],expenses:[],gear:[],gearBookings:[],customFields:[],brand:{logo:'',logoDark:'',accent:'',font:'allboard'},
-  booking:null,bookingSeen:[],avail:{},clientAccounts:[],cportal:{},modules:{},
+  booking:null,bookingSeen:[],avail:{},clientAccounts:[],cportal:{},clientMail:true,modules:{},
   rules:{a1:true,a2:true,a3:true,a4:true,a5:true},ruleCfg:JSON.parse(JSON.stringify(RULE_DEFAULTS)),customRules:[],seq:{project:1,contract:1,retainer:1,invoice:1}};
 }
 /* codul din numerele de proiect, contract și factură, din numele firmei: „Delta Events” → DE, „Lumen” → LUM */
@@ -983,6 +983,7 @@ function migrate(d){
  if(!d.avail||typeof d.avail!=='object'||Array.isArray(d.avail))d.avail={};
  /* portalul clienților (doar în cloud): conturile le scrie firma, cportal doar serverul */
  if(!Array.isArray(d.clientAccounts))d.clientAccounts=[];
+ if(typeof d.clientMail!=='boolean')d.clientMail=true;
  if(!d.cportal||typeof d.cportal!=='object'||Array.isArray(d.cportal))d.cportal={};
  /* modulele debifate de firmă (doar în cloud): lipsă = bifat */
  if(!d.modules||typeof d.modules!=='object'||Array.isArray(d.modules))d.modules={};
@@ -3621,6 +3622,7 @@ const clRefObj=ref=>ref?proj(ref)||ret(ref):null;
 const clRefName=ref=>{const x=clRefObj(ref);return x?x.name||x.client||x.code:''};
 const clMatName=(ref,mat)=>{const m=((clRefObj(ref)||{}).materials||[]).find(x=>x.id===mat);return m?m.t:'un material scos'};
 const clUrl=()=>(UI.tunnel&&UI.tunnel.clientUrl)||'';
+const clMailOn=()=>!!(UI.tunnel&&UI.tunnel.mailFrom);
 async function clNeedUrl(){if(!clUrl())try{UI.tunnel=await api('/api/status')}catch(e){}}
 function clPrioOf(x){const a=clOn()&&clAccOf(x.dealId);if(!a)return null;const l=clBox(a).prio.filter(r=>{const o=clRefObj(r);return o&&o.phase!=='livrat'&&o.status!=='incheiat'&&clAccOf(o.dealId)===a}),i=l.indexOf(x.id);return i<0||l.length<2?null:{n:i+1,of:l.length}}
 function clMsgHTML(m,a){
@@ -3683,8 +3685,9 @@ function clSettings(){
  const l=(D.clientAccounts||[]),u=clUrl();if(!u&&!UI.clAsk){UI.clAsk=true;clNeedUrl().then(()=>{if(UI.view==='setari'&&!UI.modal&&clUrl())render()})}
  return`<section class="panel"><h2>Portalul clienților</h2><p class="muted small">Fiecare client intră cu email și parolă și vede doar proiectele lui: etapa, livrabilele, programările și materialele din Drive. De acolo cere ${W('shoots')}, dă feedback, alege prioritățile și propune termene. Nu vede bugete, echipa, notele tale sau alți clienți.</p>
   ${u?`<div class="notebox"><input type="text" id="cl-url" readonly value="${esc(u)}" aria-label="Adresa portalului"><button class="btn sm" data-a="copy-text" data-src="cl-url">${ic('copy')}Copiază</button></div>`:''}
-  <p class="note">Accesul îl dai din fișa clientului, iar materialele le adaugi în fișa proiectului. Noutățile apar în portal; clientul nu primește email automat.</p></section>
- <section class="panel"><h2>Clienți cu acces</h2>${l.length?`<div class="rows">${l.map(a=>{const d=(a.dealIds||[]).map(deal).find(Boolean),n=clBox(a).msgs.filter(m=>m.from==='client'&&!m.seen).length;return`<div class="row"><span class="grow ti">${esc(a.company||a.name)}<span class="meta" style="display:block">${esc(a.login)}</span></span>${n?`<span class="chip warn">${n} ${n===1?'nou':'noi'}</span>`:''}${a.auth?'<span class="chip ship">Are acces</span>':'<span class="chip plain">Oprit</span>'}${d?`<button class="btn sm" data-a="deal" data-id="${d.id}">Fișa</button>`:`<button class="btn danger sm" data-a="cl-acc-del" data-id="${esc(a.id)}">Șterge</button>`}</div>`}).join('')}</div>`:'<p class="muted small">Niciun client încă. Deschide fișa unui client și apasă „Dă acces la portal”.</p>'}</section>`;
+  <p class="note">Accesul îl dai din fișa clientului, iar materialele le adaugi în fișa proiectului. ${clMailOn()?'':'Noutățile apar în portal; clientul nu primește email automat.'}</p>
+  ${clMailOn()?`<label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" id="cl-mail" ${D.clientMail?'checked':''} style="margin-top:4px"><span>Trimite noutățile și pe email<span class="small muted" style="display:block">Un singur email, după ce termini de lucrat: pleacă la o jumătate de oră de la ultima schimbare. Dacă clientul a văzut deja noutatea în portal, nu mai primește nimic. Vine de la ${esc(UI.tunnel.mailFrom)}, cu numele firmei tale${D.studio.email?`, iar răspunsurile ajung la ${esc(D.studio.email)}`:''}.</span></span></label>`:''}</section>
+ <section class="panel"><h2>Clienți cu acces</h2>${l.length?`<div class="rows">${l.map(a=>{const d=(a.dealIds||[]).map(deal).find(Boolean),n=clBox(a).msgs.filter(m=>m.from==='client'&&!m.seen).length;return`<div class="row"><span class="grow ti">${esc(a.company||a.name)}<span class="meta" style="display:block">${esc(a.login)}</span></span>${n?`<span class="chip warn">${n} ${n===1?'nou':'noi'}</span>`:''}${a.auth&&clMailOn()&&D.clientMail&&clBox(a).mail==='off'?'<span class="chip plain">Fără emailuri</span>':''}${a.auth?'<span class="chip ship">Are acces</span>':'<span class="chip plain">Oprit</span>'}${d?`<button class="btn sm" data-a="deal" data-id="${d.id}">Fișa</button>`:`<button class="btn danger sm" data-a="cl-acc-del" data-id="${esc(a.id)}">Șterge</button>`}</div>`}).join('')}</div>`:'<p class="muted small">Niciun client încă. Deschide fișa unui client și apasă „Dă acces la portal”.</p>'}</section>`;
 }
 /* ce alte fișe par să fie ale aceluiași client: aceeași firmă, același email sau CUI */
 function clSame(d){const k=s=>norm(String(s||'')).trim();return D.deals.filter(x=>x.id!==d.id&&((k(x.company)&&k(x.company)===k(d.company))||(k(x.email)&&k(x.email)===k(d.email))||(k(x.cui)&&k(x.cui)===k(d.cui))))}
@@ -3742,7 +3745,11 @@ const CLIENT_A={
   render()},
  'cl-seen':ds=>{const[acc,ref,mat]=String(ds.key||'').split('|');clAct({acc,action:'seen',ref,mat})}
 };
-document.addEventListener('change',e=>{if(e.target.id==='cl-join'&&UI.modal){UI.modal.join=e.target.value;renderModal()}});
+document.addEventListener('change',async e=>{
+ if(e.target.id==='cl-join'&&UI.modal){UI.modal.join=e.target.value;renderModal()}
+ if(e.target.id==='cl-mail'){D.clientMail=e.target.checked;save();toast(D.clientMail?'Clienții primesc noutățile și pe email':'Noutățile rămân doar în portal')}
+ if(e.target.id==='cl-mail-me'){const on=e.target.checked;if(await clPost('email',{on}))toast(on?'Primești noutățile și pe email':'Nu mai primești emailuri');else e.target.checked=!on}
+});
 
 /* ---------- pagina clientului: D are doar ce trimite client_view() din server ---------- */
 const CL={tab:'proiecte',open:'',due:'',timer:null,sub:'',sent:0};
@@ -3849,7 +3856,7 @@ function clRender(){
   ${old.length?`<section class="panel"><h2>Livrate</h2><div class="rows">${old.map(p=>`<div class="row"><span class="grow ti">${esc(p.name)}</span><span class="chip ship">Livrat</span></div>`).join('')}</div></section>`:''}`;
  }
  if(CL.tab==='materiale'){const l=clMats();body=`<section class="panel"><h2>Materiale</h2>${l.length?l.map(clMatHTML).join(''):`<p class="muted small">Încă nu e nimic de văzut. Când ${esc(D.studio.nume)} urcă ceva, apare aici și la Noutăți.</p>`}</section>`}
- if(CL.tab==='noutati')body=`<section class="panel"><h2>Noutăți</h2>${D.feed.length?`<div class="rows">${clNewsRows(D.feed.slice().reverse())}</div>`:'<p class="muted small">Aici apar schimbările de etapă, livrabilele gata, materialele noi și programările.</p>'}</section>`;
+ if(CL.tab==='noutati')body=`<section class="panel"><h2>Noutăți</h2>${D.feed.length?`<div class="rows">${clNewsRows(D.feed.slice().reverse())}</div>`:'<p class="muted small">Aici apar schimbările de etapă, livrabilele gata, materialele noi și programările.</p>'}${typeof D.mail==='boolean'?`<label class="small" style="display:flex;gap:10px;align-items:flex-start;border-top:1px solid var(--line);padding-top:14px;margin-top:6px"><input type="checkbox" id="cl-mail-me" ${D.mail?'checked':''} style="margin-top:3px"><span style="min-width:0;overflow-wrap:anywhere">Vreau noutățile și pe email, la ${esc(D.me.login)}</span></label>`:''}</section>`;
  if(CL.tab==='mesaje'){const l=D.msgs.filter(m=>!m.mat).slice(-60);
   body=`<section class="panel"><h2>Mesaje</h2>${l.length?`<div class="clp-msgs">${l.map(m=>{const p=m.ref&&clFind(m.ref);return(p?`<p class="small muted" style="${m.from==='client'?'justify-self:end':''}">${esc(p.name||p.code)}</p>`:'')+clBubble(m)}).join('')}</div>`:`<p class="muted small">Scrie-i direct echipei ${esc(D.studio.nume)}. Răspunsul apare tot aici.</p>`}
   <div class="field"><label for="cl-ref">Despre</label><select id="cl-ref"><option value="">Altceva</option>${[...its,...old].map(x=>`<option value="${x.id}">${esc(x.name||x.code)}</option>`).join('')}</select></div>

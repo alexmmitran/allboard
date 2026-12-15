@@ -20,6 +20,8 @@ app/                      aplicația livrată la SpaceSheep (sursa de adevăr)
 cloud/                    Allboard în cloud (Railway): login, firme, Postgres
   allboard_cloud.py       serverul cloud; refolosește regulile din app/allboard_server.py
   client_portal.py        portalul clienților: ce vede, ce trimite, noutățile (fără bază de date, fără HTTP)
+  client_mail.py          emailurile cu noutăți pentru clienți: textul și trimiterea
+  trimite_email.gs        Apps Script care trimite emailurile din ro.allboard@gmail.com
   requirements.txt        psycopg, doar pentru cloud
 mvp/                      MVP-ul pentru investitori = app + strat demo
   build_mvp.py            construiește dist/allboard-mvp*.html din app/Allboard.html
@@ -146,7 +148,7 @@ Utilizatorul nu le vede, dar datele și sesiunile existente depind de ele. Dacă
 - **Salvare:** `docs.edit_ver` e versiunea adminului (antet `X-Versiune`, 409 la conflict); rezervările și disponibilitatea cresc doar `version`, deci nu dau conflict adminului.
 - **Acces:** tabelul `accounts` (pachet, stare, `until`); `access_state()` decide dacă firma intră. Fără acces: pagina `wait_page`, API-ul 402, portal și rezervări 404. Firmele noi vin din `/inregistrare` (stare `asteapta`), iar Alex le activează din `/dashboard`, vizibil doar pentru emailurile din `ALLBOARD_PLATFORM_ADMINS`.
 - **Module (beta):** fiecare firmă bifează în Setări → Module ce folosește (`D.modules`, doar în cloud). Buton nou al unui modul → `MOD_ACTS`; secțiune nouă → `data-mod`. Pe server, `mod_on()` oprește rezervările fără Calendar și portalul fără Echipă. Detalii în `docs/versiune-cloud.md`.
-- **Portalul clienților** (`client.allboard.ro/<firma>` sau `/f/<firma>/client`, doar în cloud): regulile sunt în `cloud/client_portal.py`, iar `client_view()` e **granița de securitate** pentru clienți, ca `portal_view` pentru echipă. În aplicație, codul are prefixul `cl`/`CL`. `D.clientAccounts` îl scrie firma, `D.cportal` doar serverul. Detalii în `docs/versiune-cloud.md`.
+- **Portalul clienților** (`client.allboard.ro/<firma>` sau `/f/<firma>/client`, doar în cloud): regulile sunt în `cloud/client_portal.py`, iar `client_view()` e **granița de securitate** pentru clienți, ca `portal_view` pentru echipă. În aplicație, codul are prefixul `cl`/`CL`. `D.clientAccounts` îl scrie firma, `D.cportal` doar serverul. Noutățile pleacă și pe email (`cloud/client_mail.py`, coada `client_mail`), compuse doar din `client_view()`; textele din `describe()` sunt perechea lui `clNews` din aplicație. Detalii în `docs/versiune-cloud.md`.
 - **La pornire,** `selftest()` încearcă toate operațiile pe bază și le anulează; dacă ceva nu merge în Postgres, deploy-ul pică înainte de date reale.
 
 ## MVP-ul pentru investitori

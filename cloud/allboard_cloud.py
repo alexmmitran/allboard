@@ -38,8 +38,9 @@ sys.path.insert(0, APP_DIR)
 import allboard_server as core  # noqa: E402  (aceleași reguli ca pe laptop)
 sys.path.insert(0, HERE)
 import client_portal as cp  # noqa: E402  (regulile portalului de clienți)
+import client_mail as cm  # noqa: E402  (emailurile cu noutăți)
 
-BUILD = "cloud-2026-12-15-3"
+BUILD = "cloud-2026-12-15-4"
 PORT = int(os.environ.get("PORT", "8080"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 DB_URL = os.environ.get("DATABASE_URL") or ("sqlite:///" + os.path.join(HERE, "allboard-cloud.db"))
@@ -60,6 +61,17 @@ TEAM_HOST, BOOK_HOST, CLIENT_HOST = _host_of(TEAM_URL), _host_of(BOOK_URL), _hos
 # cine vede panoul platformei (conturi, pachete, acces): emailuri de login, separate prin virgulă
 PLATFORM_ADMINS = {e.strip().lower() for e in (os.environ.get("ALLBOARD_PLATFORM_ADMINS") or "").split(",") if e.strip()}
 CONTACT_EMAIL = (os.environ.get("ALLBOARD_CONTACT_EMAIL") or "").strip()
+# emailurile cu noutăți pentru clienți (cloud/trimite_email.gs). FROM pe ambele servicii: spune că există emailuri;
+# URL și KEY doar la „app”, singurul care trimite
+MAIL_FROM = (os.environ.get("ALLBOARD_MAIL_FROM") or "").strip()
+MAIL_URL = (os.environ.get("ALLBOARD_MAIL_URL") or "").strip()
+MAIL_KEY = (os.environ.get("ALLBOARD_MAIL_KEY") or "").strip()
+MAIL_WAIT = int(os.environ.get("ALLBOARD_MAIL_WAIT") or 1800)  # liniște înainte de trimitere, ca schimbările să se adune
+MAIL_TICK = float(os.environ.get("ALLBOARD_MAIL_TICK") or 60)
+MAIL_MAX_WAIT, MAIL_TRIES = 3 * 3600, 6
+MAIL_PER_FIRM = 40  # emailuri pe zi ale unei firme: Gmailul comun lasă cam 100 în total
+MAIL_ON = bool(MAIL_FROM and (CLIENT_URL or PUBLIC_URL))
+MAIL_SENDS = bool(MAIL_ON and MAIL_KEY and re.match(r"https://|http://127\.0\.0\.1[:/]", MAIL_URL))
 SITE_URL = (os.environ.get("ALLBOARD_SITE_URL") or "https://allboard.ro").rstrip("/")
 PLANS = {"start": ("Start", 29), "echipa": ("Echipă", 59), "agentie": ("Agenție", 119)}
 STATES = {"asteapta": "Așteaptă", "beta": "Beta gratuit", "platit": "Plătit", "expirat": "Expirat", "suspendat": "Suspendat"}
@@ -164,6 +176,12 @@ SCHEMA = [
         tenant_id TEXT PRIMARY KEY REFERENCES tenants(id), plan TEXT NOT NULL DEFAULT 'echipa',
         status TEXT NOT NULL DEFAULT 'asteapta', until TEXT NOT NULL DEFAULT '', info TEXT NOT NULL DEFAULT '{}',
         note TEXT NOT NULL DEFAULT '', created BIGINT NOT NULL, updated BIGINT NOT NULL)""",
+    # coada emailurilor către clienți: due = când pleacă următorul (0 = nimic de trimis), first = prima noutate din el,
+    # upto = până la ce noutate s-a trimis, token = cheia linkului „Nu mai vreau emailuri”
+    """CREATE TABLE IF NOT EXISTS client_mail (
+        tenant_id TEXT NOT NULL REFERENCES tenants(id), acc TEXT NOT NULL, due BIGINT NOT NULL DEFAULT 0,
+        first BIGINT NOT NULL DEFAULT 0, upto TEXT NOT NULL DEFAULT '', tries INTEGER NOT NULL DEFAULT 0,
+        token TEXT UNIQUE NOT NULL, PRIMARY KEY (tenant_id, acc))""",
     """CREATE TABLE IF NOT EXISTS audit (
         ts BIGINT NOT NULL, tenant_id TEXT NOT NULL DEFAULT '', who TEXT NOT NULL DEFAULT '',
         action TEXT NOT NULL, ip TEXT NOT NULL DEFAULT '')""",
@@ -310,6 +328,13 @@ def selftest():
             rows = c.all("SELECT t.id, a.status, (SELECT MAX(ts) FROM audit WHERE tenant_id = t.id) FROM tenants t "
                          "LEFT JOIN accounts a ON a.tenant_id = t.id WHERE t.id = ?", (tid,))
             assert rows[0][1] == "platit"
+            now = dt.datetime.now(dt.timezone.utc)
+            mail_queue(c, tid, {"clientAccounts": [{"id": "a"}], "cportal": {"a": {"feed": [{"at": cp.stamp(now)}]}}}, now)
+            q = next(r for r in mail_due(c, now_s() + MAIL_WAIT + 5, 10000) if r[0] == tid)
+            assert mail_claim(c, q, 99) and not mail_claim(c, q, 99)
+            mail_done(c, q, 99, cp.stamp(now))
+            assert c.one("SELECT due, upto FROM client_mail WHERE token = ?", (q[4],))[0] == 0
+            c.run("DELETE FROM client_mail WHERE tenant_id = ?", (tid,))
             c.run("DELETE FROM accounts WHERE tenant_id = ?", (tid,))
             audit(c, tid, "verificare", "verificare")
             raise _Rollback()
@@ -386,6 +411,121 @@ def client_on(d):
     """Portalul clienților e un modul, și are nevoie de Clienți (de acolo vin conturile)."""
     return mod_on(d, "portalc") and mod_on(d, "crm")
 
+
+# ---------------------------------------------------------------- emailurile cu noutăți către clienți
+def mail_queue(c, tid, d, now):
+    """După o schimbare a firmei: clienții cu noutăți scrise acum intră la rând. Emailul pleacă după MAIL_WAIT secunde
+    de liniște, dar nu mai târziu de 3 ore de la prima noutate."""
+    at, t = cp.stamp(now), int(now.timestamp())
+    for acc in cp.accounts(d):
+        if not any(n.get("at") == at for n in cp.box(d, acc["id"])["feed"]):
+            continue
+        before = cp.stamp(now - dt.timedelta(milliseconds=1))  # noutățile mai vechi decât prima înscriere nu se trimit
+        c.run("INSERT INTO client_mail (tenant_id, acc, upto, token) VALUES (?, ?, ?, ?) ON CONFLICT (tenant_id, acc) DO NOTHING",
+              (tid, acc["id"], before, secrets.token_urlsafe(32)))
+        due, first = c.one("SELECT due, first FROM client_mail WHERE tenant_id = ? AND acc = ?", (tid, acc["id"]))
+        first = int(first) if int(due) else t
+        c.run("UPDATE client_mail SET due = ?, first = ? WHERE tenant_id = ? AND acc = ?",
+              (max(1, min(t + MAIL_WAIT, first + MAIL_MAX_WAIT)), first, tid, acc["id"]))
+
+
+def mail_due(c, t, limit=20):
+    return c.all("SELECT tenant_id, acc, due, upto, token, tries FROM client_mail WHERE due > 0 AND due <= ? ORDER BY due LIMIT ?", (t, limit))
+
+
+def mail_claim(c, q, until):
+    """Un singur proces ia emailul; dacă pică la mijloc, se reîncearcă după `until`."""
+    return c.run("UPDATE client_mail SET due = ?, tries = tries + 1 WHERE tenant_id = ? AND acc = ? AND due = ?",
+                 (until, q[0], q[1], q[2])).rowcount == 1
+
+
+def mail_done(c, q, claim, upto):
+    """S-a trimis (sau nu era nimic de trimis). O noutate venită între timp rămâne la rând."""
+    c.run("UPDATE client_mail SET upto = ?, tries = 0, due = CASE WHEN due = ? THEN 0 ELSE due END WHERE tenant_id = ? AND acc = ?",
+          (upto, claim, q[0], q[1]))
+
+
+def mail_base(slug):
+    """(adresa portalului, adresa de dezabonare) pentru o firmă."""
+    return (f"{CLIENT_URL}/{slug}", f"{CLIENT_URL}/{slug}/c/email") if CLIENT_URL else \
+        (f"{PUBLIC_URL}/f/{slug}/client", f"{PUBLIC_URL}/f/{slug}/c/email")
+
+
+def mail_wanted(d):
+    """Firma trimite emailuri clienților? (Setări → Portalul clienților; lipsă = da)"""
+    return client_on(d) and (d or {}).get("clientMail") is not False
+
+
+def mail_build(c, q):
+    """Emailul de trimis acum sau None: fără acces, oprit de firmă ori de client, sau totul e deja văzut în portal."""
+    tid, aid, _, upto, token, _ = q
+    t = c.one("SELECT slug FROM tenants WHERE id = ?", (tid,))
+    if not t or not account_get(c, tid)["ok"]:
+        return None
+    d, _, _ = doc_get(c, tid, "data")
+    acc = cp.account(d, aid)
+    if not acc or not acc.get("auth") or not mail_wanted(d) or cp.box(d, aid)["mail"] == "off":
+        return None
+    to = str(acc.get("login") or "").strip()
+    view = cp.client_view(d, acc, "", today_ro())
+    news = cm.unseen(view, upto)
+    if not news or not cm.EMAIL_RE.fullmatch(to):
+        return None
+    portal, off = mail_base(t[0])
+    msg = cm.compose(view, news, portal, off + "?k=" + token)
+    if not msg:
+        return None
+    reply = view["studio"].get("email", "").strip()
+    return dict(msg, to=to, name=cm.sender_name(view), replyTo=reply if cm.EMAIL_RE.fullmatch(reply) else "",
+                id=cm.message_id(tid, aid, upto, news[-1]["at"]))
+
+
+def mail_round():
+    """Trimite ce e la rând. Rețeaua se folosește în afara tranzacției, ca aplicația să nu aștepte după Google."""
+    with db.tx() as c:
+        rows = mail_due(c, now_s())
+    for q in rows:
+        claim = now_s() + 600 * 2 ** min(int(q[5]), 5)  # dacă nu merge: peste 10, 20, 40 de minute…
+        with db.tx() as c:
+            if not mail_claim(c, q, claim):
+                continue
+            read_at = cp.stamp()
+            msg = mail_build(c, q)
+            if not msg:
+                mail_done(c, q, claim, read_at)
+                continue
+        later = 0
+        if rate_hit("mail:" + q[0], MAIL_PER_FIRM, 86400):
+            later = 3600
+        else:
+            try:
+                cm.send(MAIL_URL, MAIL_KEY, msg)
+                with db.tx() as c:
+                    mail_done(c, q, claim, read_at)
+                print("Email cu noutăți trimis, firma", q[0], flush=True)
+                continue
+            except Exception as e:  # adresa clientului nu ajunge în jurnal
+                print("Email netrimis, firma", q[0], type(e).__name__, str(e)[:160] if isinstance(e, cm.MailError) else "", flush=True)
+                if getattr(e, "quota", False):
+                    later = 3 * 3600
+        with db.tx() as c:
+            if later:  # limita zilei: așteaptă, fără să se numere ca eșec
+                c.run("UPDATE client_mail SET due = ?, tries = ? WHERE tenant_id = ? AND acc = ?", (now_s() + later, int(q[5]), q[0], q[1]))
+            elif int(q[5]) + 1 >= MAIL_TRIES:  # renunță la acest email; noutățile rămân în portal
+                mail_done(c, q, claim, read_at)
+
+
+def mail_loop():
+    while True:
+        time.sleep(MAIL_TICK)
+        try:
+            mail_round()
+        except Exception as e:
+            print("Eroare la emailuri:", type(e).__name__, flush=True)
+
+
+MAIL_PAGE = """<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Emailuri cu noutăți</title><style>""" + "__CSS__" + """</style></head><body><main class="card">__BODY__</main></body></html>"""
 
 CLIENT_OFF = "Portalul pentru clienți e oprit acum. Scrie-ne direct, te rog."
 PORTAL_OFF = "Portalul echipei e oprit de firmă. Vorbește cu ei dacă ai nevoie de acces."
@@ -680,7 +820,7 @@ def rest_kind(rest):
         return "root"
     if rest == "/portal" or rest.startswith("/p/"):
         return "team"
-    if rest == "/client" or rest.startswith("/c/"):
+    if rest == "/client" or rest.startswith("/c/"):  # /c/email: dezabonarea din email, fără login
         return "client"
     return "book"
 
@@ -1225,7 +1365,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/status":
             url = f"{TEAM_URL}/{a['slug']}" if TEAM_URL else f"{self.origin()}/f/{a['slug']}"
             return self.send_json(200, {"tunnel": "on", "url": url, "bookUrl": self.book_url(a["slug"]),
-                                        "clientUrl": f"{CLIENT_URL}/{a['slug']}" if CLIENT_URL else f"{self.origin()}/f/{a['slug']}/client", "error": "", "local": url,
+                                        "clientUrl": f"{CLIENT_URL}/{a['slug']}" if CLIENT_URL else f"{self.origin()}/f/{a['slug']}/client", "error": "", "local": url, "mailFrom": MAIL_FROM if MAIL_SENDS else "",
                                         "hasCloudflared": True, "cloud": True})
         return self.not_found()
 
@@ -1246,10 +1386,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if cur is not None and (hv is None or not hv.isdigit() or int(hv) != ev):
                 return self.send_json(409, {"error": "Altcineva din firmă a salvat între timp.", "conflict": True})
             log, _, _ = doc_get(c, tid, "bookings")
-            changed = core.merge_for_save(data, None if imp else cur, log or [])
+            changed, news_at = core.merge_for_save(data, None if imp else cur, log or []), None
             if cur is not None and not imp:
                 try:  # noutățile pentru clienți nu au voie să oprească salvarea firmei
-                    changed = cp.track(cur, data, dt.datetime.now(dt.timezone.utc), today_ro()) or changed
+                    news_at = dt.datetime.now(dt.timezone.utc)
+                    changed = cp.track(cur, data, news_at, today_ro()) or changed
                 except Exception as e:
                     print("Eroare la noutăți:", type(e).__name__, e, flush=True)
             backup_today(c, tid)
@@ -1259,6 +1400,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                       "ON CONFLICT (tenant_id, day) DO UPDATE SET body = excluded.body",
                       (tid, dt.date.today().isoformat(), json.dumps(cur, ensure_ascii=False)))
             doc_put(c, tid, "data", json.dumps(data, ensure_ascii=False) if changed else raw.decode("utf-8"), ver, edit_bump=True)
+            if news_at and MAIL_ON:
+                mail_queue(c, tid, data, news_at)
             if cur is None or imp:
                 audit(c, tid, a["email"], "import-date", self.ip())
         return self.send_json(200, {"ok": True, "ver": ev + 1}, [("X-Versiune", str(ev + 1))])
@@ -1384,6 +1527,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not m:
                 return self.send_json(401, {"error": "Nu ești logat"})
             return self.send_json(200, core.portal_view(d, m["id"]))
+        if rest == "/c/email":
+            return self.mail_off(t, base, (urllib.parse.parse_qs(self.path.partition("?")[2]).get("k") or [""])[0], False)
         if rest == "/c/api/me":
             d, acc = self.client_acc(t)
             if not acc:
@@ -1406,6 +1551,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.not_found()
         if rest == "/b/api/rezerva":
             return self.book(t)
+        if rest == "/c/email":
+            try:
+                k = (urllib.parse.parse_qs(self.body(2048).decode("ascii", "ignore")).get("k") or [""])[0]
+            except ValueError:
+                k = ""
+            return self.mail_off(t, base, k, True)
         if rest.startswith("/c/api/"):
             return self.client_post(t, rest[len("/c/api/"):], base)
         if rest == "/p/api/login":
@@ -1479,7 +1630,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def client_json(self, d, acc, t):
         on = (d.get("booking") or {}).get("enabled") and mod_on(d, "calendar")
-        return cp.client_view(d, acc, self.book_url(t["slug"]) if on else "", today_ro())
+        view = cp.client_view(d, acc, self.book_url(t["slug"]) if on else "", today_ro())
+        if MAIL_ON and mail_wanted(d):
+            view["mail"] = cp.box(d, acc["id"])["mail"] != "off"
+        return view
 
     def client_cookie(self, base, tok, max_age):
         return self.set_cookie("ab_c", tok, max_age, path=base, same="Strict")
@@ -1511,7 +1665,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 sess_drop(c, self.cookie_val("ab_c"))
             return self.send_json(200, {"ok": True}, [self.client_cookie(base, "", 0)])
         fn = {"mesaj": cp.client_send, "plan": lambda d, acc, req, now: cp.client_plan(d, acc, req, now, today_ro()),
-              "vazut": lambda d, acc, req, now: cp.client_seen(d, acc, now)}.get(what)
+              "email": cp.client_mail, "vazut": lambda d, acc, req, now: cp.client_seen(d, acc, now)}.get(what)
         if not fn:
             return self.not_found()
         _, acc = self.client_acc(t)
@@ -1527,7 +1681,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raise cp.ClientError(401, "Sesiunea a expirat. Intră din nou.")
         fn(d, now_acc, self._req, dt.datetime.now(dt.timezone.utc))
 
-    def client_write(self, tid, change, reply):
+    def client_write(self, tid, change, reply, queue_at=None):
         """Scrie în datele firmei fără să-i dea conflict adminului (crește doar version, ca la disponibilitate)."""
         try:
             self._req = self.json_body(16384)
@@ -1539,6 +1693,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         raise cp.ClientError(503, "Datele nu sunt disponibile acum")
                     change(d)
                     doc_put(c, tid, "data", d, ver)
+                    if queue_at and MAIL_ON:
+                        mail_queue(c, tid, d, queue_at)
                     return d
             return self.send_json(200, reply(with_retry(commit)))
         except cp.ClientError as e:
@@ -1548,8 +1704,32 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def client_firm(self, a):
         """Răspunsurile firmei și „am văzut”, din aplicație."""
-        return self.client_write(a["tid"], lambda d: cp.firm_act(d, self._req, dt.datetime.now(dt.timezone.utc)),
-                                 lambda d: {"cportal": d.get("cportal") or {}})
+        now = dt.datetime.now(dt.timezone.utc)
+        return self.client_write(a["tid"], lambda d: cp.firm_act(d, self._req, now), lambda d: {"cportal": d.get("cportal") or {}}, now)
+
+    def mail_off(self, t, base, key, do):
+        """„Nu mai vreau emailuri”, din email. Deschiderea linkului doar întreabă (unele programe de email deschid singure
+        linkurile); oprirea se face la apăsarea butonului."""
+        with db.tx() as c:
+            r = c.one("SELECT acc FROM client_mail WHERE token = ? AND tenant_id = ?", (key, t["tid"])) if re.fullmatch(r"[\w-]{20,80}", key, re.ASCII) else None
+        d = self.tenant_data(t["tid"]) or {}
+        acc = cp.account(d, r[0]) if r else None
+        firm = html_esc(str((d.get("studio") or {}).get("nume") or t["name"]))
+        if not acc:
+            body = "<h1>Linkul nu mai e valabil</h1><p>Poți opri emailurile din portal, la Noutăți.</p>"
+        elif do:
+            def commit():
+                with db.tx() as c:
+                    d, ver, _ = doc_get(c, t["tid"], "data")
+                    cp.box(d, acc["id"])["mail"] = "off"
+                    doc_put(c, t["tid"], "data", d, ver)
+            with_retry(commit)
+            body = f"<h1>Gata, nu mai primești emailuri</h1><p>Noutățile de la {firm} rămân în portal. De acolo le poți porni la loc, la Noutăți.</p>"
+        else:
+            body = (f'<h1>Oprești emailurile?</h1><p>Nu vei mai primi pe email noutățile de la {firm}. În portal le vezi în continuare.</p>'
+                    f'<form method="post" action="{base}/c/email"><input type="hidden" name="k" value="{key}"><button>Oprește emailurile</button></form>')
+        return self.send_html(MAIL_PAGE.replace("__CSS__", FORM_CSS).replace("__BODY__", body),
+                              [("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")])
 
     def book(self, t):
         if core.book_too_many(self.ip(), t["tid"]):
@@ -1595,8 +1775,10 @@ def main():
     init_db()
     selftest()
     srv = Server((HOST, PORT), Handler)
+    if MAIL_SENDS:
+        threading.Thread(target=mail_loop, daemon=True).start()
     kind = "Postgres" if db.pg else "SQLite"
-    print(f"Allboard cloud {BUILD}: http://{HOST}:{PORT}/ ({kind}{', configurare deschisă' if SETUP_OPEN else ''})", flush=True)
+    print(f"Allboard cloud {BUILD}: http://{HOST}:{PORT}/ ({kind}{', configurare deschisă' if SETUP_OPEN else ''}{', trimite emailuri' if MAIL_SENDS else ''})", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

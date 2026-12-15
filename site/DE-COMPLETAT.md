@@ -6,7 +6,6 @@ Fișier generat de `scripts/build_site.py`. Nu-l edita de mână: completează v
 
 - `[Allboard SRL]`: /404.html, /beta/, /confidentialitate/, /cum-functioneaza/, /, /pentru-cine/, /preturi/, /termeni/
 - `[CUI]`: /404.html, /beta/, /confidentialitate/, /cum-functioneaza/, /, /pentru-cine/, /preturi/, /termeni/
-- `[email]`: /404.html, /beta/, /confidentialitate/, /cum-functioneaza/, /, /pentru-cine/, /preturi/, /termeni/
 - `[Citat de la SpaceSheep Studio: ce s-a schimbat de când lucrează în Allboard.]`: /, /pentru-cine/
 - `[Fotografie de la SpaceSheep Studio, la filmare]`: /, /pentru-cine/
 - `[Nume, rol]`: /, /pentru-cine/

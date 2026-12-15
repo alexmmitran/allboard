@@ -6,7 +6,8 @@ Fără bază de date și fără HTTP: funcții pe datele firmei (D), folosite de
                     [{id, name, company, login (email), auth, dealIds: [...], created}]
   p.materials / r.materials   linkurile puse de firmă: [{id, t, url, at}]
   D.cportal[contId] ce se întâmplă în portal. O scrie DOAR serverul; merge_for_save() o păstrează la salvare:
-                    {msgs: [...], feed: [...], prio: [id...], due: {idProiect: {...}}, seenAt: ""}
+                    {msgs: [...], feed: [...], prio: [id...], due: {idProiect: {...}}, seenAt: "",
+                     mail: "" | "off" (clientul nu vrea emailuri)}
 
 Granița de securitate: client_view() alege câmp cu câmp ce pleacă spre client. Bugetul, echipa, notele, titlurile
 programărilor și orice altceva din D nu ajung la client decât dacă sunt adăugate explicit aici.
@@ -89,7 +90,7 @@ def box(d, aid):
     if not isinstance(d.get("cportal"), dict):
         d["cportal"] = {}
     b = d["cportal"].setdefault(aid, {})
-    for k, v in (("msgs", []), ("feed", []), ("prio", []), ("due", {}), ("seenAt", "")):
+    for k, v in (("msgs", []), ("feed", []), ("prio", []), ("due", {}), ("seenAt", ""), ("mail", "")):
         if not isinstance(b.get(k), type(v)):
             b[k] = v
     return b
@@ -148,7 +149,7 @@ def client_view(d, acc, book_url="", today=None):
         "app": "cadru", "portal": True, "client": True, "vertical": d.get("vertical", "creativ"),
         "studio": {k: _s(s.get(k), 200) for k in ("nume", "email", "telefon")},
         "brand": {k: br.get(k, "") for k in ("logo", "logoDark", "accent", "font")},
-        "me": {"name": _s(acc.get("name"), 120), "company": _s(acc.get("company"), 160),
+        "me": {"name": _s(acc.get("name"), 120), "company": _s(acc.get("company"), 160), "login": _s(acc.get("login"), 120),
                "email": next((_s(x["email"], 120) for x in deals if x.get("email")), _s(acc.get("login"), 120)),
                "phone": next((_s(x["phone"], 24) for x in deals if x.get("phone")), "")},
         "projects": ps, "retainers": rs, "events": sorted(evs, key=lambda e: (e["date"], e["start"]))[:30],
@@ -240,6 +241,13 @@ def client_plan(d, acc, req, now, today=None):
 
 def client_seen(d, acc, now):
     box(d, acc["id"])["seenAt"] = stamp(now)
+
+
+def client_mail(d, acc, req, now=None):
+    """Clientul pornește sau oprește emailurile cu noutăți."""
+    if not isinstance(req, dict) or not isinstance(req.get("on"), bool):
+        raise ClientError(400, "Cerere invalidă")
+    box(d, acc["id"])["mail"] = "" if req["on"] else "off"
 
 
 # ---------------------------------------------------------------- ce face firma
