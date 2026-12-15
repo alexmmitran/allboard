@@ -37,7 +37,7 @@ APP_DIR = os.path.join(os.path.dirname(HERE), "app")
 sys.path.insert(0, APP_DIR)
 import allboard_server as core  # noqa: E402  (aceleași reguli ca pe laptop)
 
-BUILD = "cloud-2026-12-15-1"
+BUILD = "cloud-2026-12-15-2"
 PORT = int(os.environ.get("PORT", "8080"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 DB_URL = os.environ.get("DATABASE_URL") or ("sqlite:///" + os.path.join(HERE, "allboard-cloud.db"))
@@ -779,12 +779,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             s = sess_get(c, "admin", tok)
             if not s:
                 return None
-            u = c.one("SELECT u.id, u.email, u.pw_v, t.id, t.name, t.slug FROM users u JOIN tenants t ON t.id = u.tenant_id "
+            u = c.one("SELECT u.id, u.email, u.pw_v, t.id, t.name, t.slug, u.name FROM users u JOIN tenants t ON t.id = u.tenant_id "
                       "WHERE u.id = ?", (s["subject"],))
             if not u or str(u[2]) != s["v"] or u[3] != s["tid"]:
                 return None
             acc = account_get(c, u[3])
-        return {"tid": u[3], "name": u[4], "slug": u[5], "uid": u[0], "email": u[1], "ok": acc["ok"], "state": acc["state"],
+        return {"tid": u[3], "name": u[4], "slug": u[5], "uid": u[0], "email": u[1], "person": u[6], "ok": acc["ok"], "state": acc["state"],
                 "until": acc["until"], "plan": acc["plan"], "platform": u[1].lower() in PLATFORM_ADMINS}
 
     def api_admin(self):
@@ -1169,7 +1169,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with db.tx() as c:
                 has = bool(c.one("SELECT 1 FROM docs WHERE tenant_id = ? AND name = 'data'", (tid,)))
             return self.send_json(200, {"ok": True, "app": "allboard", "build": BUILD, "mode": "server", "cloud": True,
-                                        "folder": a["name"], "user": a["email"], "hasData": has})
+                                        "folder": a["name"], "user": a["email"], "person": a["person"], "hasData": has})
         if path == "/api/data":
             with db.tx() as c:
                 d, _, ev = doc_get(c, tid, "data")

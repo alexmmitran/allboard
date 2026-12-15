@@ -830,7 +830,7 @@ def ical_for(d, m):
     names = {"filmare": "Filmare", "intalnire": "Întâlnire", "montaj": "Montaj", "livrare": "Livrare"}
     v = portal_view(d, m["id"])
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Allboard//SpaceSheep//RO", f"X-WR-CALNAME:{esc(v['studio']['nume'] or 'Allboard')} · {esc(m.get('name'))}",
+    out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Allboard//Calendar//RO", f"X-WR-CALNAME:{esc(v['studio']['nume'] or 'Allboard')} · {esc(m.get('name'))}",
            "X-WR-TIMEZONE:Europe/Bucharest", "CALSCALE:GREGORIAN"]
     for e in v["events"]:
         try:

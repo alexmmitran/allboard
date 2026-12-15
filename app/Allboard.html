@@ -644,7 +644,7 @@ select.mini{font-size:12px;padding:3px 6px;width:auto;max-width:220px;border-rad
 <script>
 'use strict';
 /* =========================================================
-   Allboard · versiune locală pentru SpaceSheep
+   Allboard
    Datele se salvează în allboard-date.json, în folderul ales.
    ========================================================= */
 const APP_VERSION=1;
@@ -925,6 +925,19 @@ function freshData(){
   booking:null,bookingSeen:[],avail:{},modules:{},
   rules:{a1:true,a2:true,a3:true,a4:true,a5:true},ruleCfg:JSON.parse(JSON.stringify(RULE_DEFAULTS)),customRules:[],seq:{project:1,contract:1,retainer:1,invoice:1}};
 }
+/* codul din numerele de proiect, contract și factură, din numele firmei: „Delta Events” → DE, „Lumen” → LUM */
+function firmCode(name){
+ const w=String(name||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\./g,'').split(/[^A-Z0-9]+/).filter(x=>x&&!['SRL','SA','PFA','SC','II'].includes(x));
+ return(w.length>1?w.map(x=>x[0]).join(''):w[0]||'A').slice(0,3);
+}
+const defPrefix=()=>FS.cloud?firmCode(D.studio.nume):'SS';
+/* firmă nouă în cloud: doar numele ei și omul care și-a făcut contul; restul îl completează ea */
+function freshFirm(firma,nume){
+ const d=freshData(),id='m'+uid(),c=firmCode(firma);
+ d.me=id;d.team=[{id,name:nume||'Eu',role:'',loc:'',cap:40}];d.locations=[];
+ Object.assign(d.studio,{nume:firma,reprezentant:'',prefixContract:c+'-C',prefixProiect:c,serieFactura:c});
+ return d;
+}
 function migrate(d){
  const f=freshData();
  if(d.vertical===undefined){d.vertical='creativ';d.verticalChosen=!!((d.deals||[]).length||(d.projects||[]).length)}
@@ -1083,7 +1096,7 @@ function ensureCycles(r){
 }
 function createRetainer(d,o={}){
  const y=new Date().getFullYear();
- const r=Object.assign({id:uid(),code:`${D.studio.prefixProiect||'SS'}-ABN-${String(D.seq.retainer||1).padStart(3,'0')}`,dealId:d?d.id:'',client:d?d.company:'',name:d&&d.service?d.service:'Abonament lunar',fee:d?(+d.fee||0):0,start:d&&d.startDate?d.startDate:today(),months:d?(+d.months||0):12,status:'activ',items:d?parseItems(d.deliverables):[],team:[D.me],loc:d&&D.locations.includes(d.city)?d.city:(D.locations[0]||''),notes:'',cycles:{},created:new Date().toISOString()},o);
+ const r=Object.assign({id:uid(),code:`${D.studio.prefixProiect||defPrefix()}-ABN-${String(D.seq.retainer||1).padStart(3,'0')}`,dealId:d?d.id:'',client:d?d.company:'',name:d&&d.service?d.service:'Abonament lunar',fee:d?(+d.fee||0):0,start:d&&d.startDate?d.startDate:today(),months:d?(+d.months||0):12,status:'activ',items:d?parseItems(d.deliverables):[],team:[D.me],loc:d&&D.locations.includes(d.city)?d.city:(D.locations[0]||''),notes:'',cycles:{},created:new Date().toISOString()},o);
  D.seq.retainer=(D.seq.retainer||1)+1;
  r.items.forEach(i=>{if(i.editor==null)i.editor=defEditor(r.team);if(!i.vtype)i.vtype=guessVtype(i.t)});
  D.retainers=D.retainers||[];D.retainers.unshift(r);ensureCycles(r);return r;
@@ -1399,13 +1412,13 @@ async function boot(){
  ${h?`<h1>Bine ai revenit</h1><p class="muted">Datele tale sunt în folderul <b>${esc(h.name)}</b>. Browserul îți cere o dată pe sesiune voie să-l deschidă.</p>
  <div class="actions"><button class="btn primary lg" data-a="reopen">${ic('folder')}Deschide „${esc(h.name)}”</button><button class="btn ghost" data-a="pick">Alege alt folder</button></div>`
  :`<h1>Unde salvăm datele?</h1><p class="muted">Allboard păstrează totul într-un singur fișier, <span class="mono">${DATA_FILE}</span>, într-un folder de pe laptop ales de tine. Nimic nu pleacă pe internet.</p>
- <ol><li>Fă un folder nou, de exemplu <b>Documente/Allboard SpaceSheep</b>.</li><li>Apasă butonul de mai jos și alege folderul.</li><li>Permite browserului să salveze modificări în el.</li></ol>
+ <ol><li>Fă un folder nou, de exemplu <b>Documente/Allboard</b>.</li><li>Apasă butonul de mai jos și alege folderul.</li><li>Permite browserului să salveze modificări în el.</li></ol>
  <div class="actions"><button class="btn primary lg" data-a="pick">${ic('folder')}Alege folderul de date</button></div>
  <p class="note">Dacă folderul are deja un ${DATA_FILE}, îl deschid. Pentru backup pe alt dispozitiv, poți alege un folder din iCloud Drive sau Google Drive.</p>`}
  <p id="bootErr" class="small" style="color:var(--rec)"></p></div>`;
 }
 async function serverBoot(info){
- FS.server=true;FS.cloud=!!info.cloud;FS.name=info.folder||'folderul Allboard';
+ FS.server=true;FS.cloud=!!info.cloud;FS.name=info.folder||'folderul Allboard';FS.person=info.person||'';
  try{if(info.hasData===false){const e=new Error('none');e.status=404;throw e}const d=await api('/api/data');if(d.app!=='cadru')throw new Error('Fișierul de date nu e de la Allboard');D=migrate(d);FS.status='saved';FS.lastSaved=Date.now();startApp();return}
  catch(e){if(e.status!==404){$('#boot').innerHTML=`<div class="boot-card"><h1>Nu pot citi datele</h1><p class="muted">${esc(e.message)}</p><p class="muted small">Verifică fișierul cadru-date.json din folderul ${esc(FS.name)}. Copiile zilnice sunt în backup/.</p></div>`;return}}
  $('#boot').innerHTML=`<div class="boot-card"><div class="brand">${AB_LOGO}</div>
@@ -1453,8 +1466,8 @@ function findSlot(people,fromDate,dur,startMin=600,endMin=1080,days=14){
    if(!people.some(p=>D.events.some(e=>e.people.includes(p)&&overlaps(c,e))))return c}}
  return null;
 }
-function nextProjectCode(){const y=new Date().getFullYear();return`${D.studio.prefixProiect||'SS'}-${y}-${pad(D.seq.project).padStart(3,'0')}`}
-function nextContractNo(){const y=new Date().getFullYear();return`${D.studio.prefixContract||'SS-C'}-${y}-${pad(D.seq.contract).padStart(3,'0')}`}
+function nextProjectCode(){const y=new Date().getFullYear();return`${D.studio.prefixProiect||defPrefix()}-${y}-${pad(D.seq.project).padStart(3,'0')}`}
+function nextContractNo(){const y=new Date().getFullYear();return`${D.studio.prefixContract||defPrefix()+'-C'}-${y}-${pad(D.seq.contract).padStart(3,'0')}`}
 function createProject(o){
  const p=Object.assign({id:uid(),code:nextProjectCode(),name:'',client:'',dealId:'',phase:'preproductie',phaseAt:today(),team:[],due:'',deliverables:[],rev:{used:0,max:parseInt(D.studio.revizii)||2},budget:0,loc:D.locations[0]||'',notes:'',created:new Date().toISOString()},o);
  D.seq.project++;D.projects.unshift(p);return p;
@@ -1780,7 +1793,7 @@ function renderNav(){
  renderBrand();
  const n=getAlerts().length;
  $('#nav').innerHTML=NAV.filter(([id])=>actOn('go',id)).map(([id,nm])=>`<button data-a="go" data-view="${id}" ${UI.view===id?'aria-current="page"':''}>${ic(id==='azi'?'azi':id)}${nm}${id==='azi'&&n?`<span class="badge">${n}</span>`:''}</button>`).join('');
- const s=D.studio;$('#studioBox').innerHTML=`<b>${esc(s.nume)}</b><span>${esc(D.locations.join(' · '))} · ${D.team.length} oameni</span>`;
+ const s=D.studio;$('#studioBox').innerHTML=`<b>${esc(s.nume)}</b><span>${esc([...D.locations,D.team.length===1?'1 om':`${D.team.length} oameni`].join(' · '))}</span>`;
 }
 function eventRow(e,showDay){const t=ET[e.type];return`<div class="row clickable" data-a="event" data-id="${e.id}"><span class="t">${showDay?`${DOW[dow(e.date)]} `:''}${e.start}</span><div class="grow"><div class="ti">${esc(e.title)}</div><div class="meta">${e.start}–${e.end} · ${esc(e.loc)}</div></div><span class="chip ${t.c}">${t.name}</span>${avs(e.people,'sm')}</div>`}
 function alertRows(alerts){return alerts.map(a=>`<div class="alert ${a.sev}"><span class="bar"></span><div><div class="ti">${esc(a.title)}</div><div class="meta">${esc(a.text)}</div></div><div class="alert-acts"><button class="btn sm" data-a="${a.a}" data-id="${a.id||''}" data-view="${a.view||''}" data-tpl="${a.tpl||''}" data-month="${a.month||''}" data-key="${esc(a.key||'')}">${a.btn}</button>${a.btn2?`<button class="btn ghost sm" data-a="${a.a2}" data-id="${a.id||''}" data-key="${esc(a.key||'')}">${a.btn2}</button>`:''}</div></div>`).join('')}
@@ -1970,7 +1983,7 @@ function vContracte(){
 
 function vEmail(){
  return`
- <header class="page-h"><div><p class="eyebrow">Email · template-uri și istoric</p><h1>Email</h1><p class="sub">Emailurile se deschid gata scrise în Gmail, din contul SpaceSheep, iar fiecare apare în istoricul clientului. Template-urile se editează în Setări.</p></div>
+ <header class="page-h"><div><p class="eyebrow">Email · template-uri și istoric</p><h1>Email</h1><p class="sub">Emailurile se deschid gata scrise în Gmail, din contul firmei, iar fiecare apare în istoricul clientului. Template-urile se editează în Setări.</p></div>
  <div class="actions"><button class="btn primary" data-a="email-deal" data-tpl="e1">${ic('plus')}Scrie un email</button></div></header>
  <div class="grid-2">
   <section class="panel"><div class="panel-h"><h2>Template-uri</h2><span class="meta">${D.tplEmails.length}</span></div>
@@ -2031,13 +2044,13 @@ function vSetari(){
  if(tab==='studio'){
   const F=(k,l,ph,full)=>`<div class="field ${full?'full':''}"><label for="st-${k}">${l}</label><input type="text" id="st-${k}" data-set="${k}" value="${esc(s[k]||'')}" placeholder="${esc(ph||'')}"></div>`;
   body=`${verticalPanel()}<section class="panel"><h2>Datele firmei</h2><p class="muted small">Apar în contracte și în semnătura emailurilor.</p><div class="form-grid">
-   ${F('nume','Nume afișat','SpaceSheep Studio')}${F('firma','Denumire juridică','ex. SPACESHEEP STUDIO SRL')}<div class="field"><label for="st-cui">CUI</label><div class="notebox"><input type="text" id="st-cui" data-set="cui" value="${esc(s.cui||'')}" placeholder="ex. RO12345678"><button class="btn" data-a="anaf-studio">${ic('search')}ANAF</button></div></div>${F('reprezentant','Reprezentant legal','Nume și prenume')}
-   ${F('sediu','Sediul social','Oraș, stradă, număr',true)}${F('email','Email','')}${F('telefon','Telefon','')}${F('gmail','Cont Gmail pentru emailuri','adresa SpaceSheep din Gmail')}${F('iban','IBAN','RO..')}
-   ${F('avans','Avans standard în contract','50%')}${F('revizii','Revizii incluse standard','2 runde')}${F('prefixContract','Prefix contracte','SS-C')}${F('prefixProiect','Prefix proiecte','SS')}
+   ${F('nume','Nume afișat','Numele firmei')}${F('firma','Denumire juridică','ex. NUMELE FIRMEI SRL')}<div class="field"><label for="st-cui">CUI</label><div class="notebox"><input type="text" id="st-cui" data-set="cui" value="${esc(s.cui||'')}" placeholder="ex. RO12345678"><button class="btn" data-a="anaf-studio">${ic('search')}ANAF</button></div></div>${F('reprezentant','Reprezentant legal','Nume și prenume')}
+   ${F('sediu','Sediul social','Oraș, stradă, număr',true)}${F('email','Email','')}${F('telefon','Telefon','')}${F('gmail','Cont Gmail pentru emailuri','adresa firmei din Gmail')}${F('iban','IBAN','RO..')}
+   ${F('avans','Avans standard în contract','50%')}${F('revizii','Revizii incluse standard','2 runde')}${F('prefixContract','Prefix contracte',defPrefix()+'-C')}${F('prefixProiect','Prefix proiecte',defPrefix())}
   </div></section>
   <section class="panel"><h2>Facturare</h2><p class="muted small">Apar pe facturile emise din Financiar. Dacă emiți facturile din alt program, pune aici aceeași serie și următorul număr, ca să nu se suprapună.</p><div class="form-grid">
-   ${F('regcom','Nr. Reg. Com.','ex. J35/1234/2019')}${F('banca','Banca','ex. Banca Transilvania')}${F('serieFactura','Serie facturi','SS')}
-   <div class="field"><label for="st-nextinv">Următorul număr de factură</label><input type="number" id="st-nextinv" data-seqinv="1" value="${esc(nextInvNo((s.serieFactura||'SS').trim()))}" min="1" step="1"></div>
+   ${F('regcom','Nr. Reg. Com.','ex. J35/1234/2019')}${F('banca','Banca','ex. Banca Transilvania')}${F('serieFactura','Serie facturi',defPrefix())}
+   <div class="field"><label for="st-nextinv">Următorul număr de factură</label><input type="number" id="st-nextinv" data-seqinv="1" value="${esc(nextInvNo((s.serieFactura||defPrefix()).trim()))}" min="1" step="1"></div>
    <div class="field"><label for="st-tva">TVA</label><select id="st-tva" data-settva="1">${[[21,'Plătitor de TVA, cota standard 21%'],[11,'Plătitor de TVA, cota redusă 11%'],[0,'Neplătitor de TVA']].map(([v,n])=>`<option value="${v}" ${(s.platitorTva===false?0:+s.cotaTva||21)===v?'selected':''}>${n}</option>`).join('')}</select></div>
    ${F('termenPlata','Termen de plată (zile)','15')}
    <label class="toggle-line full"><input type="checkbox" data-setb="urmarireSpv" ${s.urmarireSpv!==false?'checked':''}>Amintește-mi să încarc facturile în SPV (RO e-Factura): termenul e de 5 zile lucrătoare de la emitere</label>
@@ -2067,7 +2080,7 @@ function vSetari(){
    <div class="field" style="max-width:320px"><label for="me-sel">Eu sunt</label><select id="me-sel" data-c="me">${D.team.map(m=>`<option value="${m.id}" ${m.id===D.me?'selected':''}>${esc(m.name)}</option>`).join('')}</select></div>
    <div>${D.team.map(m=>`<div class="trow">${''}<input type="text" aria-label="Nume" data-tm="${m.id}" data-k="name" value="${esc(m.name)}"><input type="text" aria-label="Rol" data-tm="${m.id}" data-k="role" value="${esc(m.role||'')}" placeholder="Rol"><select aria-label="Oraș" data-tm="${m.id}" data-k="loc"><option value="">Oraș…</option>${D.locations.map(l=>`<option ${l===m.loc?'selected':''}>${esc(l)}</option>`).join('')}</select><input type="number" aria-label="Ore pe săptămână" data-tm="${m.id}" data-k="cap" value="${esc(m.cap)}" min="0" max="80" title="Ore disponibile pe săptămână"><select aria-label="Tip plată" data-tm="${m.id}" data-k="payType"><option value="proiect" ${m.payType!=='fix'&&m.payType!=='retainer'?'selected':''}>Pe proiect</option><option value="retainer" ${m.payType==='retainer'?'selected':''}>Retainer lunar</option><option value="fix" ${m.payType==='fix'?'selected':''}>Sumă fixă</option></select><button class="icon-btn" data-a="team-del" data-id="${m.id}" aria-label="Scoate pe ${esc(m.name)}" ${m.id===D.me?'disabled':''}>${ic('x')}</button></div>`).join('')}</div>
    <p class="note">Coloane: nume, rol, oraș, ore disponibile pe săptămână, tip plată. ${W('csvRates')} sunt în „Plăți colaboratori”.</p></section>
-   <section class="panel"><h2>Orașe și studiouri</h2><div class="field"><label for="locs">Unul pe linie</label><textarea id="locs" data-c="locs" style="min-height:80px">${esc(D.locations.join('\n'))}</textarea></div></section>`;
+   <section class="panel"><h2>Orașe și studiouri</h2><div class="field"><label for="locs">Unul pe linie</label><textarea id="locs" data-c="locs" style="min-height:80px" placeholder="ex. Cluj-Napoca">${esc(D.locations.join('\n'))}</textarea></div></section>`;
  }
  if(tab==='tplc'){
   const t=D.tplContracts.find(x=>x.id===UI.tplC)||D.tplContracts[0];
@@ -2242,9 +2255,9 @@ function mInvoice(m){
  const f=m.form,i=m.id&&inv(m.id),t=invTotals(f);
  const srcVal=f.source.type==='manual'?'manual':`${f.source.type}:${f.source.id}`;
  const p=f.source.type==='project'&&proj(f.source.id);
- const nextNo=nextInvNo((D.studio.serieFactura||'SS').trim());
+ const nextNo=nextInvNo((D.studio.serieFactura||defPrefix()).trim());
  const vatOpts=[[21,'21%'],[11,'11%'],[0,'Fără TVA']];if(!vatOpts.some(o=>o[0]===+f.vatRate))vatOpts.push([+f.vatRate,f.vatRate+'%']);
- return`<div class="modal-h"><div><p class="eyebrow">Financiar · ${i?`factura ${esc(invCode(i))}`:`factura nouă, nr. ${esc((D.studio.serieFactura||'SS').trim())} ${String(nextNo).padStart(4,'0')}`}</p><h2>${i?(i.status==='anulata'?'Factură anulată':'Editează factura'):'Factură nouă'}</h2></div><button class="icon-btn" data-a="close-modal" aria-label="Închide">${ic('x')}</button></div>
+ return`<div class="modal-h"><div><p class="eyebrow">Financiar · ${i?`factura ${esc(invCode(i))}`:`factura nouă, nr. ${esc((D.studio.serieFactura||defPrefix()).trim())} ${String(nextNo).padStart(4,'0')}`}</p><h2>${i?(i.status==='anulata'?'Factură anulată':'Editează factura'):'Factură nouă'}</h2></div><button class="icon-btn" data-a="close-modal" aria-label="Închide">${ic('x')}</button></div>
  <div class="modal-b"><div class="form-grid">
   <div class="field"><label for="inv-src">Pentru</label><select id="inv-src" data-c="inv-src"><option value="manual">Fără legătură</option>
    ${(D.retainers||[]).length?`<optgroup label="Abonamente">${D.retainers.map(r=>`<option value="retainer:${r.id}" ${srcVal===`retainer:${r.id}`?'selected':''}>${esc(r.client)} · ${esc(r.code)}</option>`).join('')}</optgroup>`:''}
@@ -2340,7 +2353,7 @@ const FIN_A=({
   if(data.source.type==='retainer'){const dup=invForRet(data.source.id,data.source.month);if(dup&&dup.id!==m.id){toast(`Luna e deja facturată: ${invCode(dup)}`,['Anulează factura veche sau alege altă lună']);return}}
   let i=m.id&&inv(m.id);const isNew=!i;
   if(i)Object.assign(i,data);
-  else{const series=(D.studio.serieFactura||'SS').trim();const number=nextInvNo(series);i=Object.assign({id:uid(),series,number,status:'emisa',payments:[],spv:false,created:new Date().toISOString()},data);D.invoices=D.invoices||[];D.invoices.push(i);D.seq.invoice=number+1;
+  else{const series=(D.studio.serieFactura||defPrefix()).trim();const number=nextInvNo(series);i=Object.assign({id:uid(),series,number,status:'emisa',payments:[],spv:false,created:new Date().toISOString()},data);D.invoices=D.invoices||[];D.invoices.push(i);D.seq.invoice=number+1;
    const d=deal(i.dealId);if(d)addTimeline(d,`Factura ${invCode(i)} emisă, ${fmtMoney(invTotals(i).total)}`)}
   save();closeModal();UI.finTab='facturi';UI.finMonth=monthKey(i.date)>curMonth()?curMonth():monthKey(i.date);UI.invF='luna';go('financiar');
   const name=await saveInvoiceFile(i);
@@ -2612,7 +2625,7 @@ function mEmail(m){
  <div class="modal-b"><div class="form-grid">
   <div class="field"><label for="em-tpl">Template</label><select id="em-tpl" data-c="em-tpl">${D.tplEmails.map(t=>`<option value="${t.id}" ${t.id===m.tpl?'selected':''}>${esc(t.name)}</option>`).join('')}</select></div>
   <div class="field"><label for="em-deal">Client</label><select id="em-deal" data-c="em-deal" ${m.lock?'disabled':''}>${D.deals.filter(x=>x.stage!=='pierdut'||x.id===m.dealId).map(x=>`<option value="${x.id}" ${x.id===m.dealId?'selected':''}>${esc(x.company)}</option>`).join('')}</select></div>
-  <div class="field full"><label for="em-from">Trimite din contul Gmail</label><input type="email" id="em-from" value="${esc(D.studio.gmail||'')}" placeholder="adresa SpaceSheep din Gmail"></div>
+  <div class="field full"><label for="em-from">Trimite din contul Gmail</label><input type="email" id="em-from" value="${esc(D.studio.gmail||'')}" placeholder="adresa firmei din Gmail"></div>
   <div class="field full"><label for="em-to">Către</label><input type="email" id="em-to" data-ef="to" value="${esc(m.form.to??(d?d.email:''))}" placeholder="adresa@client.ro"></div>
   <div class="field full"><label for="em-subj">Subiect</label><input type="text" id="em-subj" data-ef="subject" value="${esc(m.form.subject)}"></div>
   <div class="field full"><label for="em-body">Mesaj</label><textarea id="em-body" data-ef="body" style="min-height:240px">${esc(m.form.body)}</textarea></div>
@@ -2720,7 +2733,7 @@ const A={
  'rate-new':()=>{D.rates=D.rates||[];D.rates.push({id:'t'+uid(),name:'Tip nou',price:0});save();render()},
  'rate-del':ds=>{const used=D.projects.some(p=>p.deliverables.some(x=>x.vtype===ds.id))||(D.retainers||[]).some(r=>r.items.some(x=>x.vtype===ds.id));const b=document.querySelector(`[data-a="rate-del"][data-id="${ds.id}"]`);if(used&&!b.dataset.armed){b.dataset.armed='1';b.style.color='var(--rec)';toast('Tipul e folosit la livrabile',['Apasă din nou ca să-l ștergi. Livrabilele rămân fără tip.']);return}D.rates=D.rates.filter(r=>r.id!==ds.id);save();render()},
  'server-import':()=>{UI.fileMode='server-import';$('#fileIn').click()},
- 'server-fresh':()=>{D=migrate(freshData());saveNow().then(startApp)},
+ 'server-fresh':()=>{D=migrate(FS.cloud?freshFirm(FS.name,FS.person):freshData());saveNow().then(startApp)},
  'new-deal':ds=>{UI.modal={kind:'deal',type:ds&&ds.type||'proiect'};renderModal()},
  'crm-tab':ds=>{UI.crmTab=ds.tab;render()},
  'crm-type':ds=>{UI.crmType=ds.f;render()},
@@ -2855,7 +2868,7 @@ const A={
  'confirm-event':ds=>{const e=D.events.find(x=>x.id===ds.id);const d=dealOf(e);if(!d)return;const st=fromMin(Math.max(toMin(e.start)-30,0));
   openEmail({tpl:ruleTpl('a3'),dealId:d.id,lock:true,title:W('confirmTitle'),extra:{'filmare.data':fmtDay(e.date).toLowerCase(),'filmare.calltime':st,'filmare.locatie':e.loc},after:{type:'event-confirm',id:e.id}})},
  ics:ds=>{const e=D.events.find(x=>x.id===ds.id);const dt=(d,t)=>d.replace(/-/g,'')+'T'+t.replace(':','')+'00';
-  const ics=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Allboard//SpaceSheep//RO','BEGIN:VEVENT',`UID:${e.id}@cadru`,`DTSTAMP:${new Date().toISOString().replace(/[-:]/g,'').slice(0,15)}Z`,`DTSTART:${dt(e.date,e.start)}`,`DTEND:${dt(e.date,e.end)}`,`SUMMARY:${e.title.replace(/[,;]/g,'\\$&')}`,`LOCATION:${e.loc.replace(/[,;]/g,'\\$&')}`,`DESCRIPTION:${(e.notes||'').replace(/\n/g,'\\n').replace(/[,;]/g,'\\$&')}`,'END:VEVENT','END:VCALENDAR'].join('\r\n');
+  const ics=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Allboard//Calendar//RO','BEGIN:VEVENT',`UID:${e.id}@cadru`,`DTSTAMP:${new Date().toISOString().replace(/[-:]/g,'').slice(0,15)}Z`,`DTSTART:${dt(e.date,e.start)}`,`DTEND:${dt(e.date,e.end)}`,`SUMMARY:${e.title.replace(/[,;]/g,'\\$&')}`,`LOCATION:${e.loc.replace(/[,;]/g,'\\$&')}`,`DESCRIPTION:${(e.notes||'').replace(/\n/g,'\\n').replace(/[,;]/g,'\\$&')}`,'END:VEVENT','END:VCALENDAR'].join('\r\n');
   download(fileSafe(`${e.date} ${e.title}`)+'.ics',ics,'text/calendar')},
  'open-contract':ds=>{const c=D.contracts.find(x=>x.id===ds.id);if(!c)return;UI.openContract=c.id;UI.drawer=null;if(UI.view!=='contracte')go('contracte');else render()},
  'close-contract':()=>{UI.openContract=null;render()},
@@ -2877,7 +2890,7 @@ const A={
  'send-email':()=>{const m=UI.modal;const d=deal(m.dealId);const to=(m.form.to??(d?d.email:'')).trim();
   if(!to){toast('Completează adresa de email');$('#em-to').focus();return}
   const from=($('#em-from')?$('#em-from').value:D.studio.gmail||'').trim();
-  if(!from){toast('Completează contul Gmail SpaceSheep',['Îl salvez și nu-l mai ceri data viitoare']);$('#em-from').focus();return}
+  if(!from){toast('Completează contul Gmail al firmei',['Îl salvez și nu-l mai ceri data viitoare']);$('#em-from').focus();return}
   if(from!==D.studio.gmail)D.studio.gmail=from;
   const enc=encodeURIComponent;
   const url=`https://mail.google.com/mail/?authuser=${enc(from)}&view=cm&fs=1&to=${enc(to)}&su=${enc(m.form.subject)}&body=${enc(m.form.body)}`;

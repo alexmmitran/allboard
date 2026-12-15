@@ -719,9 +719,10 @@ def test_modules(tmp):
             pg.click("[data-a=server-fresh]")
             pg.wait_for_selector("#app:not([hidden])")
             pg.evaluate("""(auth)=>{const t=today();
+              D.locations=['Timișoara'];D.team.push({id:'vlad',name:'Vlad',role:'',loc:'Timișoara',cap:40});D=migrate(D);
               D.team[1].login='vlad';D.team[1].auth=auth;D.team[1].icalToken='M'.repeat(32);
               D.deals.push({id:'d1',company:'Client Mare',contact:'Ion',email:'ion@client.ro',phone:'',city:'Timișoara',value:5000,service:'Film',deliverables:['Film'],deadline:addDays(t,5),source:'Altele',notes:'',stage:'oferta',stageAt:addDays(t,-9),timeline:[],created:new Date().toISOString()});
-              const p=createProject({name:'Film Mare',client:'Client Mare',dealId:'d1',due:addDays(t,-1),team:['alex','vlad'],budget:5000});p.id='p1';
+              const p=createProject({name:'Film Mare',client:'Client Mare',dealId:'d1',due:addDays(t,-1),team:[D.me,'vlad'],budget:5000});p.id='p1';
               D.events.push({id:'e1',title:'Filmare Mare',type:'filmare',date:t,start:'10:00',end:'12:00',people:['vlad'],loc:'Timișoara',projectId:'p1',dealId:'d1',notes:''});
               D.contracts.push({id:'c1',number:'C-1',dealId:'d1',status:'trimis',date:addDays(t,-8),sentAt:addDays(t,-8),title:'C',text:'x',tplName:'Contract'});
               D.gear.push({id:'g1',name:'Camera A',cat:'Camere',status:'activ'});
@@ -730,6 +731,7 @@ def test_modules(tmp):
             pg.wait_for_function("FS.status==='saved'")
             nav = lambda: pg.eval_on_selector_all("#nav button", "b=>b.map(x=>x.dataset.view)")
             full = nav()
+            check(pg.evaluate("D.studio.nume==='Modul Studio'&&D.team[0].name==='Mia'&&D.me===D.team[0].id"), "firmă nouă: are numele ei și omul care s-a înscris")
             check(len(full) == 10, "module: la început toate sunt bifate")
             portal = lambda: Client().req("/f/modul/p/api/login", "POST", {"user": "vlad", "pass": "parola-vlad"}, app=False)
             member = Client()
@@ -836,6 +838,26 @@ def test_browser(tmp):
             pg.click("[data-a=server-fresh]")
             pg.wait_for_selector("#app:not([hidden])")
             pg.wait_for_function("FS.status==='saved'")
+            fresh = pg.evaluate("D")
+            check(not re.search(r"spacesheep|vlad|bogdan|mădălin", json.dumps(fresh, ensure_ascii=False), re.I), "firmă nouă: nimic din datele SpaceSheep")
+            check(fresh["studio"]["nume"] == "Studio Test" and [m["name"] for m in fresh["team"]] == ["Ana Test"] and fresh["me"] == fresh["team"][0]["id"],
+                  "firmă nouă: pornește cu numele ei și cu persoana care și-a făcut contul")
+            check([fresh["studio"][k] for k in ("prefixProiect", "prefixContract", "serieFactura")] == ["ST", "ST-C", "ST"] and fresh["locations"] == [] and not fresh["studio"]["reprezentant"],
+                  "firmă nouă: prefixele vin din numele ei, iar orașele și reprezentantul sunt de completat")
+            check(pg.evaluate("[firmCode('Delta Events SRL'),firmCode('Lumen'),firmCode('Știri & Țintă S.R.L.'),firmCode('SpaceSheep Studio'),firmCode('')].join()") == "DE,LUM,ST,SS,A",
+                  "firmă nouă: codul din nume")
+            check("Ana" in pg.inner_text("#main h1") and "1 om" in pg.inner_text("#studioBox"), "firmă nouă: salutul și meniul folosesc datele ei")
+            for v in ("crm", "proiecte", "calendar", "contracte", "email", "echipa", "echipamente", "financiar", "setari", "azi"):
+                pg.evaluate(f"go('{v}')")
+                check("spacesheep" not in pg.content().split("<script")[0].lower() and "spacesheep" not in pg.inner_html("#app").lower(), f"firmă nouă: {v} nu pomenește SpaceSheep")
+            pg.evaluate("UI.modal={kind:'deal'};renderModal();closeModal();openEvent({people:[D.me]});closeModal()")
+            pg.set_viewport_size({"width": 390, "height": 844})
+            for scheme in ("light", "dark"):
+                pg.emulate_media(color_scheme=scheme)
+                check(pg.evaluate("document.documentElement.scrollWidth<=innerWidth"), f"firmă nouă: Azi fără scroll orizontal pe telefon ({scheme})")
+                pg.screenshot(path=os.path.join(ROOT, "dist", f"cloud-firma-noua-{scheme}.png"), full_page=True)
+            pg.emulate_media(color_scheme="light")
+            pg.set_viewport_size({"width": 1280, "height": 860})
             check("În cloud" in pg.inner_text("#saveBox") and "Ieși din cont" in pg.inner_text("#saveBox"), "browser: salvarea arată „În cloud” și ieșirea")
             pg.evaluate("go('echipa')")
             pg.wait_for_function("document.body.innerText.includes('/f/studio-test')")
