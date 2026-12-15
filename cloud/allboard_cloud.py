@@ -639,7 +639,7 @@ SIGNUP_PAGE = """<!doctype html><html lang="ro"><head><meta charset="utf-8"><met
 <label for="e">Email de serviciu</label><input id="e" type="email" required maxlength="254" autocomplete="username">
 <div class="row"><div><label for="p">Parolă</label><input id="p" type="password" required minlength="12" autocomplete="new-password"><div class="hint">Minimum 12 caractere.</div></div>
 <div><label for="q">Parola, încă o dată</label><input id="q" type="password" required minlength="12" autocomplete="new-password"></div></div>
-<div class="row"><div><label for="d">Domeniul</label><select id="d"><option value="">Alege</option><option>Studio creativ (video, foto, audio)</option><option>Agenție de publicitate</option><option>Evenimente</option><option>Altceva</option></select></div>
+<div class="row"><div><label for="d">Domeniul</label><select id="d"><option value="">Alege</option><option>Studio creativ (video, foto, audio)</option><option>Agenție de marketing sau publicitate</option><option>Design și branding</option><option>Arhitectură și design interior</option><option>Evenimente</option><option>Altceva</option></select></div>
 <div><label for="o">Câți oameni lucrează cu voi</label><select id="o"><option value="">Alege</option><option>1–3</option><option>4–10</option><option>Peste 10</option></select></div></div>
 <fieldset><legend>Cu ce lucrezi azi?</legend><div class="opts" id="tools">
 <label class="chk"><input type="checkbox" value="WhatsApp"> WhatsApp</label><label class="chk"><input type="checkbox" value="Excel sau Google Sheets"> Excel sau Google Sheets</label>

@@ -5,7 +5,7 @@
     python3 scripts/build_site.py --serve    # construiește și îl deschide la http://127.0.0.1:8800
 
 Paginile din site/src/ conțin doar conținutul. Scriptul adaugă head-ul, header-ul și footer-ul
-din site/src/_partials/, pune datele firmei din constantele de mai jos și copiază fișierele
+din site/src/_partials/ (plus îndemnul de la final, dacă pagina are „final: …” în antet), pune datele firmei din constantele de mai jos și copiază fișierele
 din site/assets/. La final scrie site/DE-COMPLETAT.md cu tot ce mai e de completat.
 
 Doar biblioteca standard Python, ca restul repo-ului.
@@ -32,14 +32,25 @@ DOMENIU = (os.environ.get('ALLBOARD_DOMENIU') or 'https://allboard.ro').rstrip('
 FIRMA = '[Allboard SRL]'
 CUI = '[CUI]'
 EMAIL = 'ro.allboard@gmail.com'
-FORM_ENDPOINT = ''   # adresa /exec a Apps Script-ului din site/forms/inscriere_beta.gs
 DEMO_URL = os.environ.get('ALLBOARD_DEMO_URL', '')   # gol = butonul „Încearcă demo-ul” e ascuns
 # aplicația: butoanele de beta și de prețuri duc la înscrierea de acolo (contul așteaptă până îl activează Alex)
 APP_URL = (os.environ.get('ALLBOARD_APP_URL') or 'https://app.allboard.ro').rstrip('/')
 
 CONSTANTE = {'DOMENIU': DOMENIU, 'FIRMA': FIRMA, 'CUI': CUI, 'EMAIL': EMAIL,
-             'FORM_ENDPOINT': FORM_ENDPOINT, 'DEMO_URL': DEMO_URL,
+             'DEMO_URL': DEMO_URL,
              'INSCRIERE': APP_URL + '/inregistrare', 'INTRA': APP_URL + '/intra'}
+
+# Iconițele din carduri: {{ic:nume}} în pagini.
+ICONITA = '<span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="%s"></path></svg></span>'
+ICONITE = {
+    'timp': 'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',
+    'document': 'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h4',
+    'echipa': 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M2.5 20c.5-4 3-6 6.5-6s6 2 6.5 6M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14.5c2 .8 3.2 2.7 3.5 5.5',
+    'bani': 'M3 6h18v12H3zM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5M6.5 9v0M17.5 15v0',
+    'cutie': 'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8',
+    'calendar': 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
+    'mail': 'M3 6h18v12H3zM3 7l9 7 9-7',
+}
 
 PLACEHOLDER_RE = re.compile(r'\[([^\[\]<>{}\n]{2,200})\]')
 
@@ -74,11 +85,9 @@ def construieste_pagina(meta, corp, partials, versiune):
         'url': DOMENIU + meta['cale'],
         'robots': '<meta name="robots" content="noindex">\n' if meta.get('indexare') == 'nu' else '',
         'versiune': versiune,
-        'header_clasa': ' header-wrap--dark' if meta.get('header') == 'închis' else '',
-        'footer_clasa': 'footer--border' if meta.get('footer') == 'bordură' else '',
-        'logo_href': '#top' if meta.get('logo') == 'sus' else '/',
-        'logo_eticheta': 'Allboard, începutul paginii' if meta.get('logo') == 'sus' else 'Allboard, pagina principală',
+        'cta_titlu': meta.get('final', ''),
     })
+    valori.update({'ic:' + nume: ICONITA % linii for nume, linii in ICONITE.items()})
     for cheie in ('cum-functioneaza', 'pentru-cine', 'preturi', 'beta'):
         valori['activ:' + cheie] = ' aria-current="page"' if cheie == activ else ''
 
@@ -90,7 +99,7 @@ def construieste_pagina(meta, corp, partials, versiune):
 
     html = (partials['head'] + '<body>\n' + partials['header'] +
             '<main id="continut" tabindex="-1">\n' + corp.strip() + '\n</main>\n' +
-            partials['footer'] + '</body>\n</html>\n')
+            partials['footer'].replace('{{cta}}', partials['cta'] if meta.get('final') else '') + '</body>\n</html>\n')
     html = inlocuieste(html, valori)
     ramase = re.findall(r'\{\{[^}]*\}\}', html)
     if ramase:
@@ -139,7 +148,7 @@ def de_completat(pagini):
 
 def construieste():
     partials = {n: (SRC / '_partials' / f'{n}.html').read_text(encoding='utf-8')
-                for n in ('head', 'header', 'footer')}
+                for n in ('head', 'header', 'footer', 'cta')}
     assets = SITE / 'assets'
     h = hashlib.sha1()
     for f in (assets / 'css' / 'site.css', assets / 'js' / 'site.js'):

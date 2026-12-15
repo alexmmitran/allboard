@@ -4,6 +4,9 @@
 **Ce construiești:** site-ul public al Allboard, cu 5 pagini, din designul aprobat în `site/design/`.
 **Ce nu e:** aplicația Allboard. Site-ul e separat de `app/` și nu atinge nimic de acolo.
 
+
+> **Decembrie 2026:** Alex a ales varianta închisă la culoare. Structura, paginile și regulile de accesibilitate de mai jos rămân valabile. Culorile, fonturile și layout-ul din secțiunile 1 și 3 și formularele din secțiunea 5 nu mai sunt actuale: sursa e `site/assets/css/site.css`, iar înscrierea se face în aplicație. Când se schimbă ecranele aplicației, se refac și capturile din `site/assets/img/app/`, doar cu firme inventate.
+
 ---
 
 ## 1. Sursa designului

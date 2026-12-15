@@ -6,7 +6,7 @@ Cere:     pip install playwright && python3 -m playwright install chromium
 
 Construiește site-ul cu scripts/build_site.py, îl servește local pe un port liber și îl verifică.
 La final face capturi ale fiecărei pagini (1440 și 390 px) în dist/site-screenshots/,
-ca să le compari cu designul din site/design/.
+ca să le poți privi pe toate deodată.
 """
 import http.server
 import json
@@ -74,8 +74,8 @@ def watch(page, errs, external, base):
 
 def test_pages(b, base):
     page_errs, external, broken, dc_links, meta_bad, h1_bad, scroll_bad = {}, [], set(), set(), [], [], []
-    internal = set()
-    for w in (1440, 390):
+    internal, left, img_bad = set(), [], set()
+    for w in (1440, 1024, 390):
         for path in PAGES:
             pg = b.new_page(viewport={"width": w, "height": 900})
             errs = []
@@ -105,10 +105,15 @@ def test_pages(b, base):
                             broken.add(f"{path} → {href}")
                     elif href.startswith("/"):
                         internal.add(href.split("#")[0])
-            else:
-                sw = pg.evaluate("document.documentElement.scrollWidth")
-                if sw > 390:
-                    scroll_bad.append(f"{path} ({sw}px)")
+                if path in MAIN_PAGES:
+                    text = pg.evaluate("document.body.innerText")
+                    left += [f"{path} {x}" for x in re.findall(r"\[[^\[\]\n]{2,200}\]", text)]
+            sw = pg.evaluate("document.documentElement.scrollWidth")
+            if sw > w:
+                scroll_bad.append(f"{path} ({sw}px la {w})")
+            pg.evaluate("document.querySelectorAll('img').forEach(i => { i.loading = 'eager' })")
+            pg.wait_for_load_state("networkidle")
+            img_bad.update(pg.evaluate("[...document.images].filter(i => !i.naturalWidth || !i.alt).map(i => i.src)"))
             pg.close()
     for href in sorted(internal):
         if status(base + href) != 200:
@@ -117,8 +122,10 @@ def test_pages(b, base):
     check(not page_errs, "paginile se încarcă fără erori în consolă" + ("" if not page_errs else f": {page_errs}"))
     check(not h1_bad, "fiecare pagină are exact un <h1>" + ("" if not h1_bad else f": {h1_bad}"))
     check(not meta_bad, "fiecare pagină are title, meta description și canonical" + ("" if not meta_bad else f": {meta_bad}"))
-    check(not scroll_bad, "fără scroll orizontal la 390 px" + ("" if not scroll_bad else f": {scroll_bad}"))
+    check(not scroll_bad, "fără scroll orizontal la 390, 1024 și 1440 px" + ("" if not scroll_bad else f": {scroll_bad}"))
     check(not broken, "toate linkurile interne duc la pagini existente" + ("" if not broken else f": {sorted(broken)}"))
+    check(not left, "niciun text de completat [ … ] pe paginile principale" + ("" if not left else f": {left}"))
+    check(not img_bad, "toate imaginile se încarcă și au descriere" + ("" if not img_bad else f": {sorted(img_bad)}"))
     check(not dc_links, "niciun link spre .dc.html" + ("" if not dc_links else f": {sorted(dc_links)}"))
     check(not external, "nu se încarcă nimic de pe servere externe" + ("" if not external else f": {sorted(set(external))[:5]}"))
     check(status(base + "/sitemap.xml") == 200 and status(base + "/robots.txt") == 200, "sitemap.xml și robots.txt există")
@@ -172,6 +179,20 @@ def test_signup_links(b, base):
     pg.close()
 
 
+def test_steps(b, base):
+    """Pașii din prima pagină: apeși pe unul și apare ecranul lui."""
+    pg = b.new_page(viewport={"width": 1280, "height": 900})
+    pg.goto(base + "/")
+    pg.locator(".steps button", has_text="Bani").click()
+    pg.wait_for_function("document.getElementById('ecran-pas').complete")
+    on = pg.locator('.steps button[aria-pressed="true"]')
+    ok = on.count() == 1 and "Bani" in on.inner_text()
+    ok = ok and pg.locator("#ecran-pas").get_attribute("src").endswith("/financiar.jpg")
+    ok = ok and pg.evaluate("document.getElementById('ecran-pas').naturalWidth > 0")
+    check(ok, "prima pagină: pasul apăsat arată ecranul lui")
+    pg.close()
+
+
 def screenshots(b, base):
     if os.path.exists(SHOTS):
         shutil.rmtree(SHOTS)
@@ -181,6 +202,8 @@ def screenshots(b, base):
         for path in MAIN_PAGES:
             pg.goto(base + path)
             pg.evaluate("document.fonts.ready")
+            pg.evaluate("document.querySelectorAll('img').forEach(i => { i.loading = 'eager' })")
+            pg.wait_for_load_state("networkidle")
             name = (path.strip("/") or "acasa") + f"-{w}.png"
             pg.screenshot(path=os.path.join(SHOTS, name), full_page=True)
         pg.close()
@@ -198,6 +221,7 @@ if __name__ == "__main__":
                 test_pages(b, base)
                 test_menu(b, base)
                 test_signup_links(b, base)
+                test_steps(b, base)
                 screenshots(b, base)
                 b.close()
         finally:

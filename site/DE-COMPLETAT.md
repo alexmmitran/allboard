@@ -4,18 +4,13 @@ Fișier generat de `scripts/build_site.py`. Nu-l edita de mână: completează v
 
 ## Text care apare încă între paranteze drepte
 
-- `[Allboard SRL]`: /404.html, /beta/, /confidentialitate/, /cum-functioneaza/, /, /pentru-cine/, /preturi/, /termeni/
-- `[CUI]`: /404.html, /beta/, /confidentialitate/, /cum-functioneaza/, /, /pentru-cine/, /preturi/, /termeni/
-- `[Citat de la SpaceSheep Studio: ce s-a schimbat de când lucrează în Allboard.]`: /, /pentru-cine/
-- `[Fotografie de la SpaceSheep Studio, la filmare]`: /, /pentru-cine/
-- `[Nume, rol]`: /, /pentru-cine/
+- `[Allboard SRL]`: /confidentialitate/, /termeni/
+- `[CUI]`: /confidentialitate/, /termeni/
 - `[adresa sediului]`: /confidentialitate/, /termeni/
 - `[data publicării]`: /confidentialitate/, /termeni/
 - `[De confirmat cu juristul: contractul de prelucrare cu Railway.]`: /confidentialitate/
 - `[De confirmat cu juristul: pentru conturile active, temeiul poate fi contractul, art. 6 alin. (1) lit. b.]`: /confidentialitate/
 - `[De stabilit.]`: /confidentialitate/
-- `[Durata beta-ului.]`: /beta/
-- `[Unde sunt găzduite datele și cum sunt protejate.]`: /beta/
 
 ## Decizii din `scripts/build_site.py`
 

@@ -34,16 +34,16 @@ scripts/pachet_spacesheep.py  face dist/Allboard-SpaceSheep.zip pentru laptopul 
 studiu/formular_studiu_LinkedIn.gs  Google Apps Script care creează formularul de studiu de piață
 docs/                     specificații pentru funcții decise, dar neconstruite încă:
   integrare-meta-lead-ads.md  formularele Meta Lead Ads direct în CRM (doar în versiunea cloud)
-  site-prezentare.md      instrucțiunile pentru site-ul public (5 pagini), din designul din site/design/
+  site-prezentare.md      instrucțiunile inițiale pentru site-ul public (5 pagini); aspectul s-a schimbat între timp
   deploy-railway.md       cum se publică site-ul și demo-ul pe Railway (două servicii)
   versiune-cloud.md       versiunea cloud: decizii, adrese, pașii pentru SpaceSheep online
 site/                     site-ul public de prezentare (separat de app/)
-  design/                 designul aprobat (fișiere .dc.html exportate de pe canvas; referință, nu se modifică)
-  src/                    paginile (doar conținutul) și _partials/ (head, header, footer)
-  assets/                 site.css, site.js, fonturile locale, logo și imagini
-  forms/inscriere_beta.gs Apps Script care primește înscrierile în beta într-un Google Sheet
+  design/                 primul design, deschis la culoare (arhivă, nu se modifică); din decembrie 2026 site-ul e în varianta închisă, din assets/css/site.css
+  src/                    paginile (doar conținutul) și _partials/ (head, header, footer, cta = îndemnul de la final)
+  assets/                 site.css, site.js, fontul local (Outfit), logo și imagini; img/app/ = capturi din aplicație, doar cu firme inventate
+  forms/inscriere_beta.gs vechiul Apps Script pentru înscrieri; nefolosit, înscrierea e în aplicație
   DE-COMPLETAT.md         generat la build: tot ce mai apare între [ ] pe site
-scripts/build_site.py     construiește site-ul în dist/site/ (are constantele DOMENIU, FIRMA, CUI, EMAIL, FORM_ENDPOINT, DEMO_URL)
+scripts/build_site.py     construiește site-ul în dist/site/ (are constantele DOMENIU, FIRMA, CUI, EMAIL, DEMO_URL, APP_URL și iconițele `{{ic:nume}}`)
 scripts/site_imagini.py   regenerează og-image.png și favicon-urile (Playwright)
 tests/site_smoke.py       test Playwright pentru site
 scripts/server_public.py  serverul de pe Railway, doar fișiere statice: ALLBOARD_SERVICIU=site (dist/site/) sau demo (demo-ul MVP la /); /healthz

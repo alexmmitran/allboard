@@ -26,24 +26,22 @@ def _font(nume):
 FONTURI = f'''
 @font-face{{font-family:Outfit;font-weight:500 700;src:url({_font('outfit-latin.woff2')})}}
 @font-face{{font-family:Outfit;font-weight:500 700;src:url({_font('outfit-latin-ext.woff2')});unicode-range:U+0100-02FF}}
-@font-face{{font-family:'DM Mono';font-weight:500;src:url({_font('dmmono-500-latin.woff2')})}}
-@font-face{{font-family:'DM Mono';font-weight:500;src:url({_font('dmmono-500-latin-ext.woff2')});unicode-range:U+0100-02FF}}
 '''
 
 OG = f'''<!doctype html><html><head><meta charset="utf-8"><style>{FONTURI}
-body{{margin:0;width:1200px;height:630px;background:#0E1B2C;color:#fff;
+body{{margin:0;width:1200px;height:630px;color:#fff;background:radial-gradient(60% 90% at 90% 0,rgba(47,91,234,.75),transparent 70%),radial-gradient(45% 70% at 0 100%,rgba(255,106,61,.45),transparent 70%),#05070f;
   display:flex;flex-direction:column;justify-content:space-between;padding:72px 80px;box-sizing:border-box}}
 .brand{{display:flex;align-items:center;gap:18px}}
 .brand svg{{width:64px;height:64px}}
 .brand span{{font-family:Outfit;font-weight:700;font-size:52px;letter-spacing:-.04em}}
-.eyebrow{{font-family:'DM Mono';font-size:22px;letter-spacing:.12em;text-transform:uppercase;color:#8FA8FF;margin:0 0 20px}}
-h1{{margin:0;font-family:Outfit;font-weight:700;font-size:68px;line-height:1.04;letter-spacing:-.03em;max-width:980px}}
+.eyebrow{{font-family:Outfit;font-weight:500;font-size:30px;color:#ff9a73;margin:0 0 20px}}
+h1{{margin:0;font-family:Outfit;font-weight:600;font-size:74px;line-height:1.06;letter-spacing:-.025em;max-width:980px}}
 .bar{{display:flex;gap:12px}}
 .bar i{{display:block;height:10px;border-radius:5px;background:#2F5BEA;width:220px}}
 .bar i:nth-child(2){{background:#FF6A3D;width:90px}}
 </style></head><body>
 <div class="brand">{SIMBOL_PE_INCHIS}<span>allboard</span></div>
-<div><p class="eyebrow">Beta privat · studiouri creative și evenimente</p>
+<div><p class="eyebrow">Pentru firmele din industria creativă</p>
 <h1>De la primul mesaj la bani încasați, într-un singur loc.</h1></div>
 <div class="bar"><i></i><i></i></div>
 </body></html>'''
