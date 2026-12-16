@@ -30,14 +30,17 @@ OUT = ROOT / 'dist' / 'site'
 # DOMENIU și DEMO_URL se pot schimba și din variabilele ALLBOARD_DOMENIU / ALLBOARD_DEMO_URL
 # (le folosește Dockerfile-ul pentru Railway, vezi docs/deploy-railway.md).
 DOMENIU = (os.environ.get('ALLBOARD_DOMENIU') or 'https://allboard.ro').rstrip('/')
-FIRMA = '[Allboard SRL]'
-CUI = '[CUI]'
+# firma care răspunde de Allboard (datele din ANAF, 16 decembrie 2026); de schimbat când există SRL-ul Allboard
+FIRMA = 'THE FILM CRU S.R.L.'
+CUI = '38721900'
+REGCOM = 'J2018000158357'
+SEDIU = 'Str. Cerbului nr. 56, bl. A, ap. 2, cam. 1, sat Giroc, comuna Giroc, județul Timiș, 307220'
 EMAIL = 'ro.allboard@gmail.com'
 DEMO_URL = os.environ.get('ALLBOARD_DEMO_URL', '')   # gol = butonul „Încearcă demo-ul” e ascuns
 # aplicația: butoanele de beta și de prețuri duc la înscrierea de acolo (contul așteaptă până îl activează Alex)
 APP_URL = (os.environ.get('ALLBOARD_APP_URL') or 'https://app.allboard.ro').rstrip('/')
 
-CONSTANTE = {'DOMENIU': DOMENIU, 'FIRMA': FIRMA, 'CUI': CUI, 'EMAIL': EMAIL,
+CONSTANTE = {'DOMENIU': DOMENIU, 'FIRMA': FIRMA, 'CUI': CUI, 'REGCOM': REGCOM, 'SEDIU': SEDIU, 'EMAIL': EMAIL,
              'DEMO_URL': DEMO_URL,
              'INSCRIERE': APP_URL + '/inregistrare', 'INTRA': APP_URL + '/intra'}
 
@@ -171,8 +174,8 @@ def de_completat(pagini):
                 'Le vezi și le activezi în panoul `/dashboard`.')
     rows.append('- **Butonul „Încearcă demo-ul”** (`DEMO_URL`): ' +
                 (f'`{DEMO_URL}`.' if DEMO_URL else '**ascuns**, până decizi dacă demo-ul devine public.'))
-    rows.append('- **Paginile legale** (`/confidentialitate/`, `/termeni/`): ciorne, marcate ca atare și '
-                'ascunse de motoarele de căutare (`noindex`). Nu se publică fără verificarea unui jurist.')
+    rows.append('- **Paginile legale** (`/confidentialitate/`, `/termeni/`): de verificat de un jurist. Până atunci sunt '
+                'ascunse de motoarele de căutare (`noindex`), iar termenii sunt marcați drept ciornă.')
     return '\n'.join(rows) + '\n'
 
 
