@@ -56,7 +56,7 @@ Versiunea online a aplicației: aceeași interfață ca pe laptop, dar datele st
 
 1. Pe Railway se pune temporar `ALLBOARD_SETUP=1`. Alex deschide `/configurare`, creează firma SpaceSheep și contul lui, **cu parola aleasă de el**.
 2. Se scoate `ALLBOARD_SETUP` (configurarea se închide oricum după prima firmă).
-3. La prima intrare, aplicația întreabă de unde vin datele: Alex alege `allboard-date.json` de pe laptopul studioului. Fișierul pleacă direct din browserul lui pe server; nu trece prin altă parte.
+3. Alex aduce datele din Setări → Date → „Datele de pe laptop”, alegând `allboard-date.json` de pe laptopul studioului. Secțiunea o vede doar adminul platformei; firmele noi intră direct în aplicație, cu date goale. Fișierul pleacă direct din browserul lui pe server; nu trece prin altă parte.
 4. Verificări: proiectele, clienții, facturile și echipa sunt toate acolo; un colaborator intră în portal cu parola veche; o rezervare de test ajunge în calendar.
 5. Versiunea locală rămâne pe laptop, ca rezervă, până decide Alex că cloud-ul e cel principal. **Nu se lucrează în paralel în ambele:** datele nu se sincronizează între ele.
 

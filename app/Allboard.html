@@ -1668,13 +1668,14 @@ async function boot(){
  <p id="bootErr" class="small" style="color:var(--rec)"></p></div>`;
 }
 async function serverBoot(info){
- FS.server=true;FS.cloud=!!info.cloud;FS.name=info.folder||'folderul Allboard';FS.person=info.person||'';
+ FS.server=true;FS.cloud=!!info.cloud;FS.name=info.folder||'folderul Allboard';FS.person=info.person||'';FS.platform=!!info.platform;
  try{if(info.hasData===false){const e=new Error('none');e.status=404;throw e}const d=await api('/api/data');if(d.app!=='cadru')throw new Error('Fișierul de date nu e de la Allboard');D=migrate(d);FS.status='saved';FS.lastSaved=Date.now();startApp();return}
- catch(e){if(e.status!==404){$('#boot').innerHTML=`<div class="boot-card"><h1>Nu pot citi datele</h1><p class="muted">${esc(e.message)}</p><p class="muted small">Verifică fișierul cadru-date.json din folderul ${esc(FS.name)}. Copiile zilnice sunt în backup/.</p></div>`;return}}
+ catch(e){if(e.status!==404){$('#boot').innerHTML=`<div class="boot-card"><h1>Nu pot citi datele</h1><p class="muted">${esc(e.message)}</p><p class="muted small">${FS.cloud?'Datele sunt în siguranță. Reîncarcă pagina peste un minut.':`Verifică fișierul cadru-date.json din folderul ${esc(FS.name)}. Copiile zilnice sunt în backup/.`}</p></div>`;return}}
+ // în cloud, o firmă nouă intră direct: n-a avut niciodată Allboard pe laptop
+ if(FS.cloud){D=migrate(freshFirm(FS.name,FS.person));await saveNow();startApp();return}
  $('#boot').innerHTML=`<div class="boot-card"><div class="brand">${AB_LOGO}</div>
- ${FS.cloud?`<h1>Bun venit în Allboard</h1><p class="muted">Firma <b>${esc(FS.name)}</b> nu are încă date în cloud.</p>
- <ol><li>Dacă ai lucrat deja în Allboard pe laptop, alege fișierul <span class="mono">${DATA_FILE}</span> din folderul Allboard de pe laptop. Îl încarc o singură dată; după asta lucrezi doar aici.</li><li>Altfel, începe cu date goale.</li></ol>`:`<h1>Prima pornire cu serverul</h1><p class="muted">De acum datele stau în fișierul <span class="mono">${DATA_FILE}</span> din folderul <b>${esc(FS.name)}</b>, lângă Allboard. Nu am găsit acolo date existente.</p>
- <ol><li>Dacă ai lucrat deja în Allboard, alege fișierul <span class="mono">${DATA_FILE}</span> din folderul folosit până acum.</li><li>Altfel, începe cu date goale.</li></ol>`}
+ <h1>Prima pornire cu serverul</h1><p class="muted">De acum datele stau în fișierul <span class="mono">${DATA_FILE}</span> din folderul <b>${esc(FS.name)}</b>, lângă Allboard. Nu am găsit acolo date existente.</p>
+ <ol><li>Dacă ai lucrat deja în Allboard, alege fișierul <span class="mono">${DATA_FILE}</span> din folderul folosit până acum.</li><li>Altfel, începe cu date goale.</li></ol>
  <div class="actions"><button class="btn primary lg" data-a="server-import">${ic('folder')}Alege ${DATA_FILE}</button><button class="btn ghost" data-a="server-fresh">Începe de la zero</button></div>
  <p id="bootErr" class="small" style="color:var(--rec)"></p></div>`;
 }
@@ -2405,7 +2406,7 @@ function vSetari(){
   <section class="panel"><h2>Import și export</h2>
    <div class="actions"><button class="btn" data-a="export-json">${ic('download')}Descarcă o copie (JSON)</button><button class="btn" data-a="import-csv">Importă clienți din CSV</button></div>
    <p class="note">CSV-ul se salvează din Excel cu „Save As → CSV”. Coloane recunoscute: Firmă, Contact, Email, Telefon, Oraș, Valoare, Serviciu, Note.</p></section>
-  ${FS.cloud?`<section class="panel"><h2>Datele de pe laptop</h2>
+  ${FS.platform?`<section class="panel"><h2>Datele de pe laptop</h2>
    <p class="muted small">Dacă ai lucrat în Allboard pe laptop, adu aici fișierul <span class="mono">${DATA_FILE}</span> din folderul Allboard. Înlocuiește tot ce e acum în cloud: clienți, proiecte, echipă, programări, facturi. Ce e acum în cloud rămâne în copia de siguranță de azi.</p>
    <div class="actions"><button class="btn ${UI.replArmed?'danger armed':''}" data-a="cloud-replace">${UI.replArmed?'Confirmă: înlocuiește datele din cloud':`${ic('folder')}Înlocuiește cu ${DATA_FILE}`}</button>${UI.replArmed?'<button class="btn ghost" data-a="cloud-replace-no">Anulează</button>':''}</div></section>`:''}
   <section class="panel"><h2>Statistici</h2><dl class="kv"><dt>Clienți</dt><dd>${D.deals.length}</dd><dt>Proiecte</dt><dd>${D.projects.length}</dd><dt>Programări</dt><dd>${D.events.length}</dd><dt>Contracte</dt><dd>${D.contracts.length}</dd><dt>Emailuri</dt><dd>${D.emails.length}</dd><dt>Creat</dt><dd>${D.created?fmtStamp(D.created):'—'}</dd></dl></section>`;
@@ -2993,7 +2994,7 @@ const A={
  'rate-new':()=>{D.rates=D.rates||[];D.rates.push({id:'t'+uid(),name:'Tip nou',price:0});save();render()},
  'rate-del':ds=>{const used=D.projects.some(p=>p.deliverables.some(x=>x.vtype===ds.id))||(D.retainers||[]).some(r=>r.items.some(x=>x.vtype===ds.id));const b=document.querySelector(`[data-a="rate-del"][data-id="${ds.id}"]`);if(used&&!b.dataset.armed){b.dataset.armed='1';b.style.color='var(--rec)';toast('Tipul e folosit la livrabile',['Apasă din nou ca să-l ștergi. Livrabilele rămân fără tip.']);return}D.rates=D.rates.filter(r=>r.id!==ds.id);save();render()},
  'server-import':()=>{UI.fileMode='server-import';$('#fileIn').click()},
- 'server-fresh':()=>{D=migrate(FS.cloud?freshFirm(FS.name,FS.person):freshData());saveNow().then(startApp)},
+ 'server-fresh':()=>{D=migrate(freshData());saveNow().then(startApp)},
  'new-deal':ds=>{UI.modal={kind:'deal',type:ds&&ds.type||'proiect'};renderModal()},
  'crm-tab':ds=>{UI.crmTab=ds.tab;render()},
  'crm-type':ds=>{UI.crmType=ds.f;render()},
@@ -3396,7 +3397,7 @@ document.addEventListener('change',e=>{
    if(UI.fileMode==='csv')importCSV(r.result);
    else if(UI.fileMode==='gear-csv'){UI.fileMode='';importGearCSV(r.result)}
    else if(UI.fileMode==='cloud-replace'){UI.fileMode='';try{const d=JSON.parse(r.result);if(d.app!=='cadru')throw new Error('nu e un fișier Allboard');cloudReplace(migrate(d))}catch(err){toast('Fișierul nu a putut fi deschis',[err.message])}}
-   else if(UI.fileMode==='server-import'){try{const d=JSON.parse(r.result);if(d.app!=='cadru')throw new Error('nu e un fișier Allboard');D=migrate(d);saveNow().then(()=>{startApp();toast('Date importate',[FS.cloud?'De acum se salvează în cloud':'De acum se salvează lângă Allboard, pe laptop'])})}catch(err){bootError('Fișierul nu a putut fi deschis: '+err.message)}}
+   else if(UI.fileMode==='server-import'){try{const d=JSON.parse(r.result);if(d.app!=='cadru')throw new Error('nu e un fișier Allboard');D=migrate(d);saveNow().then(()=>{startApp();toast('Date importate',['De acum se salvează lângă Allboard, pe laptop'])})}catch(err){bootError('Fișierul nu a putut fi deschis: '+err.message)}}
    else{try{const d=JSON.parse(r.result);if(d.app!=='cadru')throw new Error('nu e un fișier Allboard');D=migrate(d);FS.status='mem';startApp();toast('Date încărcate',['Lucrezi fără folder: descarcă o copie înainte să închizi'])}catch(err){toast('Fișierul nu a putut fi deschis',[err.message])}}
   };r.readAsText(f);return}
  if(!D)return;

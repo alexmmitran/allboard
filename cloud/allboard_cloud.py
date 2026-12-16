@@ -40,7 +40,7 @@ sys.path.insert(0, HERE)
 import client_portal as cp  # noqa: E402  (regulile portalului de clienți)
 import client_mail as cm  # noqa: E402  (emailurile cu noutăți)
 
-BUILD = "cloud-2026-12-16-1"
+BUILD = "cloud-2026-12-16-2"
 PORT = int(os.environ.get("PORT", "8080"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 DB_URL = os.environ.get("DATABASE_URL") or ("sqlite:///" + os.path.join(HERE, "allboard-cloud.db"))
@@ -1543,7 +1543,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with db.tx() as c:
                 has = bool(c.one("SELECT 1 FROM docs WHERE tenant_id = ? AND name = 'data'", (tid,)))
             return self.send_json(200, {"ok": True, "app": "allboard", "build": BUILD, "mode": "server", "cloud": True,
-                                        "folder": a["name"], "user": a["email"], "person": a["person"], "hasData": has})
+                                        "folder": a["name"], "user": a["email"], "person": a["person"], "platform": a["platform"], "hasData": has})
         if path == "/api/data":
             with db.tx() as c:
                 d, _, ev = doc_get(c, tid, "data")

@@ -670,7 +670,19 @@ def test_browser_accounts(tmp):
                 gp.check("#a")
                 gp.click("#b")
                 gp.wait_for_url(BASE + "/")
-                check(gp.locator("html[data-cloud='1'], body[data-cloud='1'], [data-cloud='1']").count() > 0, "browser invitații: invitatul ajunge direct în aplicație")
+                gp.wait_for_selector("#app:not([hidden])")
+                gp.wait_for_function("FS.status==='saved'")
+                check("Zoe" in gp.inner_text("#main h1") and "laptop" not in gp.inner_text("body").lower() and gp.evaluate("document.documentElement.scrollWidth<=innerWidth"),
+                      "browser invitații: invitatul ajunge direct în aplicație, fără întrebări despre laptop")
+                gp.screenshot(path=os.path.join(shots, f"cloud-prima-intrare-telefon{sfx}.png"))
+                gp.evaluate("D.studio.telefon='0722';saveNow()")
+                gp.wait_for_function("FS.status==='saved'")
+                gp.reload()
+                gp.wait_for_selector("#app:not([hidden])")
+                check(gp.evaluate("D.studio.telefon") == "0722" and gp.evaluate("D.studio.nume").startswith("Zeta Foto"), "browser invitații: la a doua intrare, datele sunt la loc")
+                gp.evaluate("UI.setTab='date';go('setari')")
+                check(gp.locator("[data-a=export-json]").count() == 1 and gp.locator("[data-a=cloud-replace]").count() == 0 and "laptop" not in gp.inner_text("#main").lower(),
+                      "browser invitații: nici în Setări → Date nu apare importul de pe laptop")
                 gx.close()
                 card.locator("button[data-a=beta]").click()
                 pg.wait_for_function(f"[...document.querySelectorAll('article.acc')].some(a=>a.querySelector('.slug').textContent==='{slug}'&&a.querySelector('.b-beta'))")
@@ -876,8 +888,6 @@ def test_modules(tmp):
             pg.fill("#e", login["email"])
             pg.fill("#p", login["parola"])
             pg.click("#b")
-            pg.wait_for_selector("[data-a=server-fresh]")
-            pg.click("[data-a=server-fresh]")
             pg.wait_for_selector("#app:not([hidden])")
             pg.evaluate("""(auth)=>{const t=today();
               D.locations=['Timișoara'];D.team.push({id:'vlad',name:'Vlad',role:'',loc:'Timișoara',cap:40});D=migrate(D);
@@ -1278,7 +1288,6 @@ def test_client_browser(tmp):
             pg.fill("#e", login["email"])
             pg.fill("#p", login["parola"])
             pg.click("#b")
-            pg.click("[data-a=server-fresh]")
             pg.wait_for_selector("#app:not([hidden])")
             pg.evaluate("""()=>{const t=today();D.locations=['Cluj-Napoca'];
               D.deals.push({id:'d1',company:'Cafea Bună',contact:'Ioana Rus',email:'ioana@cafea.ro',phone:'0722111222',city:'Cluj-Napoca',value:9000,service:'Film',deliverables:[],deadline:'',source:'',notes:'',stage:'castigat',stageAt:t,timeline:[]});
@@ -1433,7 +1442,7 @@ def test_client_browser(tmp):
 
 def test_browser(tmp):
     db_path = os.path.join(tmp, "browser.db")
-    srv = start(db_path)
+    srv = start(db_path, extra={"ALLBOARD_PLATFORM_ADMINS": "ana@test.ro"})  # doar adminul platformei vede importul de pe laptop
     errs = []
     try:
         with sync_playwright() as pw:
@@ -1451,10 +1460,8 @@ def test_browser(tmp):
             pg.fill("#p", "parola-de-test-1")
             pg.fill("#q", "parola-de-test-1")
             pg.click("#b")
-            pg.wait_for_selector("[data-a=server-fresh]")
-            check("Bun venit în Allboard" in pg.inner_text("#boot"), "browser: prima intrare propune importul din laptop")
-            pg.click("[data-a=server-fresh]")
             pg.wait_for_selector("#app:not([hidden])")
+            check(pg.locator("[data-a=server-import],[data-a=server-fresh]").count() == 0, "browser: prima intrare deschide direct aplicația, fără fișierul de pe laptop")
             pg.wait_for_function("FS.status==='saved'")
             fresh = pg.evaluate("D")
             check(not re.search(r"spacesheep|vlad|bogdan|mădălin", json.dumps(fresh, ensure_ascii=False), re.I), "firmă nouă: nimic din datele SpaceSheep")
