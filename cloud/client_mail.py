@@ -116,6 +116,29 @@ def compose(view, news, portal_url, off_url):
     return {"subject": _line(subject, 180), "text": "\n".join(text), "html": page}
 
 
+def invite(link, firma, last_day, until=""):
+    """Invitația în beta, trimisă din panoul platformei: subiectul și textul, simplu și HTML."""
+    e = lambda v: html.escape(v, quote=True)
+    firma = _line(firma, 120)
+    what = ("Te invităm în beta-ul Allboard" + (f", pentru {firma}" if firma else "") +
+            ". Allboard leagă clienții, contractele, proiectele, echipa și facturile firmei într-un singur loc.")
+    how = ("Accesul e deja aprobat: îți faci contul din linkul de mai jos și intri direct. E gratuit, fără card" +
+           (f", până pe {until}" if until else ", pe toată durata beta-ului") + ".")
+    valid = f"Linkul merge o singură dată și e valabil până pe {last_day}."
+    foot = "Ai primit acest email pentru că echipa Allboard te-a invitat. Dacă nu îl așteptai, îl poți ignora."
+    text = "\n".join(["Bună!", "", what, "", how, "", f"Creează contul: {link}", "", valid, "", "--", foot])
+    page = (
+        '<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>'
+        '<body style="margin:0;padding:24px 12px;background:#eef1f8;font:16px/1.5 -apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Arial,sans-serif;color:#101a2e">'
+        '<div style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #dbe1ee;border-radius:14px;padding:28px 24px">'
+        '<p style="margin:0 0 14px;font-size:14px;color:#5b6478">Allboard</p><p style="margin:0;font-size:20px;font-weight:700">Ai o invitație în beta</p>'
+        f'<p style="margin:12px 0 0">{e(what)}</p><p style="margin:12px 0 0">{e(how)}</p>'
+        f'<p style="margin:24px 0 0"><a href="{e(link)}" style="display:inline-block;background:#2b59ea;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 20px;border-radius:10px">Creează contul</a></p>'
+        f'<p style="margin:18px 0 0;font-size:14px;color:#5b6478">{e(valid)}</p></div>'
+        f'<p style="max-width:520px;margin:16px auto 0;font-size:12px;color:#5b6478;text-align:center">{e(foot)}</p></body></html>')
+    return {"subject": "Invitație în beta Allboard", "text": text, "html": page}
+
+
 def sender_name(view):
     """Numele expeditorului: firma, cu „prin Allboard”, ca să fie clar cine trimite."""
     n = re.sub(r"[<>\",;:\\@\[\]()]+", " ", _line(view["studio"].get("nume"), 60))

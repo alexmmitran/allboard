@@ -40,7 +40,7 @@ sys.path.insert(0, HERE)
 import client_portal as cp  # noqa: E402  (regulile portalului de clienți)
 import client_mail as cm  # noqa: E402  (emailurile cu noutăți)
 
-BUILD = "cloud-2026-12-15-4"
+BUILD = "cloud-2026-12-16-1"
 PORT = int(os.environ.get("PORT", "8080"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 DB_URL = os.environ.get("DATABASE_URL") or ("sqlite:///" + os.path.join(HERE, "allboard-cloud.db"))
@@ -80,6 +80,7 @@ RESERVED_SLUGS = {"api", "app", "admin", "book", "team", "demo", "www", "mail", 
                   "inregistrare", "platforma", "dashboard", "healthz", "static", "assets", "allboard", "rezerva", "portal", "suport",
                   "client", "clienti"}
 SESSION_DAYS = 14
+INVITE_DAYS = 14  # cât e valabil linkul unei invitații
 BACKUP_DAYS = 30
 PW_ITER = 310000
 PW_MIN = 12
@@ -182,6 +183,11 @@ SCHEMA = [
         tenant_id TEXT NOT NULL REFERENCES tenants(id), acc TEXT NOT NULL, due BIGINT NOT NULL DEFAULT 0,
         first BIGINT NOT NULL DEFAULT 0, upto TEXT NOT NULL DEFAULT '', tries INTEGER NOT NULL DEFAULT 0,
         token TEXT UNIQUE NOT NULL, PRIMARY KEY (tenant_id, acc))""",
+    # invitațiile date din /dashboard: un link de o singură folosire, care dă direct acces beta. used/revoked/sent = momentul sau 0
+    """CREATE TABLE IF NOT EXISTS invites (
+        id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, email TEXT NOT NULL DEFAULT '', firma TEXT NOT NULL DEFAULT '',
+        plan TEXT NOT NULL DEFAULT 'echipa', until TEXT NOT NULL DEFAULT '', created BIGINT NOT NULL, exp BIGINT NOT NULL,
+        used BIGINT NOT NULL DEFAULT 0, tenant_id TEXT NOT NULL DEFAULT '', revoked BIGINT NOT NULL DEFAULT 0, sent BIGINT NOT NULL DEFAULT 0)""",
     """CREATE TABLE IF NOT EXISTS audit (
         ts BIGINT NOT NULL, tenant_id TEXT NOT NULL DEFAULT '', who TEXT NOT NULL DEFAULT '',
         action TEXT NOT NULL, ip TEXT NOT NULL DEFAULT '')""",
@@ -196,10 +202,12 @@ def init_db(url=None):
     with db.tx() as c:
         for s in SCHEMA:
             c.run(s)
-        # firmele de dinainte de abonamente (SpaceSheep) primesc beta, ca să nu rămână pe dinafară
-        c.run("INSERT INTO accounts (tenant_id, plan, status, until, info, note, created, updated) "
-              "SELECT id, 'agentie', 'beta', '', '{}', 'Cont existent înainte de abonamente', created, ? FROM tenants "
-              "WHERE id NOT IN (SELECT tenant_id FROM accounts) ON CONFLICT (tenant_id) DO NOTHING", (now_s(),))
+        # firmele de dinainte de abonamente (SpaceSheep) primesc beta, ca să nu rămână pe dinafară. Doar o dată, cât timp
+        # nu există niciun cont: după aceea, o firmă fără rând în accounts așteaptă aprobarea, ca oricare alta
+        if not c.one("SELECT 1 FROM accounts"):
+            c.run("INSERT INTO accounts (tenant_id, plan, status, until, info, note, created, updated) "
+                  "SELECT id, 'agentie', 'beta', '', '{}', 'Cont existent înainte de abonamente', created, ? FROM tenants "
+                  "WHERE true ON CONFLICT (tenant_id) DO NOTHING", (now_s(),))
     return db
 
 
@@ -282,6 +290,29 @@ def account_get(c, tid):
     return {"plan": r[0], "status": r[1], "until": r[2], "ok": ok, "state": state}
 
 
+INVITE_COLS = "id, token, email, firma, plan, until, created, exp, used, tenant_id, revoked, sent"
+
+
+def invite_row(r):
+    """Invitația ca dicționar, cu starea ei: deschisa | folosita | anulata | expirata."""
+    v = dict(zip(INVITE_COLS.split(", "), r))
+    v["state"] = ("folosita" if v["used"] else "anulata" if v["revoked"] else
+                  "expirata" if v["exp"] < now_s() or (v["until"] and v["until"] < today_ro().isoformat()) else "deschisa")
+    return v
+
+
+def invite_open(c, token):
+    """Invitația de la acest link, doar dacă mai poate fi folosită."""
+    r = c.one(f"SELECT {INVITE_COLS} FROM invites WHERE token = ?", (token,)) if token and len(token) <= 100 else None
+    v = invite_row(r) if r else None
+    return v if v and v["state"] == "deschisa" else None
+
+
+def invite_claim(c, v, tid):
+    """O folosește, o singură dată: False dacă altcineva a fost mai rapid sau a fost anulată între timp."""
+    return c.run("UPDATE invites SET used = ?, tenant_id = ? WHERE id = ? AND used = 0 AND revoked = 0", (now_s(), tid, v["id"])).rowcount == 1
+
+
 def valid_day(v):
     try:
         return dt.date.fromisoformat(v).isoformat() == v
@@ -325,6 +356,10 @@ def selftest():
                   (tid, "echipa", "asteapta", "", json.dumps({"x": "ă"}), "", now_s(), now_s()))
             c.run("UPDATE accounts SET status = ?, until = ?, updated = ? WHERE tenant_id = ?", ("platit", "2099-01-01", now_s(), tid))
             assert account_get(c, tid)["ok"] and json.loads(c.one("SELECT info FROM accounts WHERE tenant_id = ?", (tid,))[0])["x"] == "ă"
+            c.run("INSERT INTO invites (id, token, email, firma, plan, until, created, exp) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                  (tid, tid, "", "ă", "echipa", "", now_s(), now_s() + 60))
+            inv = invite_open(c, tid)
+            assert inv["firma"] == "ă" and invite_claim(c, inv, tid) and not invite_claim(c, inv, tid) and not invite_open(c, tid)
             rows = c.all("SELECT t.id, a.status, (SELECT MAX(ts) FROM audit WHERE tenant_id = t.id) FROM tenants t "
                          "LEFT JOIN accounts a ON a.tenant_id = t.id WHERE t.id = ?", (tid,))
             assert rows[0][1] == "platit"
@@ -636,14 +671,14 @@ textarea{min-height:76px;resize:vertical}fieldset{border:0;padding:0;margin:16px
 
 SIGNUP_PAGE = """<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>Creează contul · Allboard</title><style>""" + SIGNUP_CSS + """</style></head><body>
-<form class="card wide" id="f" novalidate><div class="brand">""" + MARCA + """</div><h1>Creează contul firmei</h1>
-<p>Alegi pachetul și ne spui câteva lucruri despre firmă. Activăm contul noi, după o discuție scurtă; până atunci, contul așteaptă.</p>
-<fieldset><legend>Pachetul</legend><div class="plans">
+<form class="card wide" id="f" novalidate><div class="brand">""" + MARCA + """</div><h1 id="h">Creează contul firmei</h1>
+<p id="i">Alegi pachetul și ne spui câteva lucruri despre firmă. Fiecare cont e aprobat personal de noi, după o discuție scurtă; până atunci, aplicația nu se deschide.</p>
+<fieldset id="fp"><legend>Pachetul</legend><div class="plans">
 <label class="plan"><input type="radio" name="pachet" value="start"><b>Start</b><span>29 € / lună · până la 3 oameni</span></label>
 <label class="plan"><input type="radio" name="pachet" value="echipa" checked><b>Echipă</b><span>59 € / lună · până la 10 oameni</span></label>
 <label class="plan"><input type="radio" name="pachet" value="agentie"><b>Agenție</b><span>119 € / lună · peste 10 oameni</span></label>
 </div><div class="hint">Prețuri pe lună, fără TVA. Poți schimba pachetul oricând.</div></fieldset>
-<fieldset><legend>Cum vrei să începi</legend><div class="opts">
+<fieldset id="fm"><legend>Cum vrei să începi</legend><div class="opts">
 <label class="chk"><input type="radio" name="mod" value="beta" checked> În beta, gratuit (locuri limitate)</label>
 <label class="chk"><input type="radio" name="mod" value="platit"> Cu abonament plătit, de acum</label></div></fieldset>
 <label for="n">Numele firmei</label><input id="n" required maxlength="120" autocomplete="organization">
@@ -667,10 +702,14 @@ SIGNUP_PAGE = """<!doctype html><html lang="ro"><head><meta charset="utf-8"><met
 <script>
 const $=i=>document.getElementById(i);let touched=false;
 const slug=v=>v.normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40);
-const pk=new URLSearchParams(location.search).get('pachet');const pr=document.querySelector(`input[name=pachet][value="${pk}"]`);if(pr)pr.checked=true;
+const INV=__INV__;const pk=new URLSearchParams(location.search).get('pachet');const pr=document.querySelector(`input[name=pachet][value="${pk}"]`);if(pr)pr.checked=true;
 if(new URLSearchParams(location.search).get('mod')==='platit')document.querySelector('input[name=mod][value=platit]').checked=true;
 $('n').addEventListener('input',()=>{if(!touched){$('s').value=slug($('n').value);$('sv').textContent=$('s').value||'firma'}});
 $('s').addEventListener('input',()=>{touched=true;$('s').value=$('s').value.toLowerCase();$('sv').textContent=$('s').value||'firma'});
+if(INV){$('h').textContent='Ai o invitație în beta Allboard';
+$('i').textContent=`Accesul e deja aprobat: îți faci contul și intri direct în aplicație. Beta-ul e gratuit, fără card. Pachetul tău: ${INV.pachet}${INV.until?`, cu acces până pe ${INV.until}`:''}.`;
+$('fp').hidden=$('fm').hidden=true;if(INV.email){$('e').value=INV.email;$('e').readOnly=true}
+if(INV.firma){$('n').value=INV.firma;$('n').dispatchEvent(new Event('input'))}}
 $('f').addEventListener('submit',async ev=>{ev.preventDefault();const x=$('x');x.textContent='';
 const miss=[['n','numele firmei'],['s','adresa firmei'],['u','numele tău'],['e','emailul'],['p','parola']].find(([i])=>!$(i).value.trim());
 if(miss){x.textContent='Completează '+miss[1]+'.';$(miss[0]).focus();return}
@@ -680,9 +719,23 @@ if(!$('a').checked){x.textContent='Ca să creezi contul, bifează acordul cu ter
 $('b').disabled=true;try{const r=await fetch('/api/inregistrare',{method:'POST',headers:{'Content-Type':'application/json','X-Cadru':'1'},body:JSON.stringify({
 pachet:document.querySelector('input[name=pachet]:checked').value,mod:document.querySelector('input[name=mod]:checked').value,
 firma:$('n').value,slug:$('s').value,nume:$('u').value,telefon:$('t').value,email:$('e').value,parola:$('p').value,
-domeniu:$('d').value,oameni:$('o').value,unelte:[...document.querySelectorAll('#tools input:checked')].map(i=>i.value),problema:$('m').value,acord:$('a').checked,website:$('w').value})});
+domeniu:$('d').value,oameni:$('o').value,unelte:[...document.querySelectorAll('#tools input:checked')].map(i=>i.value),problema:$('m').value,acord:$('a').checked,website:$('w').value,invitatie:INV?INV.token:''})});
 const j=await r.json().catch(()=>({}));if(r.ok){location.replace('/');return}x.textContent=j.error||'Nu am putut crea contul.'}catch(e){x.textContent='Nu există conexiune. Încearcă din nou.'}$('b').disabled=false});
 </script></body></html>"""
+
+
+def signup_page(inv=None):
+    """Pagina de înscriere; cu o invitație valabilă, pachetul și emailul vin din ea."""
+    v = {"token": inv["token"], "email": inv["email"], "firma": inv["firma"], "pachet": PLANS[inv["plan"]][0],
+         "until": ".".join(reversed(inv["until"].split("-")))} if inv else None
+    return SIGNUP_PAGE.replace("__SITE__", SITE_URL).replace("__INV__", json.dumps(v, ensure_ascii=False).replace("<", "\\u003c"))
+
+
+INVITE_OFF_PAGE = """<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Invitația nu mai e valabilă · Allboard</title><style>""" + FORM_CSS + """</style></head><body>
+<main class="card"><div class="brand">""" + MARCA + """</div><h1>Invitația nu mai e valabilă</h1>
+<p>Linkul a fost deja folosit, a expirat sau a fost anulat. Dacă ți-ai făcut contul cu el, <a href="/intra">intră în cont</a>.</p>
+<p>Altfel, cere-ne o invitație nouă sau <a href="/inregistrare">trimite o cerere de acces</a>.</p></main></body></html>"""
 
 
 def wait_page(a):
@@ -731,12 +784,23 @@ main{max-width:1140px;margin:0 auto;padding:24px 20px 60px}
 .acts button,.acts select,.acts input{font-size:14px;padding:8px 13px;min-height:38px}.acts button{font-family:inherit;border-radius:99px;border:1px solid var(--line2);background:var(--sf2);color:var(--fg);cursor:pointer;font-weight:500}.acts button:hover{border-color:var(--fg)}
 .acts .pri{background:var(--cta) border-box;border-color:transparent;color:var(--pe-cta);font-weight:600}.acts .ok{background:#5bc27f;border-color:#5bc27f;color:#04140b;font-weight:600}.acts .warn{color:var(--rau)}
 .acts .grp{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.note{width:100%;margin-top:4px;display:flex;gap:6px}.note input{flex:1;min-width:0}
+.inv{background:var(--sf);border:1px solid var(--line);border-radius:18px;padding:18px 20px;margin-top:20px}.inv h2{font-size:20px;font-weight:600;letter-spacing:-.01em;margin:0}.inv>p{margin:4px 0 0;color:var(--mut)}
+.inv form{display:grid;grid-template-columns:1.4fr 1.2fr .8fr 1fr;gap:10px 12px;margin-top:14px}.inv label{font-size:14px;min-width:0}.inv form input:not([type=checkbox]),.inv form select{display:block;width:100%;margin-top:4px;padding:9px 12px;min-height:42px}
+.inv .foot{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}.inv .foot label{display:flex;gap:8px;align-items:center}.inv [hidden]{display:none!important}.inv .acts{border:0;padding:0;margin:0}
+.ir{border-top:1px solid var(--line);padding:14px 0}.ir:last-child{padding-bottom:0}#io{margin-top:16px}.ir .more{margin:4px 0 0}.ir .lnk{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.ir .lnk input{flex:1 1 220px;min-width:0;font-size:14px;padding:8px 12px;color:var(--mut)}
+.inv details{margin-top:14px}.inv summary{cursor:pointer;color:var(--mut)}.b-deschisa{background:#17265e;color:#a9bdff}.b-folosita{background:#0e2d22;color:#6ed092}
 .empty{padding:40px;text-align:center;color:var(--mut)}.err{color:var(--rau);margin:10px 0}.err:empty{margin:0}.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--fg);color:#0b1020;padding:10px 18px;border-radius:99px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none}.toast.on{opacity:1}
-@media (max-width:900px){.kpis{grid-template-columns:repeat(3,1fr)}.meta{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:520px){main{padding:14px 12px 40px}header{padding:10px 14px}header>span{display:none}.kpis{grid-template-columns:repeat(2,1fr)}#q{margin-left:0;width:100%;min-width:0}.acc{padding:16px}}
+@media (max-width:900px){.kpis{grid-template-columns:repeat(3,1fr)}.inv form{grid-template-columns:1fr 1fr}.meta{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:520px){main{padding:14px 12px 40px}header{padding:10px 14px}header>span{display:none}.kpis{grid-template-columns:repeat(2,1fr)}#q{margin-left:0;width:100%;min-width:0}.acc,.inv{padding:16px}.inv form{grid-template-columns:1fr}}
 </style></head><body>
 <header><div class="brand">__MARCA__</div><span>Dashboard</span><nav><a href="/">Aplicația</a><a href="/iesi">Ieși</a></nav></header>
 <main><div class="kpis" id="k"></div>
+<section class="inv" aria-labelledby="ih"><h2 id="ih">Invită o firmă în beta</h2><p>Cine primește linkul își face contul și intră direct, fără cerere și fără să mai aprobi. Linkul merge o singură dată<span id="iz"></span>.</p>
+<form id="if" novalidate><label>Email (opțional)<input id="ie" type="email" maxlength="254" autocomplete="off" placeholder="nume@firma.ro"></label>
+<label>Firma (opțional)<input id="in" maxlength="120" autocomplete="off"></label><label>Pachet<select id="ip"></select></label>
+<label>Acces până pe (opțional)<input id="iu" type="date"></label>
+<div class="foot acts"><label id="itl" hidden><input type="checkbox" id="it"> Trimite-i și pe email</label><button class="pri" id="ib">Creează invitația</button></div></form>
+<div class="err" id="ix" role="alert"></div><div id="io"></div></section>
 <div class="bar"><div class="tabs" id="tabs"></div><input id="q" type="search" placeholder="Caută firmă, nume, email" aria-label="Caută"></div>
 <div class="err" id="err" role="alert"></div><div class="list" id="list"><div class="empty">Se încarcă…</div></div></main>
 <div class="toast" id="toast" role="status"></div>
@@ -749,7 +813,9 @@ const plus=(n,unit)=>{const d=new Date(S.today+'T12:00:00');unit==='m'?d.setMont
 const soon=r=>r.ok&&r.until&&r.until<=plus(7,'d');
 function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('on'),2200)}
 async function load(){try{const r=await fetch('/api/dashboard/conturi',{headers:{'X-Cadru':'1'},cache:'no-store'});if(r.status===401||r.status===404){location.href='/intra';return}
-const j=await r.json();Object.assign(S,j);$('err').textContent='';render()}catch(e){$('err').textContent='Nu am putut încărca lista. Reîncarcă pagina.'}}
+const j=await r.json();Object.assign(S,j);$('err').textContent='';
+$('ip').innerHTML=Object.entries(S.plans).map(([k,v])=>`<option value="${k}" ${k==='echipa'?'selected':''}>${esc(v[0])}</option>`).join('');
+$('iu').min=S.today;$('itl').hidden=!S.mail;$('iz').textContent=` și e valabil ${S.inviteDays} zile`;invites();render()}catch(e){$('err').textContent='Nu am putut încărca lista. Reîncarcă pagina.'}}
 function render(){const R=S.rows,cnt=f=>R.filter(f).length,mrr=R.filter(r=>r.state==='platit').reduce((a,r)=>a+(S.plans[r.plan]?.[1]||0),0);
 $('k').innerHTML=[['Conturi',R.length],['Așteaptă',cnt(r=>r.state==='asteapta')],['Beta',cnt(r=>r.state==='beta')],['Plătite',cnt(r=>r.state==='platit')],['Expiră în 7 zile',cnt(soon)],['Venit lunar',mrr+' €']]
 .map(([a,b])=>`<div class="kpi"><small>${a}</small><b>${b}</b></div>`).join('');
@@ -761,7 +827,7 @@ function card(r){const i=r.info||{},pl=S.plans[r.plan]||['—',0],tools=(i.unelt
 const until=r.until?(r.state==='beta'?'Beta până pe ':r.state==='expirat'?'A expirat pe ':'Plătit până pe ')+day(r.until):(r.status==='beta'?'Beta fără termen':'');
 return `<article class="acc" data-id="${esc(r.id)}"><div class="top"><h2>${esc(r.name)}</h2><span class="slug">${esc(r.slug)}</span>
 <span class="badge b-${r.state}">${esc(S.states[r.state]||r.state)}</span>${soon(r)?'<span class="badge b-asteapta">Expiră curând</span>':''}</div>
-<div class="meta"><div><small>Pachet</small>${esc(pl[0])} · ${pl[1]} €/lună</div><div><small>Vrea să înceapă</small>${i.mod==='platit'?'Cu abonament plătit':i.mod==='beta'?'În beta, gratuit':'—'}</div>
+<div class="meta"><div><small>Pachet</small>${esc(pl[0])} · ${pl[1]} €/lună</div><div><small>Vrea să înceapă</small>${i.invitat?'Invitat de tine în beta':i.mod==='platit'?'Cu abonament plătit':i.mod==='beta'?'În beta, gratuit':'—'}</div>
 <div><small>Acces</small>${esc(until||'—')}</div><div><small>Înscris</small>${ts(r.created)}</div>
 <div><small>Contact</small>${esc(r.owner||'—')}</div><div><small>Email</small>${r.email?`<a href="mailto:${esc(r.email)}">${esc(r.email)}</a>`:'—'}</div>
 <div><small>Telefon</small>${i.telefon?`<a href="tel:${esc(i.telefon)}">${esc(i.telefon)}</a>`:'—'}</div><div><small>Ultima activitate</small>${ts(r.last)}</div></div>
@@ -772,6 +838,22 @@ ${i.domeniu||i.oameni||tools||i.problema?`<div class="more">${[i.domeniu,i.oamen
 <div class="grp"><select data-a="plan" aria-label="Pachet">${Object.entries(S.plans).map(([k,v])=>`<option value="${k}" ${k===r.plan?'selected':''}>${esc(v[0])}</option>`).join('')}</select>
 ${r.status==='suspendat'?'':'<button class="warn" data-a="suspenda">Suspendă</button>'}</div>
 <div class="note"><input value="${esc(r.note)}" maxlength="2000" placeholder="Notă (doar pentru tine)" aria-label="Notă"><button data-a="nota">Salvează nota</button></div></div></article>`}
+const IST={deschisa:'Deschisă',folosita:'Folosită',anulata:'Anulată',expirata:'Expirată'};
+function invite(v){const open=v.state==='deschisa';
+const d=[S.plans[v.plan]?.[0],v.until?'acces până pe '+day(v.until):'acces fără termen','creată pe '+ts(v.created),open&&'link valabil până pe '+ts(v.exp),v.sent&&'trimisă pe email pe '+ts(v.sent),v.cont&&'cont: '+v.cont].filter(Boolean);
+return `<div class="ir" data-id="${esc(v.id)}"><div class="top"><b>${esc(v.firma||v.email||'Oricine are linkul')}</b>${v.firma&&v.email?`<span class="slug">${esc(v.email)}</span>`:''}<span class="badge b-${v.state}">${IST[v.state]}</span></div>
+<div class="more">${d.map(esc).join(' · ')}</div>${open?`<div class="lnk acts"><input readonly value="${esc(v.link)}" aria-label="Linkul invitației"><button class="pri" data-i="copiaza">Copiază linkul</button>
+${S.mail&&v.email?`<button data-i="trimite">${v.sent?'Trimite din nou':'Trimite pe email'}</button>`:''}<button class="warn" data-i="anuleaza">Anulează</button></div>`:''}</div>`}
+function invites(){const L=S.invites||[],o=L.filter(v=>v.state==='deschisa'),x=L.filter(v=>v.state!=='deschisa'),was=$('io').querySelector('details')?.open;
+$('io').innerHTML=o.map(invite).join('')+(x.length?`<details ${was?'open':''}><summary>Invitații încheiate (${x.length})</summary>${x.map(invite).join('')}</details>`:'')}
+async function inv(body,msg){$('ix').textContent='';try{const r=await fetch('/api/dashboard/invitatie',{method:'POST',headers:{'Content-Type':'application/json','X-Cadru':'1'},body:JSON.stringify(body)});
+const j=await r.json().catch(()=>({}));if(!r.ok){$('ix').textContent=j.error||'Nu a mers.';return false}S.invites=j.invites;invites();$('ix').textContent=j.warn||'';if(!j.warn)toast(msg);return true}catch(e){$('ix').textContent='Nu există conexiune. Încearcă din nou.';return false}}
+$('if').addEventListener('submit',async ev=>{ev.preventDefault();const b=$('ib'),send=S.mail&&$('it').checked;b.disabled=true;
+if(await inv({action:'creeaza',email:$('ie').value,firma:$('in').value,plan:$('ip').value,until:$('iu').value,trimite:send},send?'Invitație trimisă':'Invitație creată')){$('ie').value=$('in').value=$('iu').value='';$('it').checked=false}b.disabled=false});
+$('io').addEventListener('click',async ev=>{const b=ev.target.closest('button[data-i]');if(!b)return;const w=b.closest('.ir'),id=w.dataset.id,f=w.querySelector('input');
+if(b.dataset.i==='copiaza'){try{await navigator.clipboard.writeText(f.value);toast('Link copiat')}catch(e){f.focus();f.select();toast('Linkul e selectat: copiază-l')}return}
+if(b.dataset.i==='anuleaza'&&!confirm('Anulezi invitația? Linkul nu va mai merge.'))return;
+b.disabled=true;await inv({action:b.dataset.i,id},b.dataset.i==='trimite'?'Invitație trimisă':'Invitație anulată');b.disabled=false});
 async function act(id,body,msg){try{const r=await fetch('/api/dashboard/cont',{method:'POST',headers:{'Content-Type':'application/json','X-Cadru':'1'},body:JSON.stringify(Object.assign({id},body))});
 const j=await r.json().catch(()=>({}));if(!r.ok){toast(j.error||'Nu a mers.');return}const i=S.rows.findIndex(x=>x.id===id);if(i>=0)S.rows[i]=j.row;render();toast(msg)}catch(e){toast('Nu există conexiune.')}}
 document.addEventListener('click',ev=>{const t=ev.target.closest('[data-f]');if(t){S.f=t.dataset.f;render();return}
@@ -1068,9 +1150,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.not_found()
             return self.send_html(SETUP_PAGE)
         if path == "/inregistrare":
+            tok = (urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("invitatie") or [""])[0]
+            if tok:
+                with db.tx() as c:
+                    inv = invite_open(c, tok)
+                if inv:
+                    return self.send_html(signup_page(inv))
             if self.admin():
                 return self.redirect("/")
-            return self.send_html(SIGNUP_PAGE.replace("__SITE__", SITE_URL))
+            return self.send_html(INVITE_OFF_PAGE if tok else signup_page())
         if path in ("/dashboard", "/platforma"):  # /platforma: adresa veche, duce la cea nouă
             a = self.admin()
             if not a:
@@ -1119,6 +1207,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not a:
                 return
             return self.platform_update(a)
+        if path == "/api/dashboard/invitatie":
+            a = self.platform_admin()
+            if not a:
+                return
+            return self.invite_update(a)
         if path == "/anaf":
             a = self.api_admin()
             if not a:
@@ -1196,7 +1289,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             g = lambda k, n=120: str(req.get(k) or "").strip()[:n]
             firma, slug, nume, tel = g("firma"), g("slug", 40).lower(), g("nume"), g("telefon", 40)
             email, pw = g("email", 254).lower(), str(req.get("parola") or "")[:1024]
-            plan, mod = g("pachet", 20), g("mod", 20)
+            plan, mod, tok = g("pachet", 20), g("mod", 20), g("invitatie", 101)
             unelte = [str(x)[:60] for x in (req.get("unelte") or [])][:8] if isinstance(req.get("unelte"), list) else []
             info = {"mod": mod if mod in ("beta", "platit") else "beta", "telefon": tel, "domeniu": g("domeniu", 80),
                     "oameni": g("oameni", 20), "unelte": unelte, "problema": g("problema", 2000), "acord": now_s(), "ip": ip}
@@ -1207,6 +1300,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(400, {"error": "Nu am putut crea contul."})
         if too_many_fails("signup:" + ip):
             return self.send_json(429, {"error": "Prea multe conturi noi de pe această rețea. Mai încearcă peste 15 minute."})
+        inv = None
+        if tok:  # invitat de Alex din panou: accesul e deja aprobat, cu pachetul din invitație
+            with db.tx() as c:
+                inv = invite_open(c, tok)
+            if not inv:
+                note_fail("signup:" + ip)
+                return self.send_json(410, {"error": "Invitația nu mai e valabilă. Cere-ne una nouă."})
+            if inv["email"] and email != inv["email"]:
+                return self.send_json(400, {"error": f"Invitația e pentru {inv['email']}. Folosește acest email."})
+            plan, info["mod"], info["invitat"] = inv["plan"], "beta", True
         if plan not in PLANS:
             return self.send_json(400, {"error": "Alege un pachet."})
         if not firma or not nume:
@@ -1235,13 +1338,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if c.one("SELECT 1 FROM tenants WHERE slug = ?", (slug,)) or c.one("SELECT 1 FROM users WHERE email = ?", (email,)):
                     return self.send_json(409, {"error": "Adresa firmei sau emailul sunt deja folosite. Dacă ai cont, intră în cont."})
                 tid, uid = str(uuid.uuid4()), str(uuid.uuid4())
+                if inv and not invite_claim(c, inv, tid):
+                    return self.send_json(410, {"error": "Invitația nu mai e valabilă. Cere-ne una nouă."})
                 c.run("INSERT INTO tenants (id, slug, name, created) VALUES (?, ?, ?, ?)", (tid, slug, firma, now_s()))
                 c.run("INSERT INTO users (id, tenant_id, email, name, pw, pw_v, role, created) VALUES (?, ?, ?, ?, ?, 1, 'owner', ?)",
                       (uid, tid, email, nume, h, now_s()))
-                c.run("INSERT INTO accounts (tenant_id, plan, status, until, info, note, created, updated) VALUES (?, ?, 'asteapta', '', ?, '', ?, ?)",
-                      (tid, plan, json.dumps(info, ensure_ascii=False), now_s(), now_s()))
+                c.run("INSERT INTO accounts (tenant_id, plan, status, until, info, note, created, updated) VALUES (?, ?, ?, ?, ?, '', ?, ?)",
+                      (tid, plan, "beta" if inv else "asteapta", inv["until"] if inv else "", json.dumps(info, ensure_ascii=False), now_s(), now_s()))
                 tok = sess_new(c, "admin", tid, uid, 1)
                 audit(c, tid, email, "inscriere", ip)
+                if inv:
+                    audit(c, tid, email, "invitatie-folosita:" + inv["id"], ip)
         except Exception as e:  # două înscrieri simultane cu aceeași adresă sau același email
             if "unique" in str(e).lower() or "duplicate" in str(e).lower():
                 return self.send_json(409, {"error": "Adresa sau emailul sunt deja folosite."})
@@ -1273,8 +1380,90 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def platform_list(self):
         with db.tx() as c:
-            rows = self.platform_rows(c)
-        return self.send_json(200, {"rows": rows, "plans": PLANS, "states": STATES, "today": today_ro().isoformat()})
+            rows, inv = self.platform_rows(c), self.invite_rows(c)
+        return self.send_json(200, {"rows": rows, "plans": PLANS, "states": STATES, "today": today_ro().isoformat(),
+                                    "invites": inv, "mail": MAIL_SENDS, "inviteDays": INVITE_DAYS})
+
+    # ---------- invitațiile: acces beta dat din panou, fără cerere
+    def invite_rows(self, c):
+        names = dict(c.all("SELECT id, name FROM tenants WHERE id IN (SELECT tenant_id FROM invites)"))
+        out = []
+        for r in c.all(f"SELECT {INVITE_COLS} FROM invites ORDER BY created DESC LIMIT 200"):
+            v = invite_row(r)
+            tok, v["cont"] = v.pop("token"), names.get(v.pop("tenant_id"), "")
+            v["link"] = self.invite_link(tok) if v["state"] == "deschisa" else ""
+            out.append(v)
+        return out
+
+    def invite_link(self, tok):
+        return f"{self.origin()}/inregistrare?invitatie={tok}"
+
+    def invite_update(self, a):
+        try:
+            req = self.json_body()
+            g = lambda k, n: str(req.get(k) or "").strip()[:n]
+            action, iid = g("action", 20), g("id", 60)
+            email, firma, plan, until = g("email", 254).lower(), g("firma", 120), g("plan", 20), g("until", 10)
+        except Exception:
+            return self.send_json(400, {"error": "Cerere invalidă"})
+        send = action == "trimite" or (action == "creeaza" and req.get("trimite") is True)
+        if send and not MAIL_SENDS:
+            return self.send_json(400, {"error": "Emailurile nu sunt pornite. Copiază linkul și trimite-l tu."})
+        if action == "creeaza":
+            if email and not EMAIL_RE.fullmatch(email):
+                return self.send_json(400, {"error": "Emailul nu pare corect."})
+            if send and not email:
+                return self.send_json(400, {"error": "Scrie emailul la care trimitem invitația."})
+            if plan not in PLANS:
+                return self.send_json(400, {"error": "Alege un pachet."})
+            if until and (not valid_day(until) or until < today_ro().isoformat()):
+                return self.send_json(400, {"error": "Data până la care are acces nu e corectă sau e în trecut."})
+        with db.tx() as c:
+            if action == "creeaza":
+                if email and (email in PLATFORM_ADMINS or c.one("SELECT 1 FROM users WHERE email = ?", (email,))):
+                    return self.send_json(409, {"error": "Există deja un cont cu acest email. Îi dai acces din lista de conturi."})
+                if email and any(invite_row(r)["state"] == "deschisa" for r in c.all(f"SELECT {INVITE_COLS} FROM invites WHERE email = ?", (email,))):
+                    return self.send_json(409, {"error": "Ai deja o invitație deschisă pentru acest email. O găsești în listă."})
+                iid = str(uuid.uuid4())
+                c.run("INSERT INTO invites (id, token, email, firma, plan, until, created, exp) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                      (iid, secrets.token_urlsafe(32), email, firma, plan, until, now_s(), now_s() + INVITE_DAYS * 86400))
+            elif action not in ("trimite", "anuleaza"):
+                return self.send_json(400, {"error": "Acțiune necunoscută."})
+            r = c.one(f"SELECT {INVITE_COLS} FROM invites WHERE id = ?", (iid,))
+            v = invite_row(r) if r else None
+            if not v:
+                return self.send_json(404, {"error": "Invitația nu există."})
+            if v["state"] != "deschisa":
+                return self.send_json(409, {"error": "Invitația nu mai e deschisă. Reîncarcă pagina."})
+            if action == "trimite" and not v["email"]:
+                return self.send_json(400, {"error": "Invitația nu are email. Copiază linkul și trimite-l tu."})
+            if action == "anuleaza":
+                c.run("UPDATE invites SET revoked = ? WHERE id = ? AND used = 0", (now_s(), iid))
+            audit(c, "", a["email"], f"invitatie:{action}:{iid}", self.ip())
+        warn = self.invite_mail(v) if send else ""  # în afara tranzacției: ceilalți nu așteaptă după Google
+        with db.tx() as c:
+            if send and not warn:
+                c.run("UPDATE invites SET sent = ? WHERE id = ?", (now_s(), iid))
+            inv = self.invite_rows(c)
+        return self.send_json(200, {"ok": True, "id": iid, "invites": inv, "warn": warn})
+
+    def invite_mail(self, v):
+        """Trimite invitația pe email. Întoarce "" dacă a plecat, altfel ce să vadă Alex."""
+        if rate_hit("mail:invitatii", MAIL_PER_FIRM, 86400):
+            return "S-a atins limita de emailuri pe azi. Copiază linkul și trimite-l tu."
+        ro = lambda d: d.strftime("%d.%m.%Y")
+        last = today_ro() + dt.timedelta(days=max(0, (v["exp"] - now_s()) // 86400))
+        until = dt.date.fromisoformat(v["until"]) if v["until"] else None
+        msg = cm.invite(self.invite_link(v["token"]), v["firma"], ro(min(last, until) if until else last), ro(until) if until else "")
+        msg.update(to=v["email"], name="Allboard", id=cm.message_id("invitatie", v["id"], str(now_s() // 60)))
+        if CONTACT_EMAIL:
+            msg["replyTo"] = CONTACT_EMAIL
+        try:
+            cm.send(MAIL_URL, MAIL_KEY, msg)
+            return ""
+        except Exception as e:  # adresa nu ajunge în jurnal
+            print("Invitație netrimisă:", type(e).__name__, str(e)[:160] if isinstance(e, cm.MailError) else "", flush=True)
+            return "Emailul nu a plecat, dar invitația e valabilă. Copiază linkul și trimite-l tu."
 
     def platform_update(self, a):
         try:

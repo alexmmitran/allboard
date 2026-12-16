@@ -132,6 +132,7 @@ def add_tenant(db_path, slug, email, pw):
         c.run("INSERT INTO tenants (id, slug, name, created) VALUES (?, ?, ?, ?)", (tid, slug, slug.title(), cl.now_s()))
         c.run("INSERT INTO users (id, tenant_id, email, name, pw, pw_v, role, created) VALUES (?, ?, ?, ?, ?, 1, 'owner', ?)",
               (str(uuid.uuid4()), tid, email, "Test", cl.pw_hash(pw), cl.now_s()))
+        c.run("INSERT INTO accounts (tenant_id, plan, status, created, updated) VALUES (?, 'agentie', 'beta', ?, ?)", (tid, cl.now_s(), cl.now_s()))
     cl.db.conn.close()
 
 
@@ -440,7 +441,7 @@ def test_accounts(tmp):
               and gr["info"].get("telefon") == "0711 111 111" and gr["info"].get("mod") == "platit" and "ip" not in gr["info"],
               "panou: vede firma nouă, pachetul, contactul și ce vrea")
         check(rows.get("alfa", {}).get("state") == "beta" and rows.get("beta", {}).get("state") == "beta",
-              "panou: firmele de dinainte au primit beta, ca să nu rămână blocate")
+              "panou: firmele deja active apar cu beta")
         check(gr.get("last") and not any("parola" in json.dumps(r) or "pw" in r for r in L["rows"]), "panou: fără parole în listă")
         gid = gr["id"]
         # acces beta
@@ -488,6 +489,105 @@ def test_accounts(tmp):
         check(codes[0] == 200 and codes.count(200) <= 5 and codes[-1] == 429, f"înscriere: limită de conturi noi pe aceeași rețea ({codes})")
     finally:
         stop(srv)
+
+
+def test_invites(tmp):
+    """Nimeni nu intră fără aprobare; invitațiile din panou dau acces direct, o singură dată, doar cât sunt deschise."""
+    db_path, box = os.path.join(tmp, "invitatii.db"), FakeMail()
+    admin = {"ALLBOARD_PLATFORM_ADMINS": "ana@alfa.ro", "ALLBOARD_PUBLIC_URL": "https://app.test"}
+    stop(start(db_path, setup=False))
+    add_tenant(db_path, "alfa", "ana@alfa.ro", "parola-lunga-alfa")
+    con = sqlite3.connect(db_path)
+    con.execute("INSERT INTO tenants (id, slug, name, created) VALUES ('t-fara', 'fara-cont', 'Fără cont', 1)")
+    con.commit()
+    srv = start(db_path, setup=False, extra=dict(admin, ALLBOARD_MAIL_FROM="expeditor@test.ro", ALLBOARD_MAIL_URL=box.url, ALLBOARD_MAIL_KEY="cheie-test"))
+    today = dt.date.today()
+    n = [0]
+
+    def ip():  # altă rețea la fiecare cerere: limita de conturi noi se testează în altă parte
+        n[0] += 1
+        return {"X-Real-IP": f"10.9.0.{n[0]}"}
+    form = lambda slug, email, **k: dict({"pachet": "start", "mod": "platit", "firma": slug.title(), "slug": slug, "nume": "Om", "email": email,
+                                          "parola": "parola-lunga-firma", "acord": True, "website": ""}, **k)
+    join = lambda cl, f: cl.req("/api/inregistrare", "POST", f, ip())
+    html = lambda path, cl=None: OPENER.open(urllib.request.Request(BASE + path, headers={"Cookie": "; ".join(f"{k}={v}" for k, v in (cl.cookies if cl else {}).items())})).read().decode()
+    tok = lambda v: v["link"].split("invitatie=")[1]
+    try:
+        a = Client()
+        a.req("/api/intra", "POST", {"email": "ana@alfa.ro", "parola": "parola-lunga-alfa"})
+        do = lambda **b: a.req("/api/dashboard/invitatie", "POST", b)
+        by = lambda j, i: next(x for x in j["invites"] if x["id"] == i)
+        get = lambda i: by(a.req("/api/dashboard/conturi")[1], i)
+
+        def new(**b):
+            j = do(action="creeaza", **b)[1]
+            return by(j, j["id"])
+        rows = lambda: {r["slug"]: r for r in a.req("/api/dashboard/conturi")[1]["rows"]}
+        check(rows()["fara-cont"]["state"] == "asteapta", "aprobare: o firmă fără acces dat nu primește beta singură la repornire")
+        g = Client()
+        check(join(g, form("gama", "gelu@gama.ro", status="beta", invitat=True, until="2099-01-01"))[0] == 200 and g.req("/api/data")[0] == 402
+              and rows()["gama"]["state"] == "asteapta", "aprobare: fără invitație, contul nou așteaptă")
+        # cine poate invita
+        body = {"action": "creeaza", "plan": "echipa"}
+        check([c.req("/api/dashboard/invitatie", "POST", body)[0] for c in (Client(), g)] == [404, 404]
+              and a.req("/api/dashboard/invitatie", "POST", body, app=False)[0] == 403, "invitații: le dă doar adminul platformei")
+        bad = [do(action="creeaza", plan="gold")[0], do(action="creeaza", plan="echipa", email="gresit")[0], do(action="creeaza", plan="echipa", until="2020-01-01")[0],
+               do(action="creeaza", plan="echipa", trimite=True)[0], do(action="creeaza", plan="echipa", email="gelu@gama.ro")[0], do(action="altceva", id="x")[0], do(action="anuleaza", id="x")[0]]
+        check(bad == [400, 400, 400, 400, 409, 400, 404], f"invitații: refuză datele greșite și emailurile care au deja cont ({bad})")
+        # cu email: pachetul și termenul din invitație
+        until = (today + dt.timedelta(days=60)).isoformat()
+        code, j, _ = do(action="creeaza", plan="agentie", email="Dan@Delta.ro", firma="Delta </script><b>", until=until)
+        v = by(j, j["id"])
+        check(code == 200 and v["state"] == "deschisa" and v["email"] == "dan@delta.ro" and v["link"].startswith("https://app.test/inregistrare?invitatie=") and not box.got,
+              "invitații: se creează cu link; fără bifă nu pleacă niciun email")
+        check(do(action="creeaza", plan="echipa", email="dan@delta.ro")[0] == 409, "invitații: nu se dublează pentru același email")
+        page = html("/inregistrare?invitatie=" + tok(v))
+        check('"pachet": "Agenție"' in page and ".".join(reversed(until.split("-"))) in page and "Delta </script>" not in page and "dan@delta.ro" in page, "invitații: pagina de înscriere le recunoaște, cu textul curățat")
+        check(join(Client(), form("delta", "altul@delta.ro", invitatie=tok(v)))[0] == 400, "invitații: merge doar cu emailul invitat")
+        d = Client()
+        check(join(d, form("delta", "dan@delta.ro", invitatie=tok(v)))[0] == 200 and d.req("/api/ping")[0] == 200, "invitații: firma invitată intră direct în aplicație")
+        r = rows()["delta"]
+        check(r["state"] == "beta" and r["plan"] == "agentie" and r["until"] == until and r["info"]["mod"] == "beta" and r["info"]["invitat"] is True,
+              "invitații: pachetul și termenul sunt cele alese de admin")
+        check(join(Client(), form("delta-2", "dan2@delta.ro", invitatie=tok(v)))[0] == 410 and "nu mai e valabilă" in html("/inregistrare?invitatie=" + tok(v))
+              and "delta-2" not in rows(), "invitații: linkul merge o singură dată")
+        v = get(v["id"])
+        check(v["state"] == "folosita" and v["link"] == "" and v["cont"] == "Delta" and "token" not in v, "invitații: panoul arată cine a folosit-o")
+        # fără email: oricine are linkul, dar două cereri deodată fac un singur cont
+        v = new(plan="start")
+        codes = []
+        ths = [threading.Thread(target=lambda i=i: codes.append(join(Client(), form(f"cursa-{i}", f"c{i}@cursa.ro", invitatie=tok(v)))[0])) for i in range(4)]
+        [t.start() for t in ths]
+        [t.join() for t in ths]
+        check(sorted(codes) == [200, 410, 410, 410] and sum(s.startswith("cursa-") for s in rows()) == 1, f"invitații: patru înscrieri deodată, un singur cont ({codes})")
+        # un cont refuzat nu consumă invitația
+        v = new(plan="start")
+        check(join(Client(), form("gama", "nou@gama.ro", invitatie=tok(v)))[0] == 409 and get(v["id"])["state"] == "deschisa",
+              "invitații: o înscriere refuzată nu consumă linkul")
+        # anulată și expirată
+        check(by(do(action="anuleaza", id=v["id"])[1], v["id"])["state"] == "anulata" and join(Client(), form("anulat", "x@anulat.ro", invitatie=tok(v)))[0] == 410,
+              "invitații: anulată, nu mai merge")
+        v = new(plan="start")
+        con.execute("UPDATE invites SET exp = 1 WHERE id = ?", (v["id"],))
+        con.commit()
+        check(join(Client(), form("expirat", "x@expirat.ro", invitatie=tok(v)))[0] == 410 and do(action="trimite", id=v["id"])[0] == 409, "invitații: expirată, nu mai merge")
+        check(join(Client(), form("inventat", "x@inventat.ro", invitatie="nu-exista"))[0] == 410, "invitații: un link inventat nu dă acces")
+        # emailul
+        code, j, _ = do(action="creeaza", plan="echipa", email="eva@eco.ro", firma="Eco <i>", trimite=True)
+        v = by(j, j["id"])
+        m = box.got[0] if box.got else {}
+        check(code == 200 and not j["warn"] and v["sent"] and len(box.got) == 1 and m["to"] == "eva@eco.ro" and v["link"] in m["text"] and "Eco <i>" not in m["html"]
+              and tok(v) in m["html"], "invitații: emailul pleacă la invitat, cu linkul lui")
+        box.reply = {"ok": False, "error": "quota"}
+        code, j, _ = do(action="creeaza", plan="echipa", email="fan@foto.ro", trimite=True)
+        check(code == 200 and "nu a plecat" in j["warn"] and by(j, j["id"])["state"] == "deschisa" and not by(j, j["id"])["sent"],
+              "invitații: dacă emailul nu pleacă, invitația rămâne și panoul o spune")
+        acts = [x[0] for x in con.execute("SELECT action FROM audit WHERE action LIKE 'invitatie%'")]
+        check(any(x.startswith("invitatie:creeaza:") for x in acts) and any(x.startswith("invitatie-folosita:") for x in acts), "invitații: rămân în jurnal")
+    finally:
+        con.close()
+        log = stop(srv)
+    check("invitatie=" not in log and "eva@eco.ro" not in log, "invitații: linkurile și adresele nu ajung în jurnalul serverului")
 
 
 def test_browser_accounts(tmp):
@@ -546,6 +646,32 @@ def test_browser_accounts(tmp):
                       "browser conturi: panoul arată firma, pachetul și răspunsurile")
                 check(pg.evaluate("document.documentElement.scrollWidth<=innerWidth"), f"browser conturi: panoul fără scroll orizontal{sfx}")
                 pg.screenshot(path=os.path.join(shots, f"cloud-panou-telefon{sfx}.png"), full_page=True)
+                # o invitație, de la panou până în aplicație
+                pg.fill("#in", "Zeta Foto" + sfx)
+                pg.fill("#ie", f"zoe{sfx}@zeta.ro")
+                check(pg.is_hidden("#itl"), "browser invitații: fără emailuri pornite, rămâne doar linkul")
+                pg.click("#ib")
+                row = pg.locator(f".ir:has-text('zoe{sfx}@zeta.ro')")
+                row.wait_for()
+                link = row.locator("input").input_value()
+                check(pg.input_value("#ie") == "" and pg.evaluate("document.documentElement.scrollWidth<=innerWidth"), f"browser invitații: apare în listă, fără scroll orizontal{sfx}")
+                pg.screenshot(path=os.path.join(shots, f"cloud-invitatii-telefon{sfx}.png"), full_page=True)
+                gx = b.new_context(viewport={"width": 390, "height": 844})
+                gp = gx.new_page()
+                gp.on("pageerror", lambda e: errs.append(str(e)))
+                gp.goto(link)
+                check("Accesul e deja aprobat" in gp.inner_text("#i") and gp.is_hidden("#fp") and gp.is_hidden("#fm") and gp.input_value("#e") == f"zoe{sfx}@zeta.ro"
+                      and gp.input_value("#s") == "zeta-foto" + sfx and gp.evaluate("document.documentElement.scrollWidth<=innerWidth"),
+                      "browser invitații: pagina de înscriere e completată din invitație")
+                gp.screenshot(path=os.path.join(shots, f"cloud-invitat-telefon{sfx}.png"), full_page=True)
+                gp.fill("#u", "Zoe")
+                gp.fill("#p", "parola-lunga-zeta")
+                gp.fill("#q", "parola-lunga-zeta")
+                gp.check("#a")
+                gp.click("#b")
+                gp.wait_for_url(BASE + "/")
+                check(gp.locator("html[data-cloud='1'], body[data-cloud='1'], [data-cloud='1']").count() > 0, "browser invitații: invitatul ajunge direct în aplicație")
+                gx.close()
                 card.locator("button[data-a=beta]").click()
                 pg.wait_for_function(f"[...document.querySelectorAll('article.acc')].some(a=>a.querySelector('.slug').textContent==='{slug}'&&a.querySelector('.b-beta'))")
                 check(True, "browser conturi: „Dă acces beta” schimbă starea pe loc")
@@ -565,6 +691,9 @@ def test_browser_accounts(tmp):
             pgd.wait_for_url(BASE + "/")
             pgd.goto(BASE + "/dashboard")
             pgd.wait_for_selector("article.acc")
+            pgd.fill("#in", "Omega Film")
+            pgd.click("#ib")
+            pgd.wait_for_selector(".ir:has-text('Omega Film')")
             pgd.screenshot(path=os.path.join(shots, "cloud-panou-desktop.png"), full_page=True)
             b.close()
         check(not errs, f"browser conturi: fără erori JavaScript ({errs[:3]})")
@@ -1423,6 +1552,7 @@ def main():
         test_api(tmp)
         test_hosts(tmp)
         test_accounts(tmp)
+        test_invites(tmp)
         test_security(tmp)
         test_limits(tmp)
         test_modules(tmp)
