@@ -12,6 +12,7 @@ Doar biblioteca standard Python, ca restul repo-ului.
 """
 import hashlib
 import http.server
+import json
 import os
 import re
 import shutil
@@ -39,6 +40,11 @@ APP_URL = (os.environ.get('ALLBOARD_APP_URL') or 'https://app.allboard.ro').rstr
 CONSTANTE = {'DOMENIU': DOMENIU, 'FIRMA': FIRMA, 'CUI': CUI, 'EMAIL': EMAIL,
              'DEMO_URL': DEMO_URL,
              'INSCRIERE': APP_URL + '/inregistrare', 'INTRA': APP_URL + '/intra'}
+
+# Ce e Allboard, într-o frază. Aceeași peste tot: datele structurate, LinkedIn, directoare.
+DEFINITIE = ('Allboard este un software românesc pentru studiouri video și foto, agenții de marketing, '
+             'birouri de arhitectură și firme de evenimente. Leagă clienții, contractele, proiectele, '
+             'echipa și facturile într-un singur loc.')
 
 # Iconițele din carduri: {{ic:nume}} în pagini.
 ICONITA = '<span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="%s"></path></svg></span>'
@@ -76,6 +82,27 @@ def inlocuieste(text, valori):
     return re.sub(r'\{\{([\w:-]+)\}\}', lambda m: valori.get(m.group(1), m.group(0)), text)
 
 
+def date_structurate(corp):
+    """JSON-LD pentru prima pagină: cine e Allboard și ce vinde. Prețurile se iau din pachetele afișate."""
+    pachete = re.findall(r'<div class="plan[^"]*"><h3>([^<]+)</h3>.*?<p class="p">(\d+) €', corp)
+    if not pachete:
+        raise SystemExit('Prima pagină: nu găsesc pachetele cu prețuri pentru datele structurate')
+    firma = {'@id': DOMENIU + '/#organization'}
+    date = {'@context': 'https://schema.org', '@graph': [
+        {'@type': 'Organization', **firma, 'name': 'Allboard', 'url': DOMENIU + '/',
+         'logo': DOMENIU + '/assets/img/apple-touch-icon.png', 'email': EMAIL, 'description': DEFINITIE},
+        {'@type': 'WebSite', '@id': DOMENIU + '/#website', 'name': 'Allboard', 'url': DOMENIU + '/',
+         'inLanguage': 'ro', 'publisher': firma},
+        {'@type': 'SoftwareApplication', '@id': DOMENIU + '/#software', 'name': 'Allboard', 'url': DOMENIU + '/',
+         'applicationCategory': 'BusinessApplication', 'operatingSystem': 'Web', 'inLanguage': 'ro',
+         'description': DEFINITIE, 'publisher': firma,
+         'offers': [{'@type': 'Offer', 'name': nume, 'price': pret, 'priceCurrency': 'EUR',
+                     'url': DOMENIU + '/preturi/'} for nume, pret in pachete]},
+    ]}
+    text = json.dumps(date, ensure_ascii=False).replace('<', '\\u003c')
+    return '<script type="application/ld+json">' + text + '</script>\n'
+
+
 def construieste_pagina(meta, corp, partials, versiune):
     activ = meta.get('activ', '')
     valori = dict(CONSTANTE)
@@ -97,7 +124,10 @@ def construieste_pagina(meta, corp, partials, versiune):
     else:
         corp = re.sub(r'\s*<!--demo-->.*?<!--/demo-->', '', corp, flags=re.S)
 
-    html = (partials['head'] + '<body>\n' + partials['header'] +
+    head = partials['head']
+    if meta['cale'] == '/':
+        head = head.replace('</head>', date_structurate(corp) + '</head>')
+    html = (head + '<body>\n' + partials['header'] +
             '<main id="continut" tabindex="-1">\n' + corp.strip() + '\n</main>\n' +
             partials['footer'].replace('{{cta}}', partials['cta'] if meta.get('final') else '') + '</body>\n</html>\n')
     html = inlocuieste(html, valori)

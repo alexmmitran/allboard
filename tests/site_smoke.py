@@ -130,6 +130,16 @@ def test_pages(b, base):
     check(not external, "nu se încarcă nimic de pe servere externe" + ("" if not external else f": {sorted(set(external))[:5]}"))
     check(status(base + "/sitemap.xml") == 200 and status(base + "/robots.txt") == 200, "sitemap.xml și robots.txt există")
     html = open(os.path.join(OUT, "index.html"), encoding="utf-8").read()
+    try:
+        bloc = re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)
+        date = {x["@type"]: x for x in json.loads(bloc.group(1))["@graph"]}
+        oferte = [(o["name"], o["price"]) for o in date["SoftwareApplication"]["offers"]]
+        preturi = open(os.path.join(OUT, "preturi", "index.html"), encoding="utf-8").read()
+        afisate = re.findall(r'<div class="plan[^"]*"><h2>([^<]+)</h2>.*?<p class="p">(\d+) €', preturi)
+        ok = "Organization" in date and "WebSite" in date and len(oferte) == 3 and oferte == afisate
+    except (AttributeError, KeyError, ValueError):
+        ok = False
+    check(ok, "datele structurate de pe prima pagină sunt valide și au prețurile de pe /preturi/")
     check("[link demo]" not in html and "{{" not in html, "fără valori necompletate de tip {{…}} sau [link demo] în pagini")
 
 
