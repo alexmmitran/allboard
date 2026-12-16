@@ -1160,7 +1160,7 @@ function freshData(){
   deals:[],projects:[],retainers:[],rates:JSON.parse(JSON.stringify(RATE_DEFAULTS)),shootRates:JSON.parse(JSON.stringify(SHOOT_DEFAULTS)),payHourly:['filmare'],events:[],contracts:[],emails:[],
   tplContracts:JSON.parse(JSON.stringify(DEFAULT_TPL_C)),tplEmails:JSON.parse(JSON.stringify(DEFAULT_TPL_E)),
   invoices:[],payouts:[],expenses:[],gear:[],gearBookings:[],customFields:[],brand:{logo:'',logoDark:'',accent:'',font:'allboard'},
-  booking:null,bookingSeen:[],avail:{},clientAccounts:[],cportal:{},clientMail:true,modules:{},
+  booking:null,bookingSeen:[],avail:{},clientAccounts:[],cportal:{},clientMail:true,modules:{},metaN:0,
   rules:{a1:true,a2:true,a3:true,a4:true,a5:true},ruleCfg:JSON.parse(JSON.stringify(RULE_DEFAULTS)),customRules:[],seq:{project:1,contract:1,retainer:1,invoice:1}};
 }
 /* codul din numerele de proiect, contract și factură, din numele firmei: „Delta Events” → DE, „Lumen” → LUM */
@@ -1204,6 +1204,8 @@ function migrate(d){
  if(!d.cportal||typeof d.cportal!=='object'||Array.isArray(d.cportal))d.cportal={};
  /* modulele debifate de firmă (doar în cloud): lipsă = bifat */
  if(!d.modules||typeof d.modules!=='object'||Array.isArray(d.modules))d.modules={};
+ /* până la ce lead din reclamele Meta sunt datele la zi (doar în cloud; cloud/meta_leads.py) */
+ if(!Number.isInteger(d.metaN)||d.metaN<0)d.metaN=0;
  (d.team||[]).forEach(m=>{if(!m.payType)m.payType=m.id===d.me?'fix':'proiect';if(m.rate==null)m.rate=0;if(!m.login)m.login=slugLogin(m.name,d.team,m.id)});
  (d.tplContracts||[]).forEach(t=>{if(!t.body.includes('{{client.cui}}'))t.body=t.body.replace('{{client.firma}}, reprezentată de {{client.reprezentant}}','{{client.firma}}, cu sediul în {{client.sediu}}, CUI {{client.cui}}, reprezentată de {{client.reprezentant}}')});
  return d;
@@ -1668,7 +1670,7 @@ async function boot(){
  <p id="bootErr" class="small" style="color:var(--rec)"></p></div>`;
 }
 async function serverBoot(info){
- FS.server=true;FS.cloud=!!info.cloud;FS.name=info.folder||'folderul Allboard';FS.person=info.person||'';FS.platform=!!info.platform;
+ FS.server=true;FS.cloud=!!info.cloud;FS.name=info.folder||'folderul Allboard';FS.person=info.person||'';FS.platform=!!info.platform;FS.meta=!!info.meta;
  try{if(info.hasData===false){const e=new Error('none');e.status=404;throw e}const d=await api('/api/data');if(d.app!=='cadru')throw new Error('Fișierul de date nu e de la Allboard');D=migrate(d);FS.status='saved';FS.lastSaved=Date.now();startApp();return}
  catch(e){if(e.status!==404){$('#boot').innerHTML=`<div class="boot-card"><h1>Nu pot citi datele</h1><p class="muted">${esc(e.message)}</p><p class="muted small">${FS.cloud?'Datele sunt în siguranță. Reîncarcă pagina peste un minut.':`Verifică fișierul cadru-date.json din folderul ${esc(FS.name)}. Copiile zilnice sunt în backup/.`}</p></div>`;return}}
  // în cloud, o firmă nouă intră direct: n-a avut niciodată Allboard pe laptop
@@ -1680,7 +1682,7 @@ async function serverBoot(info){
  <p id="bootErr" class="small" style="color:var(--rec)"></p></div>`;
 }
 function bootError(msg){const e=$('#bootErr');if(e)e.textContent=msg;else toast(msg)}
-function startApp(){$('#boot').hidden=true;$('#app').hidden=false;if(!UI.week)UI.week=weekStart(today());render();if(FS.server&&!UI.bkTimer){UI.bkTimer=setInterval(serverPoll,20000);document.addEventListener('visibilitychange',serverPoll);serverPoll()}}
+function startApp(){$('#boot').hidden=true;$('#app').hidden=false;if(!UI.week)UI.week=weekStart(today());metaReturn();render();if(FS.server&&!UI.bkTimer){UI.bkTimer=setInterval(serverPoll,20000);document.addEventListener('visibilitychange',serverPoll);serverPoll()}}
 
 /* ---------- UI state ---------- */
 let D=null;
@@ -1703,7 +1705,7 @@ const ruleMailLabel=(id,std)=>ruleTpl(id)===ruleDefTpl(id)?std:`Scrie emailul �
 function addTimeline(d,text,kind){d.timeline=d.timeline||[];d.timeline.unshift({at:new Date().toISOString(),text,kind:kind||''})}
 function setStage(d,stage){
  if(!d||d.stage===stage)return;
- const old=d.stage;d.stage=stage;d.stageAt=today();
+ const old=d.stage;d.stage=stage;d.stageAt=today();if(d.meta)d.meta.seen=true;
  addTimeline(d,`Mutat din „${stageName(old)}” în „${stageName(stage)}”`);
  UI.flash=d.id;
  if(stage==='castigat'&&D.rules.a1&&!d.projectId&&!d.retainerId&&(isAbn(d)||modOn('proiecte')))runA1(d);
@@ -1866,6 +1868,7 @@ function getAlerts(){
  out.push(...bookingAlerts());
  out.push(...customRuleAlerts());
  out.push(...clAlerts());
+ out.push(...metaAlerts());
  if(modOn('echipamente'))out.push(...gearAlerts());
  const o={crit:0,warn:1,info:2};return modAlerts(out).sort((a,b)=>o[a.sev]-o[b.sev]);
 }
@@ -2011,11 +2014,11 @@ const MOD_ACTS={deal:['crm'],'new-deal':['crm'],'edit-deal':['crm'],'import-csv'
  'email-deal':['email'],'confirm-event':['email','calendar'],'send-contract':['email','contracte'],'inv-email':['email','financiar'],'ret-email':['email'],'bk-mail':['email','calendar'],
  'gear-book':['echipamente'],'gear-state':['echipamente'],'gear-state-all':['echipamente'],
  'inv-new':['financiar'],'inv-ret':['financiar'],'inv-edit':['financiar'],'inv-spv':['financiar'],'pay-new':['financiar'],
- 'cl-access':['portalc'],'cl-open':['portalc'],'cl-seen':['portalc']};
+ 'cl-access':['portalc'],'cl-open':['portalc'],'cl-seen':['portalc'],'meta-set':['crm']};
 const retOn=()=>modOn('crm')||modOn('proiecte');
 const actOn=(a,view)=>a==='go'?(!MODULES.some(m=>m[0]===view)||modOn(view)):a==='retainer'?retOn():(MOD_ACTS[a]||[]).every(modOn);
-const SET_TAB_MODS={tplc:['contracte'],tple:['email'],plati:['echipa','financiar'],rezervari:['calendar'],portalc:['portalc']};
-const setTabOn=k=>k==='module'?!!FS.cloud:k==='portalc'?clOn():!SET_TAB_MODS[k]||SET_TAB_MODS[k].some(modOn);
+const SET_TAB_MODS={tplc:['contracte'],tple:['email'],plati:['echipa','financiar'],rezervari:['calendar'],portalc:['portalc'],meta:['crm']};
+const setTabOn=k=>k==='module'?!!FS.cloud:k==='portalc'?clOn():k==='meta'?metaOn():!SET_TAB_MODS[k]||SET_TAB_MODS[k].some(modOn);
 const RULE_MODS={a1:['crm','proiecte'],a2:['crm'],a3:['calendar','email'],a4:['proiecte'],a5:['proiecte','email']};
 const WHEN_MOD={stage:'crm',phase:'proiecte','ev-before':'calendar','ev-after':'calendar'};
 const cruleOn=r=>r.on&&modOn(WHEN_MOD[r.when])&&(r.action!=='email'||modOn('email'));
@@ -2119,7 +2122,7 @@ function vCrm(){
    <div class="col-h"><div class="top"><b>${s.name}</b><span class="cnt">${ds.length}</span></div><span class="money muted">${fmtMoney(ds.reduce((a,d)=>a+dealValue(d),0))}</span></div>
    ${ds.map(d=>{const late=d.stage==='oferta'&&d.stageAt&&diffDays(d.stageAt,today())>=ruleCfg('a2').days;return`<article class="card ${UI.flash===d.id?'flash':''}" draggable="true" tabindex="0" data-a="deal" data-id="${d.id}" data-deal="${d.id}">
     <div class="co">${esc(d.company)}</div>${d.service?`<div class="svc">${esc(d.service)}</div>`:''}
-    <div class="ft"><span class="money">${dealMoney(d)}</span><span class="actions" style="gap:4px">${isAbn(d)?'<span class="chip meet plain">Lunar</span>':''}${d.city?`<span class="chip plain line">${esc(d.city)}</span>`:''}</span></div>
+    <div class="ft"><span class="money">${dealMoney(d)}</span><span class="actions" style="gap:4px">${metaNew(d)?'<span class="chip meet">Nou</span>':''}${isAbn(d)?'<span class="chip meet plain">Lunar</span>':''}${d.city?`<span class="chip plain line">${esc(d.city)}</span>`:''}</span></div>
     <div class="nx ${late?'late':''}">${d.contact?esc(d.contact)+' · ':''}${late?`ofertă de ${diffDays(d.stageAt,today())} zile`:d.stageAt?`în etapă din ${fmtDate(d.stageAt)}`:''}</div></article>`}).join('')}
   </section>`}).join('')}</div></div>`
  :`<div class="empty-big"><b>Niciun client încă</b><span>Adaugă clienții unul câte unul sau importă-i dintr-un CSV salvat din Excel, cu coloanele Firmă, CUI, Contact, Email, Telefon, Oraș.</span><div class="actions"><button class="btn primary" data-a="new-deal">${ic('plus')}Client nou</button><button class="btn" data-a="import-csv">Importă CSV</button></div></div>`}`;
@@ -2292,10 +2295,11 @@ function vEchipa(){
 
 function vSetari(){
  const tab=UI.setTab=setTabOn(UI.setTab)?UI.setTab:'studio';const s=D.studio;
- const tabs=[['studio','Firmă'],['module','Module'],['brand','Brand'],['echipa','Echipă și orașe'],['tplc','Template-uri contracte'],['tple','Template-uri email'],['plati','Plăți colaboratori'],['rezervari','Pagina de rezervări'],['portalc','Portalul clienților'],['auto','Automatizări'],['date','Date și backup']].filter(([k])=>setTabOn(k));
+ const tabs=[['studio','Firmă'],['module','Module'],['brand','Brand'],['echipa','Echipă și orașe'],['tplc','Template-uri contracte'],['tple','Template-uri email'],['plati','Plăți colaboratori'],['rezervari','Pagina de rezervări'],['portalc','Portalul clienților'],['meta','Facebook și Instagram'],['auto','Automatizări'],['date','Date și backup']].filter(([k])=>setTabOn(k));
  let body='';
  if(tab==='module')body=modulesPanel();
  if(tab==='portalc')body=clSettings();
+ if(tab==='meta')body=metaSettings();
  if(tab==='studio'){
   const F=(k,l,ph,full)=>`<div class="field ${full?'full':''}"><label for="st-${k}">${l}</label><input type="text" id="st-${k}" data-set="${k}" value="${esc(s[k]||'')}" placeholder="${esc(ph||'')}"></div>`;
   body=`${verticalPanel()}<section class="panel"><h2>Datele firmei</h2><p class="muted small">Apar în contracte și în semnătura emailurilor.</p><div class="form-grid">
@@ -2671,7 +2675,8 @@ function dDeal(d){
   <div class="sec"><h3>Etapă</h3><div class="seg">${STAGES.map(s=>`<button data-a="stage" data-id="${d.id}" data-stage="${s.id}" aria-pressed="${d.stage===s.id}">${s.name}</button>`).join('')}</div>${D.rules.a1&&!p&&d.stage!=='castigat'&&(isAbn(d)||modOn('proiecte'))?`<p class="note">La „Contract semnat” se creează automat proiectul${ruleCfg('a1').kickoff&&modOn('calendar')?' și kickoff-ul':''}.</p>`:''}</div>
   <dl class="kv sec">${d.cui?`<dt>CUI</dt><dd class="mono" style="font-size:13px">${esc(d.cui)}${d.anaf?` · ${d.anaf.tva?'plătitor TVA':'neplătitor TVA'}${d.anaf.inactiv?' · <span style="color:var(--rec)">inactiv</span>':''}`:''}</dd>`:''}${d.regcom?`<dt>Reg. Com.</dt><dd class="mono" style="font-size:13px">${esc(d.regcom)}</dd>`:''}${d.address?`<dt>Sediu</dt><dd>${esc(d.address)}</dd>`:''}<dt>Tip</dt><dd>${isAbn(d)?`Abonament lunar${d.startDate?`, din ${fmtLong(d.startDate)}`:''}${(+d.months)?`, minim ${+d.months} luni`:''}`:'Proiect'}</dd><dt>Valoare</dt><dd class="money" style="font-size:14px">${dealMoney(d)}</dd><dt>Contact</dt><dd>${esc(d.contact||'—')}</dd><dt>Email</dt><dd class="mono" style="font-size:13px">${esc(d.email||'—')}</dd><dt>Telefon</dt><dd class="mono" style="font-size:13px">${esc(d.phone||'—')}</dd><dt>Oraș</dt><dd>${esc(d.city||'—')}</dd><dt>Sursă</dt><dd>${esc(d.source||'—')}</dd><dt>${W('dealDueL')}</dt><dd>${d.deadline?fmtLong(d.deadline):'—'}</dd>${p&&modOn('proiecte')?`<dt>Proiect</dt><dd><button class="btn sm" data-a="project" data-id="${p.id}">${esc(p.code)}</button></dd>`:''}</dl>
   ${(d.deliverables||[]).length?`<div class="sec"><h3>Livrabile</h3><ul style="margin:0;padding-left:18px;display:grid;gap:3px;font-size:14px">${d.deliverables.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:''}
-  ${d.notes?`<div class="sec"><h3>Note</h3><p style="font-size:14px;white-space:pre-wrap">${esc(d.notes)}</p></div>`:''}
+  ${metaSec(d)}
+  ${d.notes?`<div class="sec"><h3>Note</h3><p style="font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere">${esc(d.notes)}</p></div>`:''}
   ${evs.length?`<div class="sec" data-mod="calendar"><h3>Programări viitoare</h3><div class="rows">${evs.map(e=>eventRow(e,true)).join('')}</div></div>`:''}
   ${cs.length?`<div class="sec" data-mod="contracte"><h3>Contracte</h3><div class="rows">${cs.map(c=>`<div class="row clickable" data-a="open-contract" data-id="${c.id}"><span class="grow ti"><span class="mono">${esc(c.number)}</span> · ${esc(c.tplName||'')}</span>${contractStatus(c)}</div>`).join('')}</div></div>`:''}
   ${clDealSec(d)}
@@ -2778,7 +2783,7 @@ function mDeal(m){
   <div class="only-abn"><div class="field"><label for="f-fee">Valoare lunară (lei${noTva(', fără TVA')})</label><input type="number" id="f-fee" value="${esc(d.fee)}" min="0" step="100"></div>
   <div class="field"><label for="f-start">Începe din</label><input type="date" id="f-start" value="${esc(d.startDate||'')}"></div>
   <div class="field"><label for="f-months">Perioadă minimă (luni, 0 = nedeterminată)</label><input type="number" id="f-months" value="${esc(d.months??12)}" min="0" max="60"></div><div class="field"></div></div>
-  <div class="field"><label for="f-source">Sursă</label><select id="f-source">${optList(SOURCES.map(s=>[s,s]),d.source)}</select></div>
+  <div class="field"><label for="f-source">Sursă</label><select id="f-source">${optList([...SOURCES,...(d.source&&!SOURCES.includes(d.source)?[d.source]:[])].map(s=>[s,s]),d.source)}</select></div>
   ${m.id?'':`<div class="field"><label for="f-stage">Etapă</label><select id="f-stage">${optList(STAGES.map(s=>[s.id,s.name]),'lead')}</select></div>`}
   <div class="field full"><label for="f-deliv"><span class="only-proj">Livrabile, unul pe linie</span><span class="only-abn">Livrabile pe lună, cu cantitatea în față</span></label><textarea id="f-deliv" placeholder="${W('delivPh')}">${esc((d.deliverables||[]).join('\n'))}</textarea></div>
   <div class="field full"><label for="f-notes">Note</label><textarea id="f-notes" style="min-height:70px">${esc(d.notes||'')}</textarea></div>
@@ -2966,7 +2971,7 @@ const A={
  'brand-color':ds=>{D.brand=brandOf();D.brand.accent=ds.c;save();render()},
  'brand-reset':(ds,b)=>{if(!armBtn(b,'Apasă din nou ca să revii la logo-ul, culoarea și fonturile Allboard'))return;D.brand={logo:'',logoDark:'',accent:'',font:'allboard'};save();render();toast('Ai revenit la brandul Allboard')},
 
- deal:ds=>{if(!deal(ds.id))return;UI.drawer={kind:'deal',id:ds.id};renderDrawer()},
+ deal:ds=>{const d=deal(ds.id);if(!d)return;if(metaNew(d)){d.meta.seen=true;save();render()}UI.drawer={kind:'deal',id:ds.id};renderDrawer()},
  project:ds=>{if(!proj(ds.id))return;UI.drawer={kind:'project',id:ds.id};renderDrawer()},
  event:ds=>{UI.drawer={kind:'event',id:ds.id};renderDrawer()},
  'close-drawer':()=>{UI.drawer=null;renderDrawer()},
@@ -3564,7 +3569,7 @@ function bookingMerge(en){
  else D.deals.unshift(JSON.parse(JSON.stringify(en.deal)));
  D.events.push(ev);return true;
 }
-function serverPoll(){bookingPoll();availPoll();clPoll()}
+function serverPoll(){bookingPoll();availPoll();clPoll();metaPoll()}
 /* disponibilitatea o scriu colaboratorii din portal; aici doar o citim */
 async function availPoll(){
  if(!FS.server||!D||document.hidden)return;let j;try{j=await api('/api/disponibilitate')}catch(e){return}
@@ -3984,6 +3989,105 @@ document.addEventListener('change',async e=>{
  if(e.target.id==='cl-join'&&UI.modal){UI.modal.join=e.target.value;renderModal()}
  if(e.target.id==='cl-mail'){D.clientMail=e.target.checked;save();toast(D.clientMail?'Clienții primesc noutățile și pe email':'Noutățile rămân doar în portal')}
  if(e.target.id==='cl-mail-me'){const on=e.target.checked;if(await clPost('email',{on}))toast(on?'Primești noutățile și pe email':'Nu mai primești emailuri');else e.target.checked=!on}
+});
+
+/* ---------- lead-urile din reclamele Facebook și Instagram (doar în cloud; serverul: cloud/meta_leads.py) ---------- */
+const metaOn=()=>!!FS.cloud&&!!FS.meta&&modOn('crm');
+const metaNew=d=>!!(d.meta&&d.meta.seen===false);
+/* aceeași logică e și în put() din cloud/meta_leads.py */
+function metaPut(en){
+ const n=JSON.parse(JSON.stringify(en.deal));if(D.deals.some(x=>x.id===n.id))return null;
+ const ph=bkPhone(n.phone),x=D.deals.find(d=>d.stage!=='pierdut'&&((n.email&&String(d.email||'').trim().toLowerCase()===n.email)||(ph.length>=6&&bkPhone(d.phone)===ph)));
+ if(!x){D.deals.unshift(n);return n}
+ ['contact','email','phone','city'].forEach(k=>{if(!x[k])x[k]=n[k]});
+ x.timeline=x.timeline||[];x.timeline.unshift(n.timeline[0]);
+ if(n.notes)x.notes=`${String(x.notes||'').trimEnd()}\n\n${n.notes}`.trim();
+ x.meta=Object.assign({},n.meta,{again:true});return x;
+}
+/* serverul le-a pus deja în datele firmei; aici doar aducem copia deschisă la zi, deci fără save() */
+async function metaPoll(){
+ if(!D||document.hidden||!metaOn()||UI.modal)return;let j;try{j=await api('/api/meta/leaduri?dupa='+D.metaN)}catch(e){return}
+ if(UI.modal)return;
+ const pb=JSON.stringify(j.probleme||[]),chg=pb!==JSON.stringify(UI.metaPb||[]);UI.metaPb=j.probleme||[];
+ if(j.vechi)return cloudConflict();
+ const fresh=[];(j.items||[]).forEach(en=>{if(en.n<=D.metaN)return;const d=metaPut(en);D.metaN=en.n;if(d&&metaNew(d))fresh.push(d)});
+ if(fresh.length)toast(fresh.length===1?`Lead nou: ${fresh[0].company}`:`${fresh.length} lead-uri noi din reclame`,fresh.length===1?[[fresh[0].meta.platform,fresh[0].meta.formName].filter(Boolean).join(' · ')]:null,'Facebook și Instagram',9000,[fresh.length===1?{label:'Deschide',a:'deal',id:fresh[0].id}:{label:'Vezi clienții',a:'go',view:'crm'}]);
+ const onSet=UI.view==='setari'&&UI.setTab==='meta';if(onSet&&!UI.metaF&&!UI.metaBusy)metaLoad();
+ if(!fresh.length&&!chg)return;
+ const a=document.activeElement;if(UI.drawer||(a&&a.matches('input,textarea,select')))renderNav();else render();
+}
+function metaAlerts(){
+ const out=[],l=D.deals.filter(metaNew);
+ if(metaOn())(UI.metaPb||[]).forEach(p=>out.push({sev:p.off?'crit':'warn',title:p.off?`Lead-urile din Facebook s-au oprit: ${p.name}`:`Lead-urile din Facebook au o problemă: ${p.name}`,text:p.text,btn:p.off?'Reconectează':'Vezi',a:'meta-set'}));
+ if(l.length>3)out.push({sev:'warn',title:`${l.length} lead-uri noi din reclame`,text:'Încă nu le-ai deschis. În Clienți au eticheta „Nou”.',btn:'Vezi clienții',a:'go',view:'crm'});
+ else l.forEach(d=>out.push({sev:'warn',title:`${d.meta.again?'A completat din nou un formular':'Lead nou'}: ${d.company}`,text:[d.meta.platform,d.meta.formName,fmtStamp(d.meta.at)].filter(Boolean).join(' · '),btn:'Deschide',a:'deal',id:d.id}));
+ return out;
+}
+function metaSec(d){
+ const m=d.meta;if(!m)return'';
+ return`<div class="sec"><h3>Din reclamă</h3><dl class="kv"><dt>Platformă</dt><dd>${esc(m.platform||'Meta')} · ${fmtStamp(m.at)}</dd>${m.formName?`<dt>Formular</dt><dd>${esc(m.formName)}</dd>`:''}${m.adName?`<dt>Reclamă</dt><dd>${esc(m.adName)}</dd>`:''}${m.campaign?`<dt>Campanie</dt><dd>${esc(m.campaign)}</dd>`:''}</dl></div>`;
+}
+/* întoarcerea de la Facebook (/?meta=…) și linkul din email */
+const META_BACK={refuzat:'Nu ai terminat conectarea. Dacă vrei lead-urile în Allboard, încearcă din nou și acceptă toate permisiunile.',expirat:'A trecut prea mult timp de la pornirea conectării. Încearcă din nou.',eroare:'Facebook nu a răspuns cum trebuie. Încearcă din nou peste câteva minute.','fara-pagini':'Facebook nu ne-a dat nicio pagină. Încearcă din nou și bifează pagina firmei; trebuie să fii administrator pe ea.'};
+function metaReturn(){
+ if(!FS.cloud)return;const k=new URLSearchParams(location.search).get('meta');if(!k)return;
+ history.replaceState(null,'',location.pathname);if(!metaOn())return;
+ UI.view='setari';UI.setTab='meta';if(META_BACK[k])UI.metaMsg=META_BACK[k];
+}
+const metaSet=j=>{UI.metaS=j;UI.metaPb=(j.pages||[]).filter(p=>p.err).map(p=>({name:p.name,off:!p.on,text:p.err}))};
+const metaDraw=()=>{if(UI.view==='setari'&&UI.setTab==='meta'&&!UI.modal)render();else renderNav()};
+async function metaLoad(){
+ if(UI.metaBusy||UI.metaLd)return;UI.metaLd=true;const old=JSON.stringify(UI.metaS);
+ try{metaSet(await api('/api/meta'));UI.metaErr=''}catch(e){UI.metaErr=e.message}
+ UI.metaLd=false;if(UI.metaErr||JSON.stringify(UI.metaS)!==old)metaDraw();
+}
+async function metaAct(body,ok){
+ if(UI.metaBusy)return null;UI.metaBusy=body.action+(body.page||'');metaDraw();let j=null;
+ try{j=await api('/api/meta',{method:'POST',body:JSON.stringify(body)});UI.metaMsg=''}catch(e){UI.metaMsg=e.message;try{metaSet(await api('/api/meta'))}catch(x){}}
+ UI.metaBusy='';if(j&&j.pages){metaSet(j);if(ok)ok(j)}metaDraw();return j;
+}
+function metaSettings(){
+ const s=UI.metaS,busy=UI.metaBusy,dis=busy?'disabled':'';
+ const intro=`<section class="panel"><div class="panel-h"><h2>Lead-uri din Facebook și Instagram</h2></div>
+  <p class="muted small">Când cineva completează formularul din reclama ta, intră singur în Clienți, la etapa „${esc(stageName('lead'))}”, cu răspunsurile lui în Note. De obicei durează câteva secunde.</p>
+  ${UI.metaMsg?`<div class="warnbox" role="alert">${esc(UI.metaMsg)}</div>`:''}`;
+ if(!s){if(!UI.metaErr&&!UI.metaLd)setTimeout(metaLoad,0);return`${intro}${UI.metaErr?`<div class="warnbox">${esc(UI.metaErr)}</div><div class="actions"><button class="btn" data-a="meta-retry">Încearcă din nou</button></div>`:'<p class="muted small">Se încarcă…</p>'}</section>`}
+ const off=s.pages.some(p=>!p.on);
+ return`${intro}${s.open?'':'<p class="note">Până la aprobarea Meta, vezi doar tu această pagină și se pot conecta doar conturile cu rol în aplicația Meta.</p>'}
+  <p class="note">Ca să conectezi pagina, intră pe Facebook cu un cont care o administrează și are acces la reclame. Acceptă toate permisiunile cerute, altfel lead-urile nu pot fi citite.</p>
+  <div class="actions"><button class="btn ${s.pages.length&&!off?'':'primary'}" data-a="meta-start" ${dis}>${off?'Reconectează Facebook':s.pages.length?'Conectează altă pagină':'Conectează Facebook'}</button></div></section>
+  ${s.pick.some(p=>!p.mine)?`<section class="panel"><div class="panel-h"><h2>Alege pagina</h2><button class="btn ghost sm" data-a="meta-cancel" ${dis}>Închide lista</button></div><div class="rows">${s.pick.map(p=>`<div class="row"><span class="grow ti">${esc(p.name)}${p.taken?'<span class="meta" style="display:block">Conectată la altă firmă din Allboard</span>':!p.ok?'<span class="meta" style="display:block">Contul tău nu are acces la reclamele paginii</span>':''}</span>${p.mine?'<span class="chip ship">Conectată</span>':`<button class="btn primary sm" data-a="meta-connect" data-id="${esc(p.id)}" ${p.taken||!p.ok||busy?'disabled':''}>${UI.metaBusy==='conecteaza'+p.id?'Se conectează…':'Conectează'}</button>`}</div>`).join('')}</div></section>`:''}
+  ${s.pages.map(p=>metaPageHTML(p,dis)).join('')}`;
+}
+function metaPageHTML(p,dis){
+ const f=UI.metaF&&UI.metaF.page===p.id?UI.metaF:null,b=k=>UI.metaBusy===k+p.id,nr=(n,u,m)=>n===1?`1 ${u}`:`${n} ${n%100>=20||(n&&n%100===0)?'de ':''}${m}`;
+ return`<section class="panel"><div class="panel-h"><h2>${esc(p.name)}</h2>${!p.on?'<span class="chip rec">Deconectată de Facebook</span>':p.err?'<span class="chip warn">Are o problemă</span>':'<span class="chip ship">Conectată</span>'}</div>
+  ${p.err?`<div class="warnbox">${esc(p.err)}</div>`:''}
+  <dl class="kv"><dt>Primite</dt><dd>${nr(p.got,'lead','lead-uri')}</dd><dt>Ultimul</dt><dd>${p.lastLead?fmtStamp(p.lastLead*1000):'Încă niciunul'}</dd>${p.wait?`<dt>Pe drum</dt><dd>${p.on?`${nr(p.wait,'lead','lead-uri')}: mai încercăm singuri`:`${nr(p.wait,'lead așteaptă','lead-uri așteaptă')} reconectarea`}</dd>`:''}${p.failed?`<dt>Necitite</dt><dd>${nr(p.failed,'lead','lead-uri')}. Apasă „Sincronizează acum”; dacă nu ajută, le găsești în Meta Business Suite.</dd>`:''}<dt>Formulare</dt><dd>${p.all?'Toate, inclusiv cele viitoare':nr(p.forms.length,'formular ales','formulare alese')}</dd></dl>
+  ${f?`<div class="mods" style="grid-template-columns:1fr"><label class="mod ${f.all?'on':''}"><input type="checkbox" id="meta-all" ${f.all?'checked':''}><span><b>Toate formularele paginii</b><span class="ds">Și cele pe care le faci de acum înainte.</span></span></label>
+   ${f.all?'':f.list.map(x=>`<label class="mod ${f.sel.includes(x.id)?'on':''}"><input type="checkbox" id="meta-f-${esc(x.id)}" data-metaf="${esc(x.id)}" ${f.sel.includes(x.id)?'checked':''}><span><b>${esc(x.name)}</b>${x.on?'':'<span class="ds">Arhivat sau oprit</span>'}</span></label>`).join('')||'<p class="muted small">Pagina nu are încă niciun formular.</p>'}</div>
+   <div class="actions"><button class="btn primary sm" data-a="meta-forms-save" data-id="${esc(p.id)}" ${dis}>Salvează formularele</button><button class="btn ghost sm" data-a="meta-forms-x">Anulează</button></div>`
+  :`<div class="actions">${p.on?`<button class="btn sm" data-a="meta-forms" data-id="${esc(p.id)}" ${dis}>${b('formulare')?'Se încarcă…':'Alege formularele'}</button><button class="btn sm" data-a="meta-sync" data-id="${esc(p.id)}" ${dis}>${b('sincronizeaza')?'Se caută…':'Sincronizează acum'}</button><button class="btn sm" data-a="meta-import" data-id="${esc(p.id)}" ${dis}>Adu ultimele 30 de zile</button>`:''}<button class="btn danger sm" data-a="meta-off" data-id="${esc(p.id)}" ${dis}>Deconectează</button></div>`}</section>`;
+}
+const metaGot=j=>{toast(j.nou===1?'Am găsit 1 lead nou':j.nou?`Am găsit ${j.nou} lead-uri noi`:'Nu lipsea niciun lead',j.nou?['Sunt în Clienți']:null);metaPoll()};
+Object.assign(A,{
+ 'meta-set':()=>{UI.setTab='meta';A.go({view:'setari'});metaLoad()},
+ 'meta-retry':()=>{UI.metaErr='';metaLoad()},
+ 'meta-start':async()=>{const j=await metaAct({action:'start'});if(j&&j.url)location.href=j.url},
+ 'meta-cancel':()=>metaAct({action:'renunta'}),
+ 'meta-connect':ds=>metaAct({action:'conecteaza',page:ds.id},()=>toast('Pagina e conectată',['De acum, răspunsurile din formulare intră în Clienți'])),
+ 'meta-forms':ds=>metaAct({action:'formulare',page:ds.id},j=>{const p=j.pages.find(x=>x.id===ds.id);if(p)UI.metaF={page:p.id,all:p.all,sel:p.forms.slice(),list:j.formulare||[]}}),
+ 'meta-forms-x':()=>{UI.metaF=null;render()},
+ 'meta-forms-save':ds=>{const f=UI.metaF;if(!f)return;if(!f.all&&!f.sel.length){toast('Alege cel puțin un formular',['Ca să oprești tot, deconectează pagina']);return}
+  metaAct({action:'alege',page:ds.id,all:f.all,forms:f.sel},()=>{UI.metaF=null;toast('Formularele s-au salvat')})},
+ 'meta-sync':ds=>metaAct({action:'sincronizeaza',page:ds.id},metaGot),
+ 'meta-import':(ds,b)=>{if(armBtn(b,'Apasă din nou ca să aduci în Clienți lead-urile din ultimele 30 de zile'))metaAct({action:'sincronizeaza',page:ds.id,days:30},metaGot)},
+ 'meta-off':(ds,b)=>{if(armBtn(b,'Apasă din nou ca să deconectezi pagina. Clienții deja primiți rămân.'))metaAct({action:'deconecteaza',page:ds.id},()=>{UI.metaF=null;toast('Pagina e deconectată',['Clienții primiți au rămas în CRM'])})}
+});
+document.addEventListener('change',e=>{
+ const f=UI.metaF,t=e.target;if(!f||!(t.id==='meta-all'||t.dataset.metaf))return;
+ if(t.id==='meta-all')f.all=t.checked;else f.sel=t.checked?[...f.sel,t.dataset.metaf]:f.sel.filter(x=>x!==t.dataset.metaf);
+ const id=t.id;render();const el=document.getElementById(id);if(el)el.focus();
 });
 
 /* ---------- pagina clientului: D are doar ce trimite client_view() din server ---------- */

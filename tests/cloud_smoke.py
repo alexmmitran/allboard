@@ -10,6 +10,7 @@ Serverul pornește pe portul 18790, cu o bază SQLite într-un folder temporar. 
 import base64
 import datetime as dt
 import hashlib
+import hmac
 import http.server
 import json
 import os
@@ -21,6 +22,7 @@ import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -95,6 +97,8 @@ def start(db_path, setup=True, extra=None):
     for k in ("ALLBOARD_PUBLIC_URL", "ALLBOARD_TEAM_URL", "ALLBOARD_BOOK_URL", "ALLBOARD_CLIENT_URL",
               "ALLBOARD_MAIL_FROM", "ALLBOARD_MAIL_URL", "ALLBOARD_MAIL_KEY", "ALLBOARD_MAIL_WAIT", "ALLBOARD_MAIL_TICK"):
         env.pop(k, None)
+    for k in [k for k in env if k.startswith("ALLBOARD_META_")]:
+        env.pop(k)
     env.update(extra or {})
     if setup:
         env["ALLBOARD_SETUP"] = "1"
@@ -1554,6 +1558,428 @@ def test_browser(tmp):
     check(not errs, "browser: fără erori JavaScript" + (f" ({errs[:3]})" if errs else ""))
 
 
+class FakeMeta:
+    """Ține locul Facebook: conectarea, paginile, formularele și lead-urile. `broken` = ce eroare dă la citirea unui lead."""
+    APP, SECRET, VERIFY, KEY = "424242", "secretul-aplicatiei-meta", "cuvant-de-verificare-1", "cheie-de-criptare-pentru-teste-0123456789"
+
+    def __init__(self):
+        self.pages = {"101": "Pagina Alfa", "202": "Pagina Beta"}
+        self.owners = {"cod-alfa": ("9001", ["101"]), "cod-beta": ("9002", ["202", "101"]), "cod-gol": ("9003", [])}
+        self.forms = {"501": ("101", "Ofertă nuntă"), "502": ("101", "Newsletter"), "601": ("202", "Cerere beta")}
+        self.leads, self.subs, self.broken, self.revoked, self.calls, self.bad = {}, set(), {}, set(), [], []
+        outer = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def out(self, code, j):
+                b = json.dumps(j).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+
+            def handle_any(self):
+                u = urllib.parse.urlsplit(self.path)
+                n = int(self.headers.get("Content-Length") or 0)
+                q = dict(urllib.parse.parse_qsl(u.query + "&" + self.rfile.read(n).decode() if n else u.query))
+                ver, _, path = u.path.lstrip("/").partition("/")
+                outer.calls.append((self.command, path, q))
+                if path == "dialog/oauth":
+                    self.send_response(302)
+                    self.send_header("Location", q["redirect_uri"] + "?" + urllib.parse.urlencode({"code": "cod-alfa", "state": q["state"]}))
+                    self.send_header("Content-Length", "0")
+                    return self.end_headers()
+                self.out(*outer.answer(self.command, path, q))
+            do_GET = do_POST = do_DELETE = handle_any
+
+            def log_message(self, *a):
+                pass
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.url = f"http://127.0.0.1:{self.srv.server_port}"
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def env(self, **k):
+        return dict({"ALLBOARD_META_APP_ID": self.APP, "ALLBOARD_META_APP_SECRET": self.SECRET, "ALLBOARD_META_VERIFY_TOKEN": self.VERIFY, "ALLBOARD_META_KEY": self.KEY,
+                     "ALLBOARD_META_TEST_URL": self.url, "ALLBOARD_META_TICK": "0.2", "ALLBOARD_META_BACKOFF": "1", "ALLBOARD_META_OPEN": "1"}, **k)
+
+    def answer(self, method, path, q):
+        err = lambda code, http=400: (http, {"error": {"code": code, "message": "SECRET-DIN-MESAJ " + q.get("access_token", "")}})
+        if path == "oauth/access_token":
+            if q.get("client_secret") != self.SECRET:
+                return err(1)
+            if q.get("grant_type") == "fb_exchange_token":
+                return 200, {"access_token": q["fb_exchange_token"].replace("SCURT", "LUNG")}
+            return (200, {"access_token": "TOKEN-SCURT-" + q["code"], "expires_in": 3600}) if q.get("code") in self.owners else err(100)
+        tok = q.get("access_token", "")
+        if q.get("appsecret_proof") != hmac.new(self.SECRET.encode(), tok.encode(), hashlib.sha256).hexdigest():
+            self.bad.append(path)
+            return err(100)
+        if path in ("me", "me/accounts"):
+            uid, pages = self.owners[tok.split("TOKEN-LUNG-")[1]]
+            return (200, {"id": uid}) if path == "me" else (200, {"data": [{"id": p, "name": self.pages[p], "access_token": f"TOKEN-PAGINA-{p}-{uid}", "tasks": ["ADVERTISE"]} for p in pages]})
+        if tok in self.revoked:
+            return err(190)
+        page = tok.split("-")[2]
+        oid, _, edge = path.partition("/")
+        if edge == "subscribed_apps":
+            if method == "POST":
+                self.subs.add(oid)
+            elif method == "DELETE":
+                self.subs.discard(oid)
+            return 200, {"data": [{"id": self.APP, "subscribed_fields": ["leadgen"]}] if oid in self.subs else []}
+        if edge == "leadgen_forms":
+            return 200, {"data": [{"id": k, "name": v[1], "status": "ACTIVE"} for k, v in self.forms.items() if v[0] == oid]}
+        if edge == "leads":
+            since = json.loads(q["filtering"])[0]["value"]
+            rows = [x for x in self.leads.values() if x["form_id"] == oid and dt.datetime.fromisoformat(x["created_time"]).timestamp() > since]
+            i = int(q.get("after") or 0)  # câte două pe pagină, ca să se vadă și trecerea la pagina următoare
+            return 200, {"data": rows[i:i + 2], "paging": {"cursors": {"after": str(i + 2)}, **({"next": "https://rau.example/"} if i + 2 < len(rows) else {})}}
+        if oid in self.forms:
+            return 200, {"id": oid, "name": self.forms[oid][1], "questions": [{"key": "buget?", "label": "Ce buget ai?", "options": [{"key": "sub_5000", "value": "Sub 5.000 lei"}]}, {"key": "email", "label": "Email"}]}
+        if oid in self.broken:
+            return err(self.broken[oid], 500)
+        x = self.leads.get(oid)
+        return (200, x) if x and self.forms[x["form_id"]][0] == page else err(100)
+
+    def lead(self, lid, form="501", ago=0, ad="Reclama de vară", **f):
+        at = dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=ago)
+        self.leads[lid] = {"id": lid, "created_time": at.isoformat(timespec="seconds"), "form_id": form, "ad_id": "77", "ad_name": ad, "campaign_name": "Vara", "platform": "ig",
+                           "field_data": [{"name": k, "values": [v]} for k, v in f.items()]}
+        return {"object": "page", "entry": [{"id": self.forms[form][0], "time": 1, "changes": [{"field": "leadgen", "value": {"leadgen_id": lid, "page_id": self.forms[form][0], "form_id": form}}]}]}
+
+    def hook(self, payload, secret=None, path="/integrations/meta/webhook"):
+        raw = json.dumps(payload).encode()
+        sig = "sha256=" + hmac.new((secret or self.SECRET).encode(), raw, hashlib.sha256).hexdigest()
+        return Client().req(path, "POST", raw, {"X-Hub-Signature-256": sig, "Content-Type": "application/json"}, app=False)[0]
+
+    def signed(self, uid, secret=None):
+        b64 = lambda b: base64.urlsafe_b64encode(b).decode().rstrip("=")
+        body = b64(json.dumps({"user_id": uid, "algorithm": "HMAC-SHA256"}).encode())
+        return ("signed_request=" + b64(hmac.new((secret or self.SECRET).encode(), body.encode(), hashlib.sha256).digest()) + "." + body).encode()
+
+
+def until(fn, secs=10):
+    for _ in range(int(secs / 0.1)):
+        if fn():
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def test_meta_rules():
+    """Regulile din meta_leads.py: criptarea, câmpurile, potrivirea cu o fișă deschisă, jurnalul."""
+    sys.path[:0] = [os.path.join(ROOT, "app"), os.path.join(ROOT, "cloud")]
+    import meta_leads as ml
+    box = ml.seal("k" * 40, "token-ă", "firma:1")
+    check("token" not in box and box != ml.seal("k" * 40, "token-ă", "firma:1") and ml.unseal("k" * 40, box, "firma:1") == "token-ă", "meta: tokenul se criptează și se citește înapoi")
+    for what, key, b, aad in (("altă cheie", "x" * 40, box, "firma:1"), ("altă firmă", "k" * 40, box, "alta:1"), ("text umblat", "k" * 40, box[:-6] + "AAAAAA", "firma:1")):
+        try:
+            ml.unseal(key, b, aad)
+            check(False, "meta: tokenul nu se deschide cu " + what)
+        except ml.MetaError as e:
+            check(e.kind == "token", "meta: tokenul nu se deschide cu " + what)
+    check([ml.phone(x) for x in ("0722 111 222", "+40 722 111 222", "0040722111222", "+44 20 7946 0958", "abc")] == ["+40722111222"] * 3 + ["+442079460958", ""], "meta: telefoanele românești devin +40…")
+    lead = lambda i, **f: {"id": str(i), "created_time": "2026-06-01T10:00:00+0000", "platform": "fb", "field_data": [{"name": k, "values": [v]} for k, v in f.items()]}
+    en = ml.entry(lead(1, first_name="Ana", last_name="Pop", email="ANA@x.ro", oras_preferat="Iași", job_title="Director"), {}, 1, 0)["deal"]
+    check(en["contact"] == "Ana Pop" and en["company"] == "Ana Pop" and en["email"] == "ana@x.ro" and "Oras preferat: Iași" in en["notes"] and "Funcție: Director" in en["notes"], "meta: numele se compune, întrebările proprii merg în Note")
+    check(ml.entry(lead(2), {}, 1, 0)["deal"]["company"] == "Lead din Meta", "meta: un formular gol face totuși o fișă")
+    d = {"deals": [{"id": "x", "company": "Firma", "email": "ana@x.ro", "stage": "oferta", "notes": "ale mele", "timeline": []}, {"id": "y", "company": "Veche", "phone": "0722111222", "stage": "pierdut"}]}
+    log = {"n": 2, "cut": 0, "items": [ml.entry(lead(1, email="ana@x.ro", phone_number="0733", buget="mic"), {}, 1, 0), ml.entry(lead(2, phone_number="0722111222"), {}, 2, 0)]}
+    check(ml.merge(d, log) and not ml.merge(d, log) and len(d["deals"]) == 3, "meta: un client pierdut care revine primește fișă nouă, unul în lucru nu")
+    x = next(x for x in d["deals"] if x["id"] == "x")
+    check(x["notes"].startswith("ale mele\n\n") and "mic" in x["notes"] and x["stage"] == "oferta" and x["meta"]["again"] and len(x["timeline"]) == 1, "meta: răspunsurile noi se adaugă la fișa existentă, fără să schimbe etapa")
+    import allboard_server as core
+    import client_portal as cp
+    x["notes"], acc = "notă internă", {"id": "c1", "login": "ana@x.ro", "name": "Ana", "auth": "x", "dealIds": ["x"]}
+    d.update(app="cadru", studio={}, team=[{"id": "p1", "name": "Dan", "payType": "proiect"}], clientAccounts=[acc], cportal={}, events=[], retainers=[],
+             projects=[{"id": "pr", "name": "Film", "dealId": "x", "team": ["p1"], "phase": "montaj", "deliverables": [], "rev": {"used": 0, "max": 2}}])
+    views = json.dumps([core.portal_view(d, "p1"), cp.client_view(d, acc)], ensure_ascii=False)
+    check("Film" in views and not re.search(r"meta|Meta Lead|notă internă", views), "meta: nimic despre reclame în portalul echipei sau al clienților")
+    ml.trim(log, 31 * 86400)
+    check(log["items"] == [] and log["cut"] == 2 and ml.too_old({"metaN": 1}, log) and not ml.too_old({"metaN": 2}, log), "meta: jurnalul se curăță după 30 de zile, iar o copie mai veche e recunoscută")
+
+
+def test_meta(tmp):
+    db_path = os.path.join(tmp, "meta.db")
+    fm, login = FakeMeta(), {"email": "ana@alfa.ro", "parola": "parola-lunga-alfa"}
+    logs = ""
+    # fără chei: funcția nu există și nu strică nimic
+    srv = start(db_path)
+    try:
+        a = Client()
+        a.req("/api/configurare", "POST", {"firma": "Alfa", "slug": "alfa", "nume": "Ana", **login})
+        check(a.req("/api/ping")[1]["meta"] is False and a.req("/api/meta")[0] == 404 and a.req("/api/meta", "POST", {"action": "start"})[0] == 404
+              and a.req("/integrations/meta/webhook")[0] == 404 and fm.hook({"object": "page"}) == 404, "meta: fără chei, funcția e oprită")
+    finally:
+        logs += stop(srv)
+    add_tenant(db_path, "beta", "bob@beta.ro", "parola-lunga-beta")
+    srv = start(db_path, setup=False, extra=dict(fm.env(ALLBOARD_PLATFORM_ADMINS="ana@alfa.ro"), ALLBOARD_META_OPEN=""))
+    try:
+        a, b = Client(), Client()
+        a.req("/api/intra", "POST", login)
+        b.req("/api/intra", "POST", {"email": "bob@beta.ro", "parola": "parola-lunga-beta"})
+        check(a.req("/api/ping")[1]["meta"] is True and b.req("/api/ping")[1]["meta"] is False and b.req("/api/meta")[0] == 404 and b.req("/api/meta", "POST", {"action": "start"})[0] == 404,
+              "meta: până la aprobare, o vede doar adminul platformei")
+    finally:
+        logs += stop(srv)
+
+    mail = FakeMail()
+    env = fm.env(ALLBOARD_MAIL_FROM="expeditor@test.ro", ALLBOARD_MAIL_URL=mail.url, ALLBOARD_MAIL_KEY="cheie", ALLBOARD_PUBLIC_URL=BASE)
+    srv = start(db_path, setup=False, extra=env)
+    try:
+        a, b, anon = Client(), Client(), Client()
+        a.req("/api/intra", "POST", login)
+        b.req("/api/intra", "POST", {"email": "bob@beta.ro", "parola": "parola-lunga-beta"})
+        base = {"app": "cadru", "studio": {"nume": "X"}, "deals": [], "projects": [], "events": [], "team": [], "metaN": 0}
+        for c in (a, b):
+            c.req("/api/data", "PUT", base)
+        deals = lambda c: c.req("/api/data")[1]["deals"]
+        page = lambda c, i=0: c.req("/api/meta")[1]["pages"][i]
+        post = lambda c, **k: c.req("/api/meta", "POST", k)
+
+        q = "/integrations/meta/webhook?hub.mode=subscribe&hub.challenge=12345&hub.verify_token="
+        check(anon.req(q + fm.VERIFY, app=False)[:2] == (200, 12345) and anon.req(q + "gresit", app=False)[0] == 403, "meta: adresa webhook-ului se verifică doar cu cuvântul corect")
+        check(anon.req("/api/meta")[0] == 401 and a.req("/api/meta", "POST", {"action": "start"}, app=False)[0] == 403, "meta: setările cer login și antetul aplicației")
+
+        def connect(c, code, pid, st=None):
+            url = post(c, action="start")[1]["url"]
+            state = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["state"][0]
+            loc = c.req(f"/integrations/meta/intoarcere?code={code}&state={state}", app=False)[2]["Location"]
+            return loc, state, (post(c, action="conecteaza", page=pid) if pid else None)
+        url = post(a, action="start")[1]["url"]
+        qs = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+        check(qs["redirect_uri"] == [BASE + "/integrations/meta/intoarcere"] and "leads_retrieval" in qs["scope"][0] and "pages_manage_metadata" in qs["scope"][0] and fm.SECRET not in url, "meta: conectarea pleacă spre Facebook cu permisiunile potrivite")
+        back = lambda c, st, extra="&code=cod-alfa": c.req(f"/integrations/meta/intoarcere?state={st}{extra}", app=False)[2]["Location"]
+        check(back(b, qs["state"][0]) == "/?meta=expirat" and back(anon, qs["state"][0]) == "/intra", "meta: întoarcerea de la Facebook merge doar în sesiunea care a pornit-o")
+        check(back(a, qs["state"][0], "&error=access_denied") == "/?meta=refuzat" and back(a, qs["state"][0]) == "/?meta=expirat", "meta: refuzul e tratat, iar linkul de întoarcere merge o singură dată")
+        check(connect(a, "cod-gresit", None)[0] == "/?meta=eroare" and connect(a, "cod-gol", None)[0] == "/?meta=fara-pagini", "meta: codul greșit sau lipsa paginilor dau un mesaj")
+        check(post(a, action="conecteaza", page="101")[0] == 410, "meta: nu se poate conecta o pagină pe care Facebook nu a dat-o")
+        fm.lead("999", email="vechi@x.ro", ago=5 * 86400)
+        loc, _, r = connect(a, "cod-alfa", "101")
+        check(loc == "/?meta=alege" and r[0] == 200 and r[1]["pages"][0]["on"] and r[1]["pages"][0]["all"] and "101" in fm.subs, "meta: pagina se conectează și se abonează la lead-uri")
+        _, _, r = connect(b, "cod-beta", "101")
+        check(r[0] == 409 and b.req("/api/meta")[1]["pages"] == [] and [p["taken"] for p in b.req("/api/meta")[1]["pick"]] == [False, True], "meta: o pagină aparține unei singure firme")
+        check(post(b, action="conecteaza", page="202")[0] == 200, "meta: a doua firmă își conectează pagina ei")
+        check(all(post(b, action=x, page="101")[0] == 404 for x in ("deconecteaza", "formulare", "sincronizeaza")) and post(b, action="alege", page="101", all=True, forms=[])[0] == 404, "meta: o firmă nu umblă la pagina alteia")
+
+        # lead-ul ajunge, o singură dată, la firma lui
+        ev = fm.lead("1001", full_name="Ioana Rus", email="Ioana@X.ro", phone_number="+40722111222", **{"buget?": "sub_5000"})
+        ver = a.req("/api/data")[2]["X-Versiune"]
+        check(fm.hook(ev, secret="alt-secret") == 401 and fm.hook(ev, secret=fm.SECRET + "x") == 401 and anon.req("/integrations/meta/webhook", "POST", ev, app=False)[0] == 401, "meta: un anunț cu semnătură greșită sau fără e refuzat")
+        time.sleep(0.6)
+        check(deals(a) == [], "meta: anunțul refuzat nu lasă nimic în CRM")
+        check([fm.hook(ev) for _ in range(3)] == [200] * 3 and until(lambda: deals(a)), "meta: lead-ul intră în CRM")
+        time.sleep(0.5)
+        fm.hook(ev)
+        time.sleep(0.5)
+        da = deals(a)
+        d = da[0]
+        check(len(da) == 1 and deals(b) == [], "meta: anunțul repetat nu dublează fișa, iar cealaltă firmă nu vede nimic")
+        check(d["company"] == "Ioana Rus" and d["email"] == "ioana@x.ro" and d["phone"] == "+40722111222" and d["source"] == "Meta Lead Ads" and d["stage"] == "lead" and "Ce buget ai? Sub 5.000 lei" in d["notes"]
+              and d["meta"]["formName"] == "Ofertă nuntă" and d["meta"]["platform"] == "Instagram" and d["meta"]["adName"] == "Reclama de vară" and d["meta"]["seen"] is False, "meta: fișa are contactul, sursa și răspunsurile din formular")
+        check(a.req("/api/data")[2]["X-Versiune"] == ver, "meta: un lead nou nu dă conflict adminului")
+        code, _, h = a.req("/api/data", "PUT", dict(base, deals=[{"id": "m1", "company": "Scris de mine", "stage": "lead"}]), {"X-Versiune": ver})
+        check(code == 200 and {x["id"] for x in deals(a)} == {"m1", "ml1001"}, "meta: salvarea dintr-un tab vechi nu pierde lead-ul și nici munca adminului")
+        j = a.req("/api/meta/leaduri?dupa=0")[1]
+        check([x["id"] for x in j["items"]] == ["1001"] and not j["vechi"] and a.req("/api/meta/leaduri?dupa=1")[1]["items"] == [] and b.req("/api/meta/leaduri?dupa=0")[1]["items"] == [], "meta: aplicația deschisă află doar ce e nou, doar pentru firma ei")
+        cur, _, h = a.req("/api/data")[1], 0, a.req("/api/data")[2]
+        cur["deals"] = [x for x in cur["deals"] if x["id"] != "ml1001"]
+        a.req("/api/data", "PUT", cur, {"X-Versiune": h["X-Versiune"]})
+        fm.hook(ev)
+        post(a, action="sincronizeaza", page="101", days=30)
+        check({x["id"] for x in deals(a)} == {"m1", "ml999"}, "meta: un client șters nu revine, iar importul aduce lead-urile mai vechi")
+        check(next(x for x in deals(a) if x["id"] == "ml999")["meta"]["seen"] is True, "meta: lead-urile aduse la import nu se anunță ca noi")
+
+        # un fișier importat cu un număr prea mare nu oprește lead-urile următoare
+        _, cur, h = a.req("/api/data")
+        a.req("/api/data", "PUT", dict(cur, metaN=5000), {"X-Versiune": h["X-Versiune"], "X-Import": "1"})
+        fm.hook(fm.lead("1002", full_name="După import"))
+        check(until(lambda: any(x["id"] == "ml1002" for x in deals(a))), "meta: după un import de date, lead-urile intră în continuare")
+
+        # Facebook nu răspunde: se reîncearcă
+        fm.broken["1003"] = 2
+        fm.hook(fm.lead("1003", full_name="Cu întârziere"))
+        until(lambda: sum(1 for m, p, _ in fm.calls if p == "1003") >= 2)
+        check(page(a)["wait"] == 1 and not any(x["id"] == "ml1003" for x in deals(a)), "meta: dacă Facebook dă eroare, lead-ul rămâne la rând")
+        fm.broken.clear()
+        check(until(lambda: any(x["id"] == "ml1003" for x in deals(a))) and page(a)["wait"] == 0, "meta: la următoarea încercare, lead-ul intră")
+        # anunțul nu a ajuns deloc: îl găsește verificarea
+        fm.lead("1004", full_name="Fără anunț")
+        fm.lead("1005", full_name="Fără anunț 2")
+        fm.lead("1006", full_name="Fără anunț 3")
+        r = post(a, action="sincronizeaza", page="101")
+        check(r[0] == 200 and r[1]["nou"] == 3 and {"ml1004", "ml1005", "ml1006"} <= {x["id"] for x in deals(a)}, "meta: verificarea aduce lead-urile pierdute, din toate paginile listei")
+
+        # doar formularele alese
+        r = post(a, action="formulare", page="101")
+        check([(f["id"], f["name"]) for f in r[1]["formulare"]] == [("501", "Ofertă nuntă"), ("502", "Newsletter")], "meta: firma vede formularele paginii ei")
+        check(post(a, action="alege", page="101", all=False, forms=[])[0] == 400 and post(a, action="alege", page="101", all=False, forms=["501"])[0] == 200, "meta: firma alege formularele")
+        fm.hook(fm.lead("1007", form="502", full_name="Abonat newsletter"))
+        fm.hook(fm.lead("1008", full_name="Din formularul ales"))
+        check(until(lambda: any(x["id"] == "ml1008" for x in deals(a))) and not any(x["id"] == "ml1007" for x in deals(a)), "meta: formularele nealese nu intră în CRM")
+        post(a, action="alege", page="101", all=True, forms=[])
+        post(a, action="sincronizeaza", page="101", days=30)
+        check(any(x["id"] == "ml1007" for x in deals(a)), "meta: un formular bifat mai târziu își poate aduce lead-urile")
+
+        # acces retras, apoi reconectare
+        tok = "TOKEN-PAGINA-101-9001"
+        fm.revoked.add(tok)
+        fm.hook(fm.lead("1009", full_name="Cât era deconectat"))
+        check(until(lambda: not page(a)["on"]) and "Conectează din nou" in page(a)["err"] and page(a)["wait"] == 1 and a.req("/api/meta/leaduri?dupa=0")[1]["probleme"][0]["off"] is True, "meta: accesul retras se vede, iar lead-ul așteaptă")
+        mail.wait(1)
+        check(len(mail.got) == 1 and mail.got[0]["to"] == "ana@alfa.ro" and "Pagina Alfa" in mail.got[0]["text"], "meta: firma primește un singur email când se oprește pagina")
+        fm.lead("1010", full_name="Fără anunț, deconectat")
+        fm.revoked.clear()
+        connect(a, "cod-alfa", "101")
+        check(until(lambda: {"ml1009", "ml1010"} <= {x["id"] for x in deals(a)}) and page(a)["on"] and not page(a)["err"], "meta: după reconectare intră tot ce s-a strâns")
+
+        con = sqlite3.connect(db_path)
+        rows = " ".join(str(r) for t in ("meta_pages", "meta_pick", "meta_jobs", "docs", "backups", "audit", "sessions") for r in con.execute(f"SELECT * FROM {t}"))
+        con.close()
+        check("v1." in rows and "TOKEN" not in rows and fm.SECRET not in rows, "meta: în bază, tokenurile sunt criptate")
+
+        # ștergerea cerută din Facebook
+        for path in ("deauthorize", "stergere"):
+            check(anon.req("/integrations/meta/" + path, "POST", fm.signed("9001", "rau"), app=False)[0] == 400 and page(a)["on"], f"meta: {path} cere semnătura Meta")
+        code, j, _ = anon.req("/integrations/meta/stergere", "POST", fm.signed("9001"), app=False)
+        check(code == 200 and j["confirmation_code"] in j["url"] and not page(a)["on"] and page(b)["on"] and anon.req(j["url"][len(BASE):], app=False)[0] == 200, "meta: ștergerea datelor oprește doar paginile acelui om și dă un cod")
+        check(len(deals(a)) >= 8, "meta: clienții primiți rămân ai firmei")
+
+        # deconectare
+        r = post(b, action="deconecteaza", page="202")
+        check(r[0] == 200 and r[1]["pages"] == [] and "202" not in fm.subs, "meta: deconectarea oprește abonarea la Facebook")
+        fm.hook(fm.lead("2001", form="601", full_name="După deconectare"))
+        time.sleep(0.8)
+        check(deals(b) == [], "meta: după deconectare nu mai intră nimic")
+
+        # tokenurile nu ies de pe server
+        seen = json.dumps([c.req(p)[1] for c in (a, b) for p in ("/api/data", "/api/meta", "/api/ping", "/api/meta/leaduri?dupa=0")])
+        check("TOKEN" not in seen and "9001" not in seen, "meta: niciun token în date sau în răspunsurile către browser")
+        check(not fm.bad, "meta: toate cererile cu token au dovada appsecret_proof")
+    finally:
+        logs += stop(srv)
+        mail.srv.shutdown()
+    check(not any(x in logs for x in ("TOKEN", "SECRET-DIN-MESAJ", fm.SECRET, fm.KEY, fm.VERIFY, "ioana@x.ro", "cod-alfa")), "meta: jurnalul serverului nu are tokenuri, chei sau date de contact")
+
+
+def test_meta_browser(tmp):
+    """Cap-coadă, în browser: conectare, alegerea formularelor, lead nou pe ecranul deschis, deconectare."""
+    db_path, fm, errs, shots = os.path.join(tmp, "meta-browser.db"), FakeMeta(), [], os.path.join(ROOT, "dist")
+    os.makedirs(shots, exist_ok=True)
+    srv = start(db_path, extra=fm.env())
+    try:
+        login = {"email": "mia@meta.ro", "parola": "parola-lunga-meta"}
+        Client().req("/api/configurare", "POST", {"firma": "Lumina Film", "slug": "lumina", "nume": "Mia Pop", **login})
+        with sync_playwright() as pw:
+            b = pw.chromium.launch()
+            ctx = b.new_context(viewport={"width": 1280, "height": 900})
+            pg = ctx.new_page()
+            pg.on("pageerror", lambda e: errs.append(str(e)))
+            pg.on("console", lambda m: m.type == "error" and "Failed to load" not in m.text and errs.append(m.text))
+            pg.goto(BASE + "/intra")
+            pg.fill("#e", login["email"])
+            pg.fill("#p", login["parola"])
+            pg.click("#b")
+            pg.wait_for_selector("#app:not([hidden])")
+            pg.wait_for_function("FS.status==='saved'")
+            pg.evaluate("go('setari')")
+            pg.click("[data-a=set-tab][data-tab=meta]")
+            pg.click("[data-a=meta-start]")
+            pg.wait_for_selector("[data-a=meta-connect]")
+            check(pg.url == BASE + "/" and "Pagina Alfa" in pg.inner_text("#main"), "meta, browser: după Facebook, firma alege pagina")
+
+            def fit(p, name):
+                for light in (False, True):
+                    aspect(p, light)
+                    p.wait_for_timeout(150)
+                    p.screenshot(path=os.path.join(shots, f"meta-{name}-{'luminos' if light else 'inchis'}.png"), full_page=True)
+                check(p.evaluate("document.documentElement.scrollWidth<=window.innerWidth+1"), f"meta, browser: {name} fără scroll orizontal")
+                aspect(p, False)
+            fit(pg, "alege-desktop")
+            pg.click("[data-a=meta-connect]")
+            pg.wait_for_selector("[data-a=meta-forms]")
+            fm.hook(fm.lead("3001", full_name="Ioana Rus cu un nume foarte lung de tot", email="ioana@x.ro", phone_number="0722111222", **{"buget?": "sub_5000", "link": "https://exemplu.ro/" + "a" * 90}))
+            until(lambda: pg.evaluate("api('/api/meta/leaduri?dupa=0').then(j=>j.items.length)") == 1)
+            ver = pg.evaluate("FS.ver")
+            pg.evaluate("go('azi');metaPoll()")
+            pg.wait_for_selector(".alert [data-a=deal]")
+            check("Lead nou: Ioana Rus" in pg.inner_text("#main") and "Lead nou" in pg.inner_text("#toasts") and pg.evaluate("D.metaN") == 1, "meta, browser: lead-ul apare singur pe Azi")
+            time.sleep(0.8)
+            check(pg.evaluate("FS.ver") == ver, "meta, browser: primirea unui lead nu salvează nimic din browser")
+            same = pg.evaluate("api('/api/data').then(d=>JSON.stringify(d.deals)===JSON.stringify(D.deals))")
+            check(same, "meta, browser: fișa din aplicație e aceeași cu cea de pe server")
+            pg.evaluate("go('crm')")
+            check("Nou" in pg.inner_text("article.card"), "meta, browser: cardul are eticheta „Nou”")
+            pg.click("article.card")
+            pg.wait_for_selector(".drawer-b")
+            t = pg.inner_text(".drawer-b")
+            check("Ofertă nuntă" in t and "Sub 5.000 lei" in t and "Meta Lead Ads" in t and pg.evaluate("D.deals[0].meta.seen") is True, "meta, browser: fișa arată reclama și răspunsurile, iar lead-ul nu mai e nou")
+            pg.wait_for_function("FS.status==='saved'")
+            pg.evaluate("UI.modal=null;A['edit-deal']({id:'ml3001'})")
+            pg.wait_for_selector("#f-source")
+            check(pg.input_value("#f-source") == "Meta Lead Ads", "meta, browser: editarea fișei păstrează sursa")
+            pg.click("[data-a=save-deal]")
+            pg.wait_for_function("FS.status==='saved'")
+            # același om completează din nou: aplicația și serverul fac același lucru
+            fm.hook(fm.lead("3002", full_name="Ioana Rus", email="ioana@x.ro", oras="Iași"))
+            until(lambda: pg.evaluate("api('/api/meta/leaduri?dupa=1').then(j=>j.items.length)") == 1)
+            pg.evaluate("UI.drawer=null;render();metaPoll()")
+            pg.wait_for_function("D.metaN===2")
+            check(pg.evaluate("D.deals.length===1&&D.deals[0].meta.again") and pg.evaluate("api('/api/data').then(d=>JSON.stringify(d.deals)===JSON.stringify(D.deals))"), "meta, browser: același om nu primește a doua fișă, la fel ca pe server")
+
+            for i in range(4):
+                fm.hook(fm.lead(str(3100 + i), full_name=f"Persoana {i}"))
+            until(lambda: pg.evaluate("api('/api/meta/leaduri?dupa=2').then(j=>j.items.length)") == 4)
+            m = b.new_context(viewport={"width": 390, "height": 844}, storage_state=ctx.storage_state())
+            mp = m.new_page()
+            mp.on("pageerror", lambda e: errs.append(str(e)))
+            mp.goto(BASE + "/?meta=setari")
+            mp.wait_for_selector("[data-a=meta-forms]")
+            check(mp.url == BASE + "/", "meta, browser: linkul din email deschide direct setările")
+            fit(mp, "setari-telefon")
+            mp.click("[data-a=meta-forms]")
+            mp.wait_for_selector("#meta-all")
+            mp.uncheck("#meta-all")
+            mp.check("#meta-f-501")
+            fit(mp, "formulare-telefon")
+            mp.click("[data-a=meta-forms-save]")
+            mp.wait_for_selector("[data-a=meta-sync]")
+            check("1 formular ales" in mp.inner_text("#main"), "meta, browser: formularele alese se salvează")
+            mp.click("[data-a=meta-sync]")
+            mp.wait_for_function("document.querySelector('#toasts').innerText.includes('Nu lipsea')")
+            mp.evaluate("go('azi')")
+            check("5 lead-uri noi din reclame" in mp.inner_text("#main"), "meta, browser: multe lead-uri noi se adună într-o singură notificare")
+            mp.evaluate("document.querySelector('#toasts').innerHTML=''")
+            fit(mp, "azi-telefon")
+            mp.evaluate("go('crm')")
+            fit(mp, "clienti-telefon")
+            mp.evaluate("A.deal({id:'ml3001'})")
+            mp.wait_for_selector(".drawer-b")
+            mp.wait_for_timeout(400)
+            fit(mp, "fisa-telefon")
+            check(mp.evaluate("(()=>{const e=document.querySelector('.drawer-b');return e.scrollWidth<=e.clientWidth+1})()"), "meta, browser: fișa încape pe telefon, și cu un răspuns lung")
+            mp.evaluate("UI.drawer=null;render()")
+            fm.revoked.add("TOKEN-PAGINA-101-9001")
+            fm.hook(fm.lead("3200", full_name="Oprit"))
+            until(lambda: mp.evaluate("api('/api/meta/leaduri?dupa=99').then(j=>j.probleme.length)") == 1)
+            mp.evaluate("go('azi');metaPoll()")
+            mp.wait_for_selector(".alert.crit [data-a=meta-set]")
+            mp.click(".alert.crit [data-a=meta-set]")
+            mp.wait_for_function("document.querySelector('#main').innerText.includes('Reconectează Facebook')")
+            check("1 lead așteaptă reconectarea" in mp.inner_text("#main"), "meta, browser: pagina oprită se vede pe Azi și în Setări")
+            fit(mp, "oprit-telefon")
+            mp.click("[data-a=meta-off]")
+            mp.click("[data-a=meta-off]")
+            mp.wait_for_function("document.querySelector('#main').innerText.includes('Conectează Facebook')")
+            check(mp.evaluate("D.deals.length") == 5, "meta, browser: după deconectare, clienții rămân")
+            mp.evaluate("D.modules={crm:false};render()")
+            check(mp.locator("[data-tab=meta]").count() == 0, "meta, browser: fără modulul Clienți, setarea dispare")
+            b.close()
+    finally:
+        stop(srv)
+    check(not errs, "meta, browser: fără erori JavaScript" + (f" ({errs[:3]})" if errs else ""))
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="allboard-cloud-") as tmp:
         test_api(tmp)
@@ -1567,6 +1993,9 @@ def main():
         test_vertical_names()
         test_client_mail(tmp)
         test_client_browser(tmp)
+        test_meta_rules()
+        test_meta(tmp)
+        test_meta_browser(tmp)
         test_browser_accounts(tmp)
         test_browser(tmp)
     print()

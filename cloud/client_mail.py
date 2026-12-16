@@ -139,6 +139,23 @@ def invite(link, firma, last_day, until=""):
     return {"subject": "Invitație în beta Allboard", "text": text, "html": page}
 
 
+def meta_off(page, link):
+    """Către firmă: Facebook ne-a retras accesul la o pagină, deci lead-urile din reclame nu mai intră în CRM."""
+    e = lambda v: html.escape(v, quote=True)
+    page = _line(page, 120)
+    what = f"Facebook a oprit legătura dintre pagina „{page}” și Allboard, deci răspunsurile din formularele reclamelor nu mai intră în CRM."
+    how = "Se întâmplă, de exemplu, după schimbarea parolei de Facebook. Reconectează pagina din Setări, iar lead-urile venite între timp intră și ele."
+    text = "\n".join(["Bună!", "", what, "", how, "", f"Reconectează: {link}"])
+    page_html = (
+        '<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>'
+        '<body style="margin:0;padding:24px 12px;background:#eef1f8;font:16px/1.5 -apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Arial,sans-serif;color:#101a2e">'
+        '<div style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #dbe1ee;border-radius:14px;padding:28px 24px">'
+        '<p style="margin:0 0 14px;font-size:14px;color:#5b6478">Allboard</p><p style="margin:0;font-size:20px;font-weight:700">Lead-urile din Facebook s-au oprit</p>'
+        f'<p style="margin:12px 0 0">{e(what)}</p><p style="margin:12px 0 0">{e(how)}</p>'
+        f'<p style="margin:24px 0 0"><a href="{e(link)}" style="display:inline-block;background:#2b59ea;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 20px;border-radius:10px">Reconectează pagina</a></p></div></body></html>')
+    return {"subject": "Lead-urile din Facebook nu mai intră în Allboard", "text": text, "html": page_html}
+
+
 def sender_name(view):
     """Numele expeditorului: firma, cu „prin Allboard”, ca să fie clar cine trimite."""
     n = re.sub(r"[<>\",;:\\@\[\]()]+", " ", _line(view["studio"].get("nume"), 60))

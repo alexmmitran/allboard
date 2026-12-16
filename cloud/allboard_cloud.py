@@ -39,8 +39,9 @@ import allboard_server as core  # noqa: E402  (aceleași reguli ca pe laptop)
 sys.path.insert(0, HERE)
 import client_portal as cp  # noqa: E402  (regulile portalului de clienți)
 import client_mail as cm  # noqa: E402  (emailurile cu noutăți)
+import meta_leads as ml  # noqa: E402  (lead-urile din reclamele Facebook și Instagram)
 
-BUILD = "cloud-2026-12-16-2"
+BUILD = "cloud-2026-12-16-3"
 PORT = int(os.environ.get("PORT", "8080"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 DB_URL = os.environ.get("DATABASE_URL") or ("sqlite:///" + os.path.join(HERE, "allboard-cloud.db"))
@@ -72,6 +73,22 @@ MAIL_MAX_WAIT, MAIL_TRIES = 3 * 3600, 6
 MAIL_PER_FIRM = 40  # emailuri pe zi ale unei firme: Gmailul comun lasă cam 100 în total
 MAIL_ON = bool(MAIL_FROM and (CLIENT_URL or PUBLIC_URL))
 MAIL_SENDS = bool(MAIL_ON and MAIL_KEY and re.match(r"https://|http://127\.0\.0\.1[:/]", MAIL_URL))
+# lead-urile din reclamele Meta (cloud/meta_leads.py, docs/integrare-meta-lead-ads.md). Doar la „app”. Fără cele patru
+# chei, funcția nu există: nici în Setări, nici pe server
+_meta_env = {k: (os.environ.get("ALLBOARD_META_" + k) or "").strip() for k in ("APP_ID", "APP_SECRET", "VERIFY_TOKEN", "KEY", "CONFIG_ID", "VERSION", "TEST_URL")}
+META_KEY, META_VERIFY, META_CONFIG = _meta_env["KEY"], _meta_env["VERIFY_TOKEN"], _meta_env["CONFIG_ID"]
+META_ON = bool(ml.ID_RE.fullmatch(_meta_env["APP_ID"]) and _meta_env["APP_SECRET"] and len(META_VERIFY) >= 16 and len(META_KEY) >= 32)
+# până la aprobarea Meta (App Review) se pot conecta doar oamenii cu rol în aplicația Meta, deci ecranul îl vede doar
+# adminul platformei; cu ALLBOARD_META_OPEN=1, toate firmele
+META_OPEN = os.environ.get("ALLBOARD_META_OPEN") == "1"
+META_TICK = float(os.environ.get("ALLBOARD_META_TICK") or 15)
+META_SYNC = int(os.environ.get("ALLBOARD_META_SYNC") or 1800)  # la cât timp căutăm lead-uri pe care webhook-ul nu le-a adus
+META_BACKOFF = int(os.environ.get("ALLBOARD_META_BACKOFF") or 60)
+META_TRIES = 28  # 1, 2, 4… minute, apoi din oră în oră: cam o zi
+META_BODY = 1024 * 1024  # Meta trimite cel mult 1.000 de anunțuri odată
+_meta_test = _meta_env["TEST_URL"] if re.fullmatch(r"http://127\.0\.0\.1:\d+", _meta_env["TEST_URL"]) else ""
+META = ml.Graph(_meta_env["APP_ID"], _meta_env["APP_SECRET"], _meta_env["VERSION"] if re.fullmatch(r"v\d+\.\d+", _meta_env["VERSION"]) else ml.VERSION,
+                _meta_test or ml.GRAPH, _meta_test or ml.DIALOG) if META_ON else None
 SITE_URL = (os.environ.get("ALLBOARD_SITE_URL") or "https://allboard.ro").rstrip("/")
 PLANS = {"start": ("Start", 29), "echipa": ("Echipă", 59), "agentie": ("Agenție", 119)}
 STATES = {"asteapta": "Așteaptă", "beta": "Beta gratuit", "platit": "Plătit", "expirat": "Expirat", "suspendat": "Suspendat"}
@@ -188,6 +205,23 @@ SCHEMA = [
         id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, email TEXT NOT NULL DEFAULT '', firma TEXT NOT NULL DEFAULT '',
         plan TEXT NOT NULL DEFAULT 'echipa', until TEXT NOT NULL DEFAULT '', created BIGINT NOT NULL, exp BIGINT NOT NULL,
         used BIGINT NOT NULL DEFAULT 0, tenant_id TEXT NOT NULL DEFAULT '', revoked BIGINT NOT NULL DEFAULT 0, sent BIGINT NOT NULL DEFAULT 0)""",
+    # paginile de Facebook conectate. O pagină e a unei singure firme. token = criptat (gol: Facebook a retras accesul, firma
+    # trebuie să reconecteze); all_forms/forms = ce formulare intră în CRM; synced = până când am verificat că nu lipsește nimic
+    """CREATE TABLE IF NOT EXISTS meta_pages (
+        page_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), name TEXT NOT NULL DEFAULT '',
+        token TEXT NOT NULL DEFAULT '', fb_user TEXT NOT NULL DEFAULT '', all_forms INTEGER NOT NULL DEFAULT 1, forms TEXT NOT NULL DEFAULT '[]',
+        err TEXT NOT NULL DEFAULT '', err_at BIGINT NOT NULL DEFAULT 0, synced BIGINT NOT NULL DEFAULT 0,
+        next_sync BIGINT NOT NULL DEFAULT 0, last_lead BIGINT NOT NULL DEFAULT 0, created BIGINT NOT NULL)""",
+    # lead-urile anunțate de Meta, doar cu id-uri (fără date personale): nou | gata | ignorat (formular nebifat) | esuat.
+    # Cheia e și garanția că un lead intră o singură dată
+    """CREATE TABLE IF NOT EXISTS meta_jobs (
+        tenant_id TEXT NOT NULL REFERENCES tenants(id), lead_id TEXT NOT NULL, page_id TEXT NOT NULL, form_id TEXT NOT NULL DEFAULT '',
+        state TEXT NOT NULL DEFAULT 'nou', due BIGINT NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, err TEXT NOT NULL DEFAULT '',
+        at BIGINT NOT NULL, PRIMARY KEY (tenant_id, lead_id))""",
+    "CREATE INDEX IF NOT EXISTS meta_jobs_due ON meta_jobs (state, due)",
+    # paginile din care alege firma, după ce s-a întors de la Facebook; criptate, cel mult o oră
+    """CREATE TABLE IF NOT EXISTS meta_pick (
+        tenant_id TEXT PRIMARY KEY REFERENCES tenants(id), fb_user TEXT NOT NULL DEFAULT '', body TEXT NOT NULL, exp BIGINT NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS audit (
         ts BIGINT NOT NULL, tenant_id TEXT NOT NULL DEFAULT '', who TEXT NOT NULL DEFAULT '',
         action TEXT NOT NULL, ip TEXT NOT NULL DEFAULT '')""",
@@ -370,6 +404,18 @@ def selftest():
             mail_done(c, q, 99, cp.stamp(now))
             assert c.one("SELECT due, upto FROM client_mail WHERE token = ?", (q[4],))[0] == 0
             c.run("DELETE FROM client_mail WHERE tenant_id = ?", (tid,))
+            assert meta_save_page(c, tid, tid, "ă", "cutie", "1") and not meta_save_page(c, "alta", tid, "ă", "cutie", "1")
+            meta_enqueue(c, tid, tid, "7", "8")
+            meta_enqueue(c, tid, tid, "7", "8")
+            j = next(x for x in meta_due(c, now_s() + 5, 10000) if x["tid"] == tid)
+            assert meta_claim(c, j, now_s() + 60) and not meta_claim(c, j, now_s() + 60)
+            assert meta_write(c, tid, tid, [({"id": "7", "field_data": [{"name": "full_name", "values": ["ă"]}]}, {}, False)] * 2) == 1
+            assert doc_get(c, tid, "data")[0]["deals"][0]["contact"] == "ă" and doc_get(c, tid, "data")[2] == 2  # editările adminului nu cresc
+            assert meta_state(c, tid)["pages"][0]["name"] == "ă"
+            c.run("INSERT INTO meta_pick (tenant_id, fb_user, body, exp) VALUES (?, ?, ?, ?) ON CONFLICT (tenant_id) DO UPDATE SET "
+                  "fb_user = excluded.fb_user, body = excluded.body, exp = excluded.exp", (tid, "1", "x", now_s()))
+            for t in ("meta_pick", "meta_jobs", "meta_pages"):
+                c.run(f"DELETE FROM {t} WHERE tenant_id = ?", (tid,))
             c.run("DELETE FROM accounts WHERE tenant_id = ?", (tid,))
             audit(c, tid, "verificare", "verificare")
             raise _Rollback()
@@ -557,6 +603,268 @@ def mail_loop():
             mail_round()
         except Exception as e:
             print("Eroare la emailuri:", type(e).__name__, flush=True)
+
+
+# ---------------------------------------------------------------- lead-urile din reclamele Meta
+META_ERR = {"token": "Facebook a retras accesul Allboard la pagină. Conectează din nou Facebook; lead-urile venite între timp intră și ele.",
+            "acces": "Facebook nu ne lasă să citim lead-urile. În Meta Business Suite → Setări → Integrări → Acces la lead-uri, adaugă Allboard la CRM-uri, "
+                     "apoi apasă „Sincronizează acum”. Verifică și că omul care a conectat pagina are acces la reclame.",
+            "lipsa": "Facebook nu găsește ce am cerut sau omul care a conectat pagina nu are acces.",
+            "temp": "Facebook nu răspunde acum. Încearcă din nou peste câteva minute."}
+META_PAGE_COLS = "page_id, tenant_id, name, token, fb_user, all_forms, forms, err, err_at, synced, next_sync, last_lead"
+_meta_wake = threading.Event()
+
+
+def meta_page(c, pid):
+    r = c.one(f"SELECT {META_PAGE_COLS} FROM meta_pages WHERE page_id = ?", (pid,))
+    return meta_page_row(r) if r else None
+
+
+def meta_page_row(r):
+    p = dict(zip(META_PAGE_COLS.split(", "), r))
+    p["forms"] = [x for x in json.loads(p["forms"] or "[]") if isinstance(x, str)]
+    return p
+
+
+def meta_aad(tid, pid):
+    return f"{tid}:{pid}"
+
+
+def meta_token(p):
+    return ml.unseal(META_KEY, p["token"], meta_aad(p["tenant_id"], p["page_id"]))
+
+
+def meta_save_page(c, tid, pid, name, box, fb_user):
+    """Leagă pagina de firmă. False dacă e conectată la altă firmă. La reconectare, formularele alese și `synced` rămân,
+    ca lead-urile venite cât a fost deconectată să fie recuperate."""
+    p, t = meta_page(c, pid), now_s()
+    if p and p["tenant_id"] != tid:
+        if p["token"]:
+            return False
+        c.run("UPDATE meta_jobs SET state = 'esuat', err = 'token' WHERE tenant_id = ? AND page_id = ? AND state = 'nou'", (p["tenant_id"], pid))
+        c.run("DELETE FROM meta_pages WHERE page_id = ?", (pid,))
+        p = None
+    if p:
+        c.run("UPDATE meta_pages SET name = ?, token = ?, fb_user = ?, err = '', err_at = 0, next_sync = 1 WHERE page_id = ?", (name, box, fb_user, pid))
+        c.run("UPDATE meta_jobs SET state = 'nou', due = ?, tries = 0 WHERE tenant_id = ? AND page_id = ? AND state IN ('nou', 'esuat')", (t, tid, pid))
+    else:
+        c.run("INSERT INTO meta_pages (page_id, tenant_id, name, token, fb_user, synced, next_sync, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+              (pid, tid, name, box, fb_user, t, t + META_SYNC, t))
+    return True
+
+
+def meta_enqueue(c, tid, pid, lid, form):
+    c.run("INSERT INTO meta_jobs (tenant_id, lead_id, page_id, form_id, due, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (tenant_id, lead_id) DO NOTHING",
+          (tid, lid, pid, form, now_s(), now_s()))
+
+
+def meta_due(c, t, limit=50):
+    """Lead-urile de citit acum. Cele ale unei pagini fără acces așteaptă reconectarea."""
+    return [dict(zip(("tid", "lead", "page", "form", "due", "tries"), r)) for r in
+            c.all("SELECT j.tenant_id, j.lead_id, j.page_id, j.form_id, j.due, j.tries FROM meta_jobs j "
+                  "JOIN meta_pages p ON p.page_id = j.page_id AND p.tenant_id = j.tenant_id "
+                  "WHERE j.state = 'nou' AND j.due <= ? AND p.token <> '' ORDER BY j.due LIMIT ?", (t, limit))]
+
+
+def meta_claim(c, j, until):
+    """Un singur proces ia lead-ul; dacă pică la mijloc, se reîncearcă după `until`."""
+    return c.run("UPDATE meta_jobs SET due = ?, tries = tries + 1 WHERE tenant_id = ? AND lead_id = ? AND due = ? AND tries = ? AND state = 'nou'",
+                 (until, j["tid"], j["lead"], j["due"], j["tries"])).rowcount == 1
+
+
+def meta_write(c, tid, pid, leads):
+    """Pune lead-urile în CRM, o singură dată fiecare, și le marchează gata, totul în aceeași tranzacție. Crește doar version,
+    ca la rezervări, deci adminul nu primește conflict. leads = [(lead, formular, vechi)]. Întoarce câte sunt noi."""
+    d, ver, _ = doc_get(c, tid, "data")
+    if d is None:
+        raise ml.MetaError("temp")
+    if not c.one("SELECT 1 FROM meta_pages WHERE page_id = ? AND tenant_id = ?", (pid, tid)):
+        return 0  # deconectată între timp
+    raw, lver, _ = doc_get(c, tid, "metaleads")
+    log, n, last = ml.journal(raw), 0, 0
+    ml.clamp(d, log)
+    for lead, form, old in leads:
+        lid = str(lead.get("id") or "")
+        if not ml.ID_RE.fullmatch(lid):
+            continue
+        meta_enqueue(c, tid, pid, lid, str(lead.get("form_id") or "")[:30])
+        if c.one("SELECT state FROM meta_jobs WHERE tenant_id = ? AND lead_id = ?", (tid, lid))[0] == "gata":
+            continue
+        log["n"] += 1
+        log["items"].append(ml.entry(lead, form, log["n"], now_s(), old))
+        c.run("UPDATE meta_jobs SET state = 'gata', err = '' WHERE tenant_id = ? AND lead_id = ?", (tid, lid))
+        n, last = n + 1, max(last, int(ml.when(lead.get("created_time")).timestamp()))
+    if n:
+        ml.merge(d, log)
+        ml.trim(log, now_s())
+        doc_put(c, tid, "data", d, ver)
+        doc_put(c, tid, "metaleads", log, lver)
+        c.run("UPDATE meta_pages SET last_lead = CASE WHEN last_lead > ? THEN last_lead ELSE ? END WHERE page_id = ? AND tenant_id = ?", (last, last, pid, tid))
+    return n
+
+
+def meta_store(tid, pid, leads):
+    def commit():
+        with db.tx() as c:
+            return meta_write(c, tid, pid, leads)
+    return with_retry(commit) if leads else 0
+
+
+def meta_fail(p, kind):
+    """Ține minte problema paginii, ca firma s-o vadă. Fără acces (token), pagina se oprește și firma primește un email."""
+    with db.tx() as c:
+        if kind == "token":  # doar dacă între timp nu a fost reconectată cu alt token
+            cur = c.run("UPDATE meta_pages SET token = '', err = 'token', err_at = ? WHERE page_id = ? AND tenant_id = ? AND token = ? AND token <> ''",
+                        (now_s(), p["page_id"], p["tenant_id"], p["token"]))
+            if cur.rowcount != 1:
+                return
+            c.run("DELETE FROM meta_pick WHERE tenant_id = ?", (p["tenant_id"],))  # lista paginilor are tokenuri la fel de vechi
+            u = c.one("SELECT email FROM users WHERE tenant_id = ? ORDER BY created LIMIT 1", (p["tenant_id"],))
+        else:
+            c.run("UPDATE meta_pages SET err = ?, err_at = ? WHERE page_id = ? AND tenant_id = ? AND token <> ''", (kind, now_s(), p["page_id"], p["tenant_id"]))
+            return
+    print("Meta: acces retras, pagina", p["page_id"], flush=True)
+    if u and MAIL_SENDS and PUBLIC_URL and cm.EMAIL_RE.fullmatch(u[0]) and not rate_hit("mail:" + p["tenant_id"], MAIL_PER_FIRM, 86400):
+        msg = cm.meta_off(p["name"], PUBLIC_URL + "/?meta=setari")
+        msg.update(to=u[0], name="Allboard", id=cm.message_id("meta", p["page_id"], str(now_s() // 3600)))
+        try:
+            cm.send(MAIL_URL, MAIL_KEY, msg)
+        except Exception as e:
+            print("Meta: email netrimis", type(e).__name__, flush=True)
+
+
+def meta_follows(p, form):
+    return bool(p["all_forms"]) or form in p["forms"]
+
+
+def meta_round():
+    """Citește lead-urile anunțate. Rețeaua se folosește în afara tranzacției, ca aplicația să nu aștepte după Facebook."""
+    with db.tx() as c:
+        jobs = meta_due(c, now_s())
+    for j in jobs:
+        wait = min(META_BACKOFF * 2 ** min(j["tries"], 6), META_BACKOFF * 60)
+        with db.tx() as c:
+            p, ok = meta_page(c, j["page"]), account_get(c, j["tid"])["ok"]
+            if not p or p["tenant_id"] != j["tid"] or not p["token"]:
+                continue
+            if not ok:  # firma nu are acces acum: lead-ul o așteaptă, fără să se numere ca eșec
+                c.run("UPDATE meta_jobs SET due = ? WHERE tenant_id = ? AND lead_id = ?", (now_s() + 6 * 3600, j["tid"], j["lead"]))
+                continue
+            if not meta_claim(c, j, now_s() + wait):
+                continue
+            if j["form"] and not meta_follows(p, j["form"]):
+                c.run("UPDATE meta_jobs SET state = 'ignorat' WHERE tenant_id = ? AND lead_id = ?", (j["tid"], j["lead"]))
+                continue
+        try:
+            tok = meta_token(p)
+            lead = META.lead(j["lead"], tok)
+            form = str(lead.get("form_id") or j["form"])
+            if not meta_follows(p, form):
+                with db.tx() as c:
+                    c.run("UPDATE meta_jobs SET state = 'ignorat' WHERE tenant_id = ? AND lead_id = ?", (j["tid"], j["lead"]))
+                continue
+            meta_store(j["tid"], j["page"], [(dict(lead, id=j["lead"], form_id=form), META.form(form, tok) if ml.ID_RE.fullmatch(form) else {}, False)])
+            if p["err"] == "acces":
+                with db.tx() as c:
+                    c.run("UPDATE meta_pages SET err = '', err_at = 0 WHERE page_id = ? AND err = 'acces'", (j["page"],))
+            print("Meta: lead în CRM, firma", j["tid"], flush=True)
+        except Exception as e:  # orice ar fi, lead-ul rămâne la rând
+            kind = e.kind if isinstance(e, ml.MetaError) else "temp"
+            print("Meta: lead necitit", j["lead"], type(e).__name__, e if isinstance(e, ml.MetaError) else "", flush=True)
+            if kind in ("token", "acces"):
+                meta_fail(p, kind)
+            with db.tx() as c:
+                if kind == "token":  # nu e vina lead-ului: așteaptă reconectarea
+                    c.run("UPDATE meta_jobs SET tries = 0, err = 'token' WHERE tenant_id = ? AND lead_id = ? AND state = 'nou'", (j["tid"], j["lead"]))
+                else:
+                    c.run("UPDATE meta_jobs SET err = ?, state = ? WHERE tenant_id = ? AND lead_id = ? AND state = 'nou'",
+                          (kind, "esuat" if j["tries"] + 1 >= META_TRIES else "nou", j["tid"], j["lead"]))
+
+
+def meta_sync(p, since=None):
+    """Ia lead-urile pe care webhook-ul nu le-a adus. Întoarce câte au fost noi. `since` = import de la acea dată."""
+    start, tok, n = now_s(), meta_token(p), 0
+    frm = since if since is not None else max(0, p["synced"] - 3600)
+    for f in META.forms(p["page_id"], tok):
+        if not meta_follows(p, f["id"]):
+            continue
+        rows = META.leads(f["id"], tok, frm)
+        if not rows:
+            continue
+        info = META.form(f["id"], tok) or {"name": f["name"]}
+        rows.sort(key=lambda x: ml.when(x.get("created_time")))
+        for i in range(0, len(rows), 100):
+            # ce era dinainte de conectare sau de ultima verificare și e cerut la import nu se anunță ca nou
+            n += meta_store(p["tenant_id"], p["page_id"],
+                            [(dict(x, form_id=f["id"]), info, since is not None and ml.when(x.get("created_time")).timestamp() < p["synced"] - 3600) for x in rows[i:i + 100]])
+    with db.tx() as c:
+        c.run("UPDATE meta_pages SET synced = ?, err = '', err_at = 0 WHERE page_id = ? AND tenant_id = ? AND token <> ''", (start, p["page_id"], p["tenant_id"]))
+    return n
+
+
+def meta_sync_round():
+    with db.tx() as c:
+        c.run("DELETE FROM meta_pick WHERE exp < ?", (now_s(),))
+        rows = [meta_page_row(r) for r in c.all(f"SELECT {META_PAGE_COLS} FROM meta_pages WHERE token <> '' AND next_sync <= ? ORDER BY next_sync LIMIT 20", (now_s(),))]
+    for p in rows:
+        with db.tx() as c:
+            if c.run("UPDATE meta_pages SET next_sync = ? WHERE page_id = ? AND next_sync = ?", (now_s() + META_SYNC, p["page_id"], p["next_sync"])).rowcount != 1:
+                continue
+            log, lver, _ = doc_get(c, p["tenant_id"], "metaleads")
+            if log:  # datele de contact din jurnal nu stau mai mult decât trebuie, chiar dacă nu mai vin lead-uri
+                log = ml.journal(log)
+                cut = log["cut"]
+                ml.trim(log, now_s())
+                if log["cut"] != cut:
+                    doc_put(c, p["tenant_id"], "metaleads", log, lver)
+            if not account_get(c, p["tenant_id"])["ok"]:
+                continue
+        try:
+            n = meta_sync(p)
+            if n:
+                print("Meta: lead-uri recuperate", n, "pagina", p["page_id"], flush=True)
+        except Exception as e:
+            print("Meta: verificare nereușită, pagina", p["page_id"], type(e).__name__, e if isinstance(e, ml.MetaError) else "", flush=True)
+            if isinstance(e, ml.MetaError) and e.kind in ("token", "acces"):
+                meta_fail(p, e.kind)
+
+
+def meta_loop():
+    while True:
+        _meta_wake.wait(META_TICK)
+        _meta_wake.clear()
+        for fn in (meta_round, meta_sync_round):
+            try:
+                fn()
+            except Exception as e:
+                print("Eroare la Meta:", type(e).__name__, flush=True)
+
+
+def meta_state(c, tid):
+    """Ce vede firma în Setări. Fără tokenuri și fără id-ul omului de pe Facebook."""
+    pages = []
+    for r in c.all(f"SELECT {META_PAGE_COLS} FROM meta_pages WHERE tenant_id = ? ORDER BY created", (tid,)):
+        p = meta_page_row(r)
+        n = dict(c.all("SELECT state, COUNT(*) FROM meta_jobs WHERE tenant_id = ? AND page_id = ? AND (state <> 'esuat' OR at > ?) GROUP BY state",
+                       (tid, p["page_id"], now_s() - 14 * 86400)))
+        pages.append({"id": p["page_id"], "name": p["name"], "on": bool(p["token"]), "err": META_ERR.get(p["err"], ""), "all": bool(p["all_forms"]), "forms": p["forms"],
+                      "lastLead": p["last_lead"], "synced": p["synced"], "got": n.get("gata", 0), "wait": n.get("nou", 0), "failed": n.get("esuat", 0)})
+    return {"pages": pages}
+
+
+def meta_picks(c, tid):
+    """Paginile aduse de la Facebook, din care firma încă nu a ales; cu tokenuri, deci doar pentru server."""
+    r = c.one("SELECT body, fb_user FROM meta_pick WHERE tenant_id = ? AND exp >= ?", (tid, now_s()))
+    if not r:
+        return [], ""
+    try:
+        return json.loads(ml.unseal(META_KEY, r[0], meta_aad(tid, "alege"))), r[1]
+    except ml.MetaError:
+        return [], ""
+
+
+META_PAGE = """<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Ștergerea datelor · Allboard</title><style>""" + "__CSS__" + """</style></head><body><main class="card">__BODY__</main></body></html>"""
 
 
 MAIL_PAGE = """<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -1130,6 +1438,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if CLIENT_URL and rest == "/client":
                 return self.redirect(f"{CLIENT_URL}/{m.group(1)}")
             return self.portal_get(m.group(1), rest, f"/f/{m.group(1)}", "f")
+        if path.startswith("/integrations/meta/"):
+            return self.meta_public_get(path)
         if path == "/intra":
             if self.admin():
                 return self.redirect("/")
@@ -1196,6 +1506,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         m = PORTAL_RE.fullmatch(path)
         if m:
             return self.portal_post(m.group(1), m.group(2) or "", f"/f/{m.group(1)}", "f")
+        if path.startswith("/integrations/meta/"):
+            return self.meta_public_post(path)
         if path == "/api/intra":
             return self.login()
         if path == "/api/configurare":
@@ -1222,6 +1534,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not a:
                 return
             return self.client_firm(a)
+        if path == "/api/meta":
+            a = self.api_admin()
+            if not a:
+                return
+            return self.meta_firm(a)
         if path in ("/api/tunnel/start", "/api/tunnel/stop"):  # în cloud linkul e mereu pornit
             if not self.api_admin():
                 return
@@ -1543,7 +1860,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with db.tx() as c:
                 has = bool(c.one("SELECT 1 FROM docs WHERE tenant_id = ? AND name = 'data'", (tid,)))
             return self.send_json(200, {"ok": True, "app": "allboard", "build": BUILD, "mode": "server", "cloud": True,
-                                        "folder": a["name"], "user": a["email"], "person": a["person"], "platform": a["platform"], "hasData": has})
+                                        "folder": a["name"], "user": a["email"], "person": a["person"], "platform": a["platform"], "hasData": has, "meta": self.meta_for(a)})
         if path == "/api/data":
             with db.tx() as c:
                 d, _, ev = doc_get(c, tid, "data")
@@ -1562,6 +1879,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with db.tx() as c:
                 d, _, _ = doc_get(c, tid, "data")
             return self.send_json(200, {"cportal": (d or {}).get("cportal") or {}})
+        if path == "/api/meta":
+            return self.meta_reply(a) if self.meta_for(a) else self.not_found()
+        if path == "/api/meta/leaduri":  # ce a intrat de la numărul `dupa` încoace, ca aplicația deschisă să le arate
+            after = (urllib.parse.parse_qs(self.path.partition("?")[2]).get("dupa") or ["0"])[0]
+            with db.tx() as c:
+                log = ml.journal(doc_get(c, tid, "metaleads")[0])
+                bad = c.all("SELECT name, err FROM meta_pages WHERE tenant_id = ? AND err <> '' ORDER BY created", (tid,))
+            after = int(after) if re.fullmatch(r"\d{1,12}", after) else 0
+            return self.send_json(200, {"items": [x for x in log["items"] if x["n"] > after], "vechi": after < log["cut"],
+                                        "probleme": [{"name": r[0], "off": r[1] == "token", "text": META_ERR.get(r[1], "")} for r in bad]})
         if path == "/api/status":
             url = f"{TEAM_URL}/{a['slug']}" if TEAM_URL else f"{self.origin()}/f/{a['slug']}"
             return self.send_json(200, {"tunnel": "on", "url": url, "bookUrl": self.book_url(a["slug"]),
@@ -1586,7 +1913,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if cur is not None and (hv is None or not hv.isdigit() or int(hv) != ev):
                 return self.send_json(409, {"error": "Altcineva din firmă a salvat între timp.", "conflict": True})
             log, _, _ = doc_get(c, tid, "bookings")
+            # lead-urile din Meta venite cât timp tab-ul avea date vechi; regula e a cloud-ului, nu și a versiunii locale
+            leads = ml.journal(doc_get(c, tid, "metaleads")[0])
+            fixed = ml.clamp(data, leads)
+            if cur is not None and not imp and ml.too_old(data, leads):
+                return self.send_json(409, {"error": "Datele din acest tab sunt prea vechi.", "conflict": True})
             changed, news_at = core.merge_for_save(data, None if imp else cur, log or []), None
+            changed = ml.merge(data, leads) or fixed or changed
             if cur is not None and not imp:
                 try:  # noutățile pentru clienți nu au voie să oprească salvarea firmei
                     news_at = dt.datetime.now(dt.timezone.utc)
@@ -1911,6 +2244,200 @@ class Handler(http.server.BaseHTTPRequestHandler):
         now = dt.datetime.now(dt.timezone.utc)
         return self.client_write(a["tid"], lambda d: cp.firm_act(d, self._req, now), lambda d: {"cportal": d.get("cportal") or {}}, now)
 
+    # ---------- lead-urile din reclamele Meta (regulile sunt în meta_leads.py)
+    def meta_for(self, a):
+        return META_ON and (META_OPEN or a["platform"])
+
+    def meta_redirect_uri(self):
+        return self.origin() + "/integrations/meta/intoarcere"
+
+    def meta_public_get(self, path):
+        if not META_ON:
+            return self.not_found()
+        q = {k: v[0] for k, v in urllib.parse.parse_qs(self.path.partition("?")[2]).items()}
+        if path == "/integrations/meta/webhook":  # verificarea făcută de Meta când se scrie adresa în panoul lor
+            ch = q.get("hub.challenge", "")
+            if q.get("hub.mode") == "subscribe" and hmac.compare_digest(q.get("hub.verify_token", "").encode(), META_VERIFY.encode()) and re.fullmatch(r"[\w-]{1,200}", ch, re.ASCII):
+                return self.send_bytes(200, ch.encode(), "text/plain")
+            return self.send_json(403, {"error": "Cerere refuzată"})
+        if path == "/integrations/meta/intoarcere":
+            return self.meta_back(q)
+        if path == "/integrations/meta/stergere":
+            code = q.get("cod", "")
+            with db.tx() as c:
+                r = c.one("SELECT ts FROM audit WHERE action = ?", ("meta-stergere:" + code,)) if re.fullmatch(r"[0-9a-f]{16}", code) else None
+            body = (f"<h1>Datele au fost șterse</h1><p>Pe {dt.datetime.fromtimestamp(r[0]).strftime('%d.%m.%Y')} am șters accesul la Facebook și legătura cu contul tău. Cod de confirmare: {code}.</p>"
+                    "<p>Your Facebook access tokens and account link have been deleted from Allboard.</p>" if r else
+                    "<h1>Ștergerea datelor</h1><p>Ca să ștergem accesul Allboard la contul tău de Facebook, scoate aplicația din Facebook → Setări → Integrări pentru firme sau apasă „Deconectează” în Allboard → Setări.</p>")
+            return self.send_html(META_PAGE.replace("__CSS__", FORM_CSS).replace("__BODY__", body))
+        return self.not_found()
+
+    def meta_public_post(self, path):
+        if not META_ON:
+            return self.not_found()
+        try:
+            raw = self.body(META_BODY)
+        except ValueError:
+            return self.send_json(413, {"error": "Cerere prea mare"})
+        if path == "/integrations/meta/webhook":
+            if not ml.sign_ok(_meta_env["APP_SECRET"], raw, self.headers.get("X-Hub-Signature-256")):
+                return self.send_json(401, {"error": "Semnătură greșită"})
+            try:
+                got = ml.events(json.loads(raw))
+            except Exception:
+                got = []
+            # răspunsul pleacă după ce anunțul e scris în bază: dacă scrierea pică, Meta îl retrimite (până la 36 de ore)
+            with db.tx() as c:
+                for pid, lid, form in got:
+                    r = c.one("SELECT tenant_id FROM meta_pages WHERE page_id = ?", (pid,))
+                    if r:
+                        meta_enqueue(c, r[0], pid, lid, form)
+                    else:
+                        print("Meta: lead pentru o pagină neconectată", pid, flush=True)
+            if got:
+                _meta_wake.set()
+            return self.send_bytes(200, b"EVENT_RECEIVED", "text/plain")
+        if path in ("/integrations/meta/deauthorize", "/integrations/meta/stergere"):
+            uid = ml.signed_request(_meta_env["APP_SECRET"], (urllib.parse.parse_qs(raw.decode("ascii", "ignore")).get("signed_request") or [""])[0])
+            if not uid:
+                return self.send_json(400, {"error": "Cerere invalidă"})
+            delete = path.endswith("stergere")
+            with db.tx() as c:
+                pages = [meta_page_row(r) for r in c.all(f"SELECT {META_PAGE_COLS} FROM meta_pages WHERE fb_user = ?", (uid,))]
+            for p in pages:
+                meta_fail(p, "token")
+            code = secrets.token_hex(8)
+            with db.tx() as c:
+                c.run("DELETE FROM meta_pick WHERE fb_user = ?", (uid,))
+                if delete:
+                    c.run("UPDATE meta_pages SET fb_user = '' WHERE fb_user = ?", (uid,))
+                    audit(c, "", "", "meta-stergere:" + code)
+            return self.send_json(200, {"url": f"{self.origin()}/integrations/meta/stergere?cod={code}", "confirmation_code": code} if delete else {"ok": True})
+        return self.not_found()
+
+    def meta_back(self, q):
+        """Întoarcerea de la Facebook. Merge doar în sesiunea care a pornit conectarea, o singură dată."""
+        a = self.admin()
+        if not a:
+            return self.redirect("/intra")
+        with db.tx() as c:
+            s = sess_get(c, "meta", q.get("state", ""))
+            if s and s["tid"] == a["tid"] and s["subject"] == a["uid"]:
+                sess_drop(c, q["state"])
+            else:
+                s = None
+        if not s or not a["ok"] or not self.meta_for(a):
+            return self.redirect("/?meta=expirat")
+        if not q.get("code"):
+            return self.redirect("/?meta=refuzat")
+        try:
+            uid, pages = META.login(q["code"][:2000], self.meta_redirect_uri())
+        except ml.MetaError as e:
+            print("Meta: conectare nereușită, firma", a["tid"], e, flush=True)
+            return self.redirect("/?meta=eroare")
+        if not pages:
+            return self.redirect("/?meta=fara-pagini")
+        with db.tx() as c:
+            c.run("INSERT INTO meta_pick (tenant_id, fb_user, body, exp) VALUES (?, ?, ?, ?) ON CONFLICT (tenant_id) DO UPDATE SET "
+                  "fb_user = excluded.fb_user, body = excluded.body, exp = excluded.exp",
+                  (a["tid"], uid, ml.seal(META_KEY, json.dumps(pages), meta_aad(a["tid"], "alege")), now_s() + 3600))
+        return self.redirect("/?meta=alege")
+
+    def meta_reply(self, a, **extra):
+        with db.tx() as c:
+            st = meta_state(c, a["tid"])
+            mine = {p["id"]: p for p in st["pages"]}
+            pick = []
+            for p in meta_picks(c, a["tid"])[0]:
+                o = meta_page(c, p["id"])
+                pick.append({"id": p["id"], "name": p["name"], "ok": p["ok"], "taken": bool(o and o["token"] and o["tenant_id"] != a["tid"]),
+                             "mine": bool(mine.get(p["id"], {}).get("on"))})
+        return self.send_json(200, dict(st, pick=pick, open=META_OPEN, **extra))
+
+    def meta_firm(self, a):
+        """Acțiunile din Setări → Facebook și Instagram. Pagina trebuie să fie a firmei logate."""
+        if not self.meta_for(a):
+            return self.not_found()
+        tid = a["tid"]
+        try:
+            req = self.json_body(65536)
+            action, pid = str(req.get("action") or ""), str(req.get("page") or "")
+        except Exception:
+            return self.send_json(400, {"error": "Cerere invalidă"})
+        if action == "start":
+            with db.tx() as c:
+                tok = sess_new(c, "meta", tid, a["uid"], "")
+                c.run("UPDATE sessions SET exp = ? WHERE key = ?", (now_s() + 1800, sess_key(tok)))
+            return self.send_json(200, {"url": META.login_url(self.meta_redirect_uri(), tok, META_CONFIG)})
+        if action == "renunta":
+            with db.tx() as c:
+                c.run("DELETE FROM meta_pick WHERE tenant_id = ?", (tid,))
+            return self.meta_reply(a)
+        if action not in ("conecteaza", "formulare", "alege", "sincronizeaza", "deconecteaza") or not ml.ID_RE.fullmatch(pid):
+            return self.send_json(400, {"error": "Cerere invalidă"})
+        if rate_hit("meta:" + tid, 60, 600):
+            return self.send_json(429, {"error": "Prea multe cereri. Mai încearcă peste câteva minute."})
+        with db.tx() as c:
+            p = meta_page(c, pid)
+            picks, fb_user = meta_picks(c, tid)
+        taken = "Pagina e conectată deja la altă firmă din Allboard. Trebuie deconectată de acolo întâi."
+        try:
+            if action == "conecteaza":
+                new = next((x for x in picks if x["id"] == pid), None)
+                if not new:
+                    return self.send_json(410, {"error": "A trecut prea mult timp. Apasă din nou „Conectează Facebook”."})
+                if p and p["token"] and p["tenant_id"] != tid:
+                    return self.send_json(409, {"error": taken})
+                META.subscribe(pid, new["token"])
+                with db.tx() as c:
+                    if not meta_save_page(c, tid, pid, new["name"], ml.seal(META_KEY, new["token"], meta_aad(tid, pid)), fb_user):
+                        return self.send_json(409, {"error": taken})
+                    audit(c, tid, a["email"], "meta:conectare:" + pid, self.ip())
+                _meta_wake.set()
+                return self.meta_reply(a)
+            if not p or p["tenant_id"] != tid:
+                return self.send_json(404, {"error": "Pagina nu e conectată."})
+            if action == "deconecteaza":
+                if p["token"]:
+                    try:
+                        META.unsubscribe(pid, meta_token(p))
+                    except ml.MetaError as e:  # tokenul îl ștergem oricum, deci nu mai putem citi nimic
+                        print("Meta: dezabonare nereușită, pagina", pid, e, flush=True)
+                with db.tx() as c:
+                    c.run("DELETE FROM meta_jobs WHERE tenant_id = ? AND page_id = ? AND state IN ('nou', 'esuat')", (tid, pid))
+                    c.run("DELETE FROM meta_pages WHERE page_id = ? AND tenant_id = ?", (pid, tid))
+                    c.run("DELETE FROM meta_pick WHERE tenant_id = ?", (tid,))
+                    audit(c, tid, a["email"], "meta:deconectare:" + pid, self.ip())
+                return self.meta_reply(a)
+            if action == "alege":
+                forms = req.get("forms")
+                if not isinstance(forms, list) or len(forms) > ml.FORMS_MAX or not all(isinstance(x, str) and ml.ID_RE.fullmatch(x) for x in forms):
+                    return self.send_json(400, {"error": "Cerere invalidă"})
+                if req.get("all") is not True and not forms:
+                    return self.send_json(400, {"error": "Alege cel puțin un formular sau deconectează pagina."})
+                with db.tx() as c:
+                    c.run("UPDATE meta_pages SET all_forms = ?, forms = ? WHERE page_id = ? AND tenant_id = ?", (1 if req.get("all") is True else 0, json.dumps(forms), pid, tid))
+                return self.meta_reply(a)
+            if not p["token"]:
+                return self.send_json(409, {"error": META_ERR["token"]})
+            if action == "formulare":
+                return self.meta_reply(a, formulare=META.forms(pid, meta_token(p)))
+            days = req.get("days")  # sincronizeaza; cu days, aduce și lead-urile mai vechi
+            if days not in (None, 30, 90):
+                return self.send_json(400, {"error": "Cerere invalidă"})
+            n = meta_sync(p, now_s() - days * 86400 if days else None)
+            with db.tx() as c:  # cele care nu s-au putut citi mai au o șansă
+                c.run("UPDATE meta_jobs SET state = 'nou', due = ?, tries = 0 WHERE tenant_id = ? AND page_id = ? AND state IN ('nou', 'esuat')", (now_s(), tid, pid))
+            _meta_wake.set()
+            return self.meta_reply(a, nou=n)
+        except ml.MetaError as e:
+            print("Meta:", action, "nereușit, pagina", pid, e, flush=True)
+            if e.kind in ("token", "acces") and action != "conecteaza" and p:
+                meta_fail(p, e.kind)
+            return self.send_json(502, {"error": META_ERR[e.kind]})
+        except Conflict:
+            return self.send_json(503, {"error": "Datele se salvează chiar acum. Încearcă din nou."})
+
     def mail_off(self, t, base, key, do):
         """„Nu mai vreau emailuri”, din email. Deschiderea linkului doar întreabă (unele programe de email deschid singure
         linkurile); oprirea se face la apăsarea butonului."""
@@ -1981,8 +2508,10 @@ def main():
     srv = Server((HOST, PORT), Handler)
     if MAIL_SENDS:
         threading.Thread(target=mail_loop, daemon=True).start()
+    if META_ON:
+        threading.Thread(target=meta_loop, daemon=True).start()
     kind = "Postgres" if db.pg else "SQLite"
-    print(f"Allboard cloud {BUILD}: http://{HOST}:{PORT}/ ({kind}{', configurare deschisă' if SETUP_OPEN else ''}{', trimite emailuri' if MAIL_SENDS else ''})", flush=True)
+    print(f"Allboard cloud {BUILD}: http://{HOST}:{PORT}/ ({kind}{', configurare deschisă' if SETUP_OPEN else ''}{', trimite emailuri' if MAIL_SENDS else ''}{', Meta Lead Ads' if META_ON else ''})", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

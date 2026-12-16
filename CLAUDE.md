@@ -21,6 +21,7 @@ cloud/                    Allboard în cloud (Railway): login, firme, Postgres
   allboard_cloud.py       serverul cloud; refolosește regulile din app/allboard_server.py
   client_portal.py        portalul clienților: ce vede, ce trimite, noutățile (fără bază de date, fără HTTP)
   client_mail.py          emailurile cu noutăți pentru clienți: textul și trimiterea
+  meta_leads.py           lead-urile din reclamele Facebook și Instagram: semnături, criptare, mapare (fără bază de date)
   trimite_email.gs        Apps Script care trimite emailurile din ro.allboard@gmail.com
   requirements.txt        psycopg, doar pentru cloud
 mvp/                      MVP-ul pentru investitori = app + strat demo
@@ -32,8 +33,8 @@ tests/smoke.py            test end-to-end cu Playwright (server, aplicație, MVP
 tests/cloud_smoke.py      test pentru cloud: login, separarea firmelor, portal, rezervări, conflicte
 scripts/pachet_spacesheep.py  face dist/Allboard-SpaceSheep.zip pentru laptopul studioului
 studiu/formular_studiu_LinkedIn.gs  Google Apps Script care creează formularul de studiu de piață
-docs/                     specificații pentru funcții decise, dar neconstruite încă:
-  integrare-meta-lead-ads.md  formularele Meta Lead Ads direct în CRM (doar în versiunea cloud)
+docs/                     specificații și pași:
+  integrare-meta-lead-ads.md  formularele Meta Lead Ads direct în CRM (doar în cloud): cum merge și pașii lui Alex la Meta
   site-prezentare.md      instrucțiunile inițiale pentru site-ul public (5 pagini); aspectul s-a schimbat între timp
   deploy-railway.md       cum se publică site-ul și demo-ul pe Railway (două servicii)
   versiune-cloud.md       versiunea cloud: decizii, adrese, pașii pentru SpaceSheep online
@@ -162,6 +163,7 @@ Utilizatorul nu le vede, dar datele și sesiunile existente depind de ele. Dacă
 - **Acces:** tabelul `accounts` (pachet, stare, `until`); `access_state()` decide dacă firma intră. Fără acces: pagina `wait_page`, API-ul 402, portal și rezervări 404. Firmele noi vin din `/inregistrare` (stare `asteapta`), iar Alex le activează din `/dashboard`, vizibil doar pentru emailurile din `ALLBOARD_PLATFORM_ADMINS`. Tot de acolo face invitații (tabelul `invites`): link de o singură folosire care dă direct beta. Nicio altă cale nu dă acces fără aprobarea lui.
 - **Module (beta):** fiecare firmă bifează în Setări → Module ce folosește (`D.modules`, doar în cloud). Buton nou al unui modul → `MOD_ACTS`; secțiune nouă → `data-mod`. Pe server, `mod_on()` oprește rezervările fără Calendar și portalul fără Echipă. Detalii în `docs/versiune-cloud.md`.
 - **Portalul clienților** (`client.allboard.ro/<firma>` sau `/f/<firma>/client`, doar în cloud): regulile sunt în `cloud/client_portal.py`, iar `client_view()` e **granița de securitate** pentru clienți, ca `portal_view` pentru echipă. În aplicație, codul are prefixul `cl`/`CL`. `D.clientAccounts` îl scrie firma, `D.cportal` doar serverul. Noutățile pleacă și pe email (`cloud/client_mail.py`, coada `client_mail`), compuse doar din `client_view()`; textele din `describe()` sunt perechea lui `clNews` din aplicație. Detalii în `docs/versiune-cloud.md`.
+- **Lead-urile din Meta** (`ALLBOARD_META_*`, doar la serviciul `app`; fără chei, funcția nu există): regulile sunt în `cloud/meta_leads.py`, în aplicație codul are prefixul `meta`. `put()` din Python și `metaPut()` din aplicație sunt perechi. `D.metaN` și jurnalul `metaleads` fac ca un tab vechi să nu piardă lead-uri; nu le scoate din `save()`. Tokenurile stau criptate în `meta_pages` și nu au voie în `D`, în răspunsuri sau în jurnale. Detalii în `docs/integrare-meta-lead-ads.md`.
 - **La pornire,** `selftest()` încearcă toate operațiile pe bază și le anulează; dacă ceva nu merge în Postgres, deploy-ul pică înainte de date reale.
 
 ## MVP-ul pentru investitori
@@ -188,7 +190,7 @@ Utilizatorul nu le vede, dar datele și sesiunile existente depind de ele. Dacă
   - semnătură electronică;
   - 5–10 echipe gratuit.
   - Până la cloud, beta-ul rulează local, la fiecare tester, din motive de siguranță a datelor.
-- **Integrarea Meta Lead Ads:** decisă, pentru versiunea cloud. Formularele din reclamele Facebook și Instagram intră direct în CRM. Specificația completă e în `docs/integrare-meta-lead-ads.md`. Nu se construiește în versiunea locală.
+- **Integrarea Meta Lead Ads:** construită în cloud; mai trebuie aplicația Meta, proba pe pagina SpaceSheep și App Review (`docs/integrare-meta-lead-ads.md`). Nu se construiește în versiunea locală.
 - **Lansare, lunile 7–12:** marketing și editor de automatizări.
 - **Pachete:**
   - trei pachete, cu prețul per echipă, nu per utilizator;

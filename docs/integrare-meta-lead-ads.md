@@ -1,122 +1,108 @@
 # Integrarea Meta Lead Ads → CRM-ul Allboard
 
-**Stare:** decisă, pentru versiunea cloud (varianta 2). Nu se construiește în versiunea locală.
-**Pe scurt:** fiecare firmă care folosește Allboard își conectează Pagina de Facebook. Formularele completate în reclamele de pe Facebook și Instagram intră instant în CRM, în etapa „Lead nou”, cu sursa reclamei marcată.
+**Stare (16 decembrie 2026):** construită în versiunea cloud și testată cu un Meta simulat (`python3 tests/cloud_smoke.py`). Nu a fost încă încercată cu Facebook adevărat: pentru asta trebuie aplicația Meta a lui Alex (secțiunea 1). Fără cheile din Railway, funcția nu apare nicăieri. Versiunea locală nu o are.
+**Pe scurt:** fiecare firmă își conectează Pagina de Facebook din Setări → Facebook și Instagram. Răspunsurile din formularele reclamelor intră singure în Clienți, în etapa „Lead nou”, cu sursa „Meta Lead Ads”.
+
+Codul: `cloud/meta_leads.py` (regulile), zona „lead-urile din reclamele Meta” din `cloud/allboard_cloud.py` (coada, adresele, conectarea), zona cu același nume din `app/Allboard.html` (ecranele).
 
 ---
 
-## 1. Ce trebuie făcut înainte de cod (Alex, nu Claude Code)
+## 1. Ce are de făcut Alex
 
-Aprobarea de la Meta durează săptămâni. Pașii de mai jos pot porni în paralel cu dezvoltarea versiunii cloud.
+### Partea A: pornirea pe pagina SpaceSheep (fără aprobarea Meta)
 
-1. **SRL-ul Allboard înființat.** Aplicația Meta și verificarea se fac pe firma care deține produsul, nu pe SpaceSheep.
-2. **Domeniul și site-ul online**, cu pagini publice pentru:
-   - politica de confidențialitate, care menționează că Allboard primește date de contact din formularele Meta, în numele clienților;
-   - termenii;
-   - o pagină sau un URL pentru cererile de ștergere a datelor (Meta îl cere).
-3. **Business Manager (Meta Business Suite) pe SRL**, apoi **verificarea firmei** (Business Verification), cu documentele SRL-ului.
-4. **Aplicația în Meta for Developers**, de tip Business, legată de Business Manager-ul SRL-ului. Rămâne în modul Development până la aprobare.
-5. **App Review pentru acces avansat** la permisiunile din secțiunea 3. Meta cere:
-   - un video screencast cu fluxul de conectare din Allboard;
-   - o explicație pentru fiecare permisiune.
-   Se face după ce fluxul funcționează în modul Development (faza 2).
-6. **Pentru testare:** Pagina SpaceSheep, cu Alex ca administrator, plus un formular de test.
+Cât aplicația Meta e în modul Development, pot conecta pagini doar oamenii cu rol în aplicație (Alex), și intră doar lead-urile completate de oameni cu rol în aplicație. E destul pentru probă și pentru filmarea cerută de Meta.
 
----
+1. **Aplicația Meta.** Pe developers.facebook.com → My Apps → Create App, alegi cazul de utilizare „Capture & manage ad leads with Marketing API”. Meta adaugă singur Facebook Login for Business și Webhooks. La permisiunile cazului, adaugi și `pages_manage_metadata`.
+2. **Cheile în Railway**, la serviciul `app` (nu și la `book`):
 
-## 2. Experiența în aplicație
+   | Variabilă | Ce pui |
+   |---|---|
+   | `ALLBOARD_META_APP_ID` | App ID, din App settings → Basic |
+   | `ALLBOARD_META_APP_SECRET` | App Secret, din același loc |
+   | `ALLBOARD_META_VERIFY_TOKEN` | o parolă inventată, de minimum 16 caractere |
+   | `ALLBOARD_META_KEY` | cheia cu care criptăm accesul la pagini, minimum 32 de caractere. Păstreaz-o și în managerul de parole: dacă se pierde sau se schimbă, toate firmele trebuie să reconecteze |
+   | `ALLBOARD_META_CONFIG_ID` | numărul configurației de la pasul 3 |
 
-**Setări → Integrări → Facebook și Instagram (Meta Lead Ads)**
+   O valoare bună pentru cele două inventate iese cu: `python3 -c "import secrets;print(secrets.token_urlsafe(48))"`. Cheile nu se trimit pe chat sau email.
+3. **Facebook Login for Business.**
+   - Settings → Valid OAuth Redirect URIs: `https://app.allboard.ro/integrations/meta/intoarcere`
+   - Configurations → Create: tip „User access token”, cu permisiunile din secțiunea 3.1. Copiezi Configuration ID în Railway.
+4. **Webhooks** (după ce codul e publicat și cheile sunt în Railway): obiectul **Page**, Callback URL `https://app.allboard.ro/integrations/meta/webhook`, Verify token = cel din Railway. Apoi Subscribe la câmpul **leadgen**.
+5. **App settings:**
+   - Deauthorize callback: `https://app.allboard.ro/integrations/meta/deauthorize`
+   - Data deletion request URL: `https://app.allboard.ro/integrations/meta/stergere`
+   - Privacy Policy URL: `https://allboard.ro/confidentialitate/`
+6. **Proba:** în Allboard, Setări → Facebook și Instagram → Conectează Facebook, alegi pagina SpaceSheep, completezi tu un formular din reclamă și urmărești dacă apare în Clienți.
 
-1. **„Conectează Facebook”** deschide autorizarea Meta (Facebook Login for Business).
-2. Utilizatorul **alege Pagina sau Paginile.** Allboard abonează fiecare Pagină la lead-uri.
-3. **Alege formularele** de urmărit: toate sau doar unele. Vede numele formularului și numărul de lead-uri.
-4. **Maparea câmpurilor**, cu previzualizare pe ultimul lead primit:
-   - câmpurile standard (nume, email, telefon, firmă, oraș) se potrivesc automat;
-   - întrebările proprii din formular merg în Notițe sau într-un câmp propriu (`customFields`).
-5. **Setări pentru lead-urile noi:**
-   - etapa (implicit „Lead nou”);
-   - responsabilul;
-   - orașul implicit;
-   - emailul de răspuns automat, oprit implicit, din template-urile existente.
-6. **Card de stare** pentru fiecare Pagină:
-   - conectat sau deconectat;
-   - ultimul lead primit;
-   - erori, explicate pe înțeles;
-   - butoanele „Sincronizează acum” și „Deconectează”.
+### Partea B: deschiderea pentru toate firmele
 
-**Ce vede utilizatorul când intră un lead:**
-- **O fișă nouă în CRM:**
-  - etapa „Lead nou”;
-  - sursa „Meta Lead Ads”;
-  - o etichetă cu formularul și reclama, de exemplu „Formular nunți 2027 · Reclama Toamnă”;
-  - pe Instagram, eticheta arată „Instagram” în loc de „Facebook”.
-- **O alertă în Azi:** „Lead nou din Meta: Maria Pavel, Formular nunți 2027”.
-- **Fără dubluri:** dacă emailul sau telefonul aparține deja unei fișe deschise, nu se creează fișă nouă. Fișa existentă primește o intrare în istoric și noile răspunsuri în notițe.
+1. **SRL-ul Allboard**, cu datele lui pe site. Verificarea se face pe firma care deține produsul.
+2. **Politica de confidențialitate și termenii**, verificate de jurist. Politica trebuie să spună că Allboard primește date din formularele Meta (propunere mai jos).
+3. **Business Verification** în Meta Business Suite, cu documentele SRL-ului.
+4. **App Review** (Advanced Access) pentru toate permisiunile din 3.1. Meta cere: icon de 1024×1024, câte o explicație și o filmare a ecranului pentru fiecare permisiune (minimum 1080p, cu subtitrări în engleză, pentru că interfața e în română) și cel puțin un apel reușit pe fiecare permisiune în ultimele 30 de zile. Apelurile se fac singure la proba din partea A.
+5. După aprobare: aplicația Meta trece pe **Live**, iar în Railway pui `ALLBOARD_META_OPEN` = `1`. Până atunci, ecranul îl vede doar contul din `ALLBOARD_PLATFORM_ADMINS`.
 
-**Pachetul:** decizie deschisă (Alex). Propunere: de la pachetul Echipă în sus.
+**Propunere de text pentru politica de confidențialitate** (de verificat cu juristul): „Dacă o firmă care folosește Allboard își conectează pagina de Facebook, primim în numele ei răspunsurile din formularele reclamelor sale de pe Facebook și Instagram (de exemplu nume, email, telefon și răspunsurile la întrebări). Le folosim doar ca să le afișăm acelei firme în Allboard. Firma este operatorul acestor date, iar Allboard este persoana împuternicită. Accesul se poate opri oricând din Allboard sau din setările contului de Facebook.”
 
 ---
 
-## 3. Arhitectura tehnică (pentru Claude Code)
+## 2. Ce vede firma
 
-> Verifică fiecare detaliu de API în documentația Meta curentă înainte de implementare: versiunea Graph API, numele exacte ale permisiunilor și câmpurile disponibile. Documentația Meta scrie permisiunea uneori `leads_retrieval`, alteori `lead_retrieval`.
-> Pornește de aici: https://developers.facebook.com/documentation/ads-commerce/marketing-api/guides/lead-ads/quickstart/webhooks-integration.md
+**Setări → Facebook și Instagram** (apare dacă modulul Clienți e bifat):
 
-### 3.1 Aplicația Meta
+1. „Conectează Facebook” → autorizarea Meta → alege pagina. O pagină aparține unei singure firme din Allboard.
+2. Formularele: toate (implicit, și cele viitoare) sau doar cele alese.
+3. Pentru fiecare pagină: starea, câte lead-uri au venit, ultimul, câte sunt pe drum și eventuala problemă, pe înțeles. Butoane: „Sincronizează acum”, „Adu ultimele 30 de zile”, „Deconectează”.
 
-- **Produse:**
-  - Facebook Login for Business;
-  - Webhooks: obiectul `page`, câmpul `leadgen`.
-- **Permisiuni:**
-  - `leads_retrieval`;
-  - `pages_manage_metadata`, pentru abonarea Paginii;
-  - `pages_show_list`;
-  - `pages_read_engagement`;
-  - `ads_management`, sau `ads_read` dacă ajunge, pentru numele reclamei și al campaniei. De verificat care e minimul necesar.
-- **URL-uri obligatorii în aplicație:**
-  - Deauthorize Callback;
-  - Data Deletion Request Callback;
-  - Privacy Policy.
+**Când vine un lead:**
+- fișă nouă în Clienți, cu eticheta „Nou”, și o alertă pe Azi până când e deschisă sau mutată din etapă (peste 3 lead-uri, o singură alertă);
+- dacă emailul sau telefonul e deja într-o fișă care nu e la „Pierdut”, nu se face alta: fișa primește răspunsurile noi în Note și o intrare în istoric;
+- întrebările proprii din formular merg în Note, cu textul lor;
+- dacă Facebook retrage accesul, apare o alertă roșie pe Azi și pleacă un email la firmă. După reconectare intră și lead-urile venite între timp.
 
-### 3.2 Conectarea (OAuth, per firmă)
+**Nu s-a construit** din specificația inițială: potrivirea manuală a câmpurilor, responsabilul (fișa de client nu are așa ceva), etapa și orașul implicite, răspunsul automat pe email. **Pachetul** rămâne decizia lui Alex; acum nu e legată de pachet.
 
-1. **Obținerea tokenurilor:**
-   - Facebook Login → token de utilizator, schimbat pe server pe unul de lungă durată;
-   - `GET /me/accounts` → Paginile și **tokenurile de Pagină**. Cele obținute dintr-un token de utilizator de lungă durată nu expiră, dar pot fi revocate.
-2. **Abonarea fiecărei Pagini alese:** `POST /{page-id}/subscribed_apps?subscribed_fields=leadgen`, cu tokenul Paginii. Se verifică apoi cu `GET` pe același endpoint.
-3. **Lista formularelor:** `GET /{page-id}/leadgen_forms`.
-4. **Stocare:**
-   - tokenurile de Pagină se stochează **criptat**, ca tokenurile ANAF. Cheia stă în managerul de secrete, niciodată în baza de date sau în cod;
-   - legătura `page_id → tenant_id` e **unică**: o Pagină poate fi conectată la o singură firmă Allboard. A doua încercare primește un mesaj clar.
+---
 
-### 3.3 Webhook-ul
+## 3. Arhitectura tehnică
 
-- **`GET /integrations/meta/webhook` (verificarea):** răspunde cu `hub.challenge` doar dacă `hub.verify_token` se potrivește cu secretul configurat.
-- **`POST /integrations/meta/webhook` (notificările):**
-  1. validează `X-Hub-Signature-256`: HMAC-SHA256 al corpului brut, cu App Secret, comparat în timp constant. Fără semnătură validă, răspunde 401 și nu salvează nimic;
-  2. pentru fiecare `entry[].changes[]` cu `field == "leadgen"`, pune în coadă un job cu `leadgen_id`, `page_id`, `form_id`, `ad_id`, `adgroup_id` și `created_time`;
-  3. răspunde **200 imediat**. Lead-ul se citește în job, nu în request.
-- **Idempotență:** `leadgen_id` e unic în baza de date. Un webhook primit de două ori nu creează două fișe.
+### 3.0 Ce diferă de specificația inițială (documentația Meta verificată în decembrie 2026)
 
-### 3.4 Jobul care citește lead-ul
+- Versiunea curentă e **Graph API v27.0** (4 noiembrie 2026). Se poate schimba din `ALLBOARD_META_VERSION`.
+- Permisiunea se numește `leads_retrieval` și **depinde de mai multe decât știam**: pe lângă cele din specificație, `pages_manage_ads`, `business_management`, `ads_read` și `ads_management`. `ads_read` singur nu ajunge.
+- Aplicația se creează pe **caz de utilizare**, nu pe tip „Business”.
+- Facebook Login for Business folosește o **configurație** (`config_id`).
+- **Access Verification** pentru furnizorii de servicii a fost retrasă pe 9 octombrie 2026, deci e un pas mai puțin. Business Verification și App Review rămân.
+- Lead Ads Testing Tool **nu merge în modul Development**: proba se face cu un formular completat de cineva cu rol în aplicație.
+- Limita de 90 de zile pentru lead-urile din API nu am găsit-o în documentația oficială, doar pe bloguri. De aceea importul oferit e de 30 de zile.
+- Cererea de ștergere de la Meta e pentru **omul care a conectat pagina**, nu pentru cel care a completat formularul.
 
-1. **Firma:** caută tenantul după `page_id`. Dacă formularul nu e în lista urmărită de firmă, ignoră lead-ul și notează asta în jurnal.
-2. **Citirea lead-ului:** `GET /{leadgen_id}`, cu tokenul Paginii. Câmpuri:
-   - `created_time`, `field_data`, `form_id`;
-   - `ad_id`, `ad_name`, `adset_name`, `campaign_name` (de verificat ce întoarce cu permisiunile aprobate);
-   - `platform`, `is_organic`.
-3. **Mapare și deduplicare** (secțiunea 4), apoi salvarea fișei, alerta și, opțional, emailul de răspuns.
-4. **Erori:**
-   - **Token invalid sau revocat** (eroare OAuth, cod 190): integrarea trece în „deconectat”. Apare o alertă în Azi și un email la administratorul firmei. Jobul nu se mai reîncearcă.
-   - **Acces restricționat la lead-uri** (Leads Access Manager): mesaj cu pașii de rezolvare, adică adăugarea aplicației Allboard ca CRM în Business Manager-ul clientului.
-   - **Limite de rată sau erori temporare:** reîncercare cu backoff exponențial, maximum 24 de ore, apoi alertă.
+### 3.1 Permisiunile
 
-### 3.5 Reconcilierea (lead-urile pierdute)
+`leads_retrieval`, `pages_manage_ads`, `pages_manage_metadata`, `pages_show_list`, `pages_read_engagement`, `ads_management`, `ads_read`, `business_management`.
 
-- **Periodic, de exemplu la 30 de minute:** pentru fiecare formular urmărit, `GET /{form_id}/leads` cu filtrare pe `time_created` după ultima sincronizare reușită. Se creează doar lead-urile lipsă (idempotent după `leadgen_id`).
-- **La conectare:** import opțional al lead-urilor recente, cu confirmarea utilizatorului. Meta păstrează lead-urile disponibile prin API un timp limitat (de verificat, în mod obișnuit 90 de zile).
-- **„Sincronizează acum”** rulează reconcilierea pe loc.
+### 3.2 Adresele (doar pe `app.allboard.ro`)
+
+| Adresă | Ce |
+|---|---|
+| `GET /integrations/meta/webhook` | verificarea făcută de Meta |
+| `POST /integrations/meta/webhook` | anunțurile; semnătura `X-Hub-Signature-256` greșită = 401 |
+| `GET /integrations/meta/intoarcere` | întoarcerea de la Facebook, legată de sesiunea care a pornit-o, o singură folosire |
+| `POST /integrations/meta/deauthorize`, `/stergere` | cereri semnate de Meta: se șterg tokenurile omului respectiv |
+| `GET`/`POST /api/meta` | starea și acțiunile din Setări, doar pentru firma logată |
+| `GET /api/meta/leaduri?dupa=<n>` | ce a intrat de la ultimul număr știut, pentru aplicația deschisă |
+
+### 3.3 Drumul unui lead
+
+1. Webhook-ul scrie doar id-urile în `meta_jobs` (cheia: firmă + lead, deci un anunț repetat nu schimbă nimic) și răspunde 200.
+2. Un fir din server citește lead-ul de la Meta. La eroare reîncearcă după 1, 2, 4… minute, apoi din oră în oră, cam o zi. Pagina fără acces așteaptă reconectarea, fără să se consume încercări.
+3. Lead-ul se scrie în datele firmei și în jurnal, în aceeași tranzacție. Crește doar `version`, nu și `edit_ver`, deci adminul nu primește conflict.
+4. La 30 de minute, o verificare caută lead-urile pe care webhook-ul nu le-a adus, cu o oră suprapunere.
+
+**De ce nu se pierde nimic la salvare:** fiecare lead pus în CRM are un număr în jurnal (`docs`, numele `metaleads`), iar `D.metaN` spune până la ce număr e la zi o copie. La salvarea unui tab vechi, serverul pune la loc lead-urile care îi lipsesc. O fișă ștearsă de firmă nu revine, pentru că numărul ei e deja trecut. Jurnalul ține 30 de zile; un tab și mai vechi primește conflict și reîncarcă datele.
+
+`put()` din `meta_leads.py` și `metaPut()` din `Allboard.html` fac același lucru; când schimbi una, schimb-o și pe cealaltă.
 
 ---
 
@@ -130,33 +116,35 @@ Fișa de client (`deal`) are acum câmpurile: `company`, `cui`, `contact`, `emai
 | `email` | `email` | litere mici, fără spații |
 | `phone_number` | `phone` | normalizat la +40… când e număr românesc |
 | `company_name` | `company` | dacă lipsește: numele contactului (persoană fizică, de exemplu un cuplu pentru o nuntă) |
-| `city` | `city` | altfel, orașul implicit din setări |
-| întrebări proprii | `notes` (Întrebare: Răspuns) sau `customFields` | după maparea aleasă |
-| — | `source` | `"Meta Lead Ads"` (adăugat în `SOURCES`) |
-| — | `stage` / `stageAt` | din setări, implicit `lead` / data de azi |
-| — | `timeline` | intrare „Lead primit din Meta · {formular} · {reclamă}” |
-| tot lead-ul | `meta` (câmp nou) | `{leadgenId, pageId, formId, formName, adId, adName, campaignName, platform, createdTime, fieldData}` |
+| `city` | `city` | dacă lipsește, rămâne gol |
+| întrebări proprii | `notes` (Întrebare: Răspuns) | cu textul întrebării și al variantei alese |
+| — | `source` | `"Meta Lead Ads"` (nu e în `SOURCES`: se păstrează la editare, dar nu se alege de mână) |
+| — | `stage` / `stageAt` | `lead` / ziua în care a fost completat formularul |
+| — | `timeline` | intrare „Lead primit din Instagram · Formular: … · Reclama: …” |
+| de unde a venit | `meta` (câmp nou) | `{lead, form, formName, ad, adName, campaign, platform, at, seen, again}` |
 
 - **Câmpul nou `meta`:**
-  - îl adaugi în `migrate()`, după regula din CLAUDE.md;
+  - lipsește la fișele obișnuite; în `migrate()` e doar `metaN`;
   - **nu ajunge în portalul echipei:** nu îl adaugi în `portal_view`.
 - **Deduplicare:**
   - cheia e emailul normalizat sau telefonul normalizat, căutate în fișele cu etapa diferită de `pierdut`;
   - la potrivire, completezi câmpurile goale, adaugi o intrare în `timeline` și pui răspunsurile noi în `notes`. Nu se creează fișă nouă.
-- **Alerte:** un tip nou în `getAlerts()`, „Lead nou din Meta”, activ până când fișa e deschisă sau mutată din etapa inițială.
+- **Alerte:** `metaAlerts()`, „Lead nou: …”, activ până când fișa e deschisă sau mutată din etapa inițială.
 
 ---
 
 ## 5. Securitate și GDPR
 
 - **Tokenuri și secrete:**
-  - tokenurile de Pagină, criptate la nivel de câmp;
-  - App Secret și verify token, doar în managerul de secrete.
+  - tokenurile de Pagină sunt criptate în baza de date, cu o cheie care stă doar în Railway. Biblioteca standard Python nu are AES, așa că folosim HMAC-SHA256 în mod contor, plus semnătură (`seal()`); textul e legat de firmă și de pagină;
+  - App Secret și verify token stau doar în variabilele din Railway;
+  - tokenul omului care conectează nu se păstrează, iar lista paginilor lui stă criptată cel mult o oră.
 - **Jurnale:** fără date personale. Se scriu doar ID-uri (`leadgen_id`, `page_id`), nu nume, emailuri sau telefoane.
 - **Deconectare (Deauthorize):** marchezi integrarea ca deconectată și ștergi tokenurile. Lead-urile deja importate rămân, pentru că sunt datele clientului.
 - **Cerere de ștergere de la Meta:**
-  - ștergi datele persoanei respective, așa cum cere documentația Meta pentru Data Deletion Callback;
-  - răspunzi cu URL-ul de stare și codul de confirmare.
+  - se șterg tokenurile și legătura cu contul de Facebook care a conectat paginile;
+  - răspunsul are adresa de stare și codul de confirmare.
+- **Cine cere firmei să-i șteargă datele:** firma șterge fișa din Clienți. O copie mai rămâne cel mult 30 de zile în jurnal și în copiile zilnice.
 - **Rolurile:** firma care folosește Allboard e operatorul datelor, iar Allboard e persoana împuternicită. Asta se scrie în termeni și în acordul de prelucrare a datelor (DPA).
 
 ---
@@ -166,7 +154,7 @@ Fișa de client (`deal`) are acum câmpurile: `company`, `cui`, `contact`, `emai
 | Fază | Ce | Când |
 |---|---|---|
 | 0 | Pașii din secțiunea 1 (SRL, site, verificarea firmei, aplicația Meta) | acum, în paralel |
-| 1 | Webhook, job, mapare, reconciliere, ecranul de setări. Mod Development, doar Pagina SpaceSheep | după ce există versiunea cloud cu autentificare multi-firmă |
+| 1 | Webhook, job, mapare, reconciliere, ecranul de setări. Mod Development, doar Pagina SpaceSheep | codul e gata; urmează partea A din secțiunea 1 |
 | 2 | Screencast și App Review pentru acces avansat | când faza 1 merge cap-coadă |
 | 3 | Deschis pentru toate echipele din beta | după aprobare |
 | Mai târziu | Pas demo în MVP („Un lead intră din Facebook”), reguli de alocare automată, raport pe campanii (lead → contract semnat → bani) | după lansare |
@@ -182,7 +170,7 @@ Fișa de client (`deal`) are acum câmpurile: `company`, `cui`, `contact`, `emai
   - normalizarea telefonului;
   - deduplicarea;
   - idempotența la același `leadgen_id` primit de două ori.
-- **De integrare:** cu Lead Ads Testing Tool de la Meta, pe Pagina de test. Lead-ul trimis apare în CRM în mai puțin de un minut.
+- **De integrare** (încă nefăcut): cu un formular real, completat de cineva cu rol în aplicația Meta. Lead-ul trimis apare în CRM în mai puțin de un minut.
 - **Reconciliere:** oprești webhook-ul, trimiți un lead de test și verifici că intră la următoarea reconciliere.
 
 **Criterii de acceptare:**

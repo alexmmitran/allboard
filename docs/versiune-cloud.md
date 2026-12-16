@@ -31,6 +31,7 @@ Versiunea online a aplicației: aceeași interfață ca pe laptop, dar datele st
 | `/f/<firma>/` | colaboratorii firmei | Portalul echipei, cu login propriu. |
 | `/f/<firma>/rezerva` | clienții firmei | Pagina publică de rezervări, dacă e pornită. |
 | `/f/<firma>/client` | clienții cărora firma le-a dat acces | Portalul clienților; cu `ALLBOARD_CLIENT_URL` setat, e la `client.allboard.ro/<firma>`. |
+| `/integrations/meta/...` | Meta | Anunțurile despre lead-uri noi, întoarcerea de la conectare și cererile de ștergere. Fără cheile Meta, 404. |
 | `/healthz` | Railway | Verificarea că serverul merge. |
 
 ## Pasul 1: totul în cloud (făcut în această etapă)
@@ -70,7 +71,8 @@ Versiunea online a aplicației: aceeași interfață ca pe laptop, dar datele st
 - **Emailuri trimise din aplicație**, printr-un serviciu dedicat, cu domeniul Allboard.
 - **Backup în afara Railway** (de ex. un export zilnic criptat).
 - **Domeniul propriu:** gata, `app.allboard.ro` (vezi docs/deploy-railway.md).
-- **RO e-Factura, semnătura electronică, Meta Lead Ads** (`docs/integrare-meta-lead-ads.md`), abonamentele plătite.
+- **RO e-Factura, semnătura electronică**, abonamentele plătite.
+- **Meta Lead Ads:** codul e gata, mai trebuie aplicația Meta și aprobarea ei (`docs/integrare-meta-lead-ads.md`, secțiunea 1).
 - **Juridic:** DPA cu fiecare firmă, termeni și politică de confidențialitate verificate de un jurist, înainte de prima firmă din afara SpaceSheep.
 
 ## Accesul firmelor (beta și abonamente)
@@ -110,6 +112,13 @@ Versiunea online a aplicației: aceeași interfață ca pe laptop, dar datele st
 - **Granița de securitate:** `client_view()` din `cloud/client_portal.py`. Orice câmp nou ajunge la client doar dacă e adăugat acolo. Bugetul, echipa, notele și titlurile programărilor nu pleacă.
 - **Protecții:** cookie separat (`ab_c`), doar cereri JSON, aceleași limite de parolă ca la portalul echipei, 120 de acțiuni pe oră pe client, CSP strict cu ferestre doar din drive.google.com și docs.google.com.
 - **În demo** a rămas previzualizarea veche a portalului (`CP` din `mvp/demo_part2.js`), separată de cel real.
+
+## Lead-urile din Facebook și Instagram
+
+- **Unde:** Setări → Facebook și Instagram, doar dacă modulul Clienți e bifat. Detaliile și pașii lui Alex sunt în `docs/integrare-meta-lead-ads.md`.
+- **Variabile, doar la `app`:** `ALLBOARD_META_APP_ID`, `ALLBOARD_META_APP_SECRET`, `ALLBOARD_META_VERIFY_TOKEN`, `ALLBOARD_META_KEY` (toate patru; altfel funcția e oprită), `ALLBOARD_META_CONFIG_ID`, opțional `ALLBOARD_META_VERSION`. `ALLBOARD_META_OPEN=1` o arată tuturor firmelor; fără ea, doar adminului platformei.
+- **Datele:** tabelele `meta_pages` (tokenuri criptate), `meta_jobs` (doar id-uri), `meta_pick` (cel mult o oră) și documentul `metaleads` (jurnalul, 30 de zile). În `D` sunt doar fișele, cu `meta`, și `D.metaN`.
+- **Nimic din `meta` nu ajunge în portaluri:** `portal_view()` și `client_view()` nu îl au și nu trebuie adăugat.
 
 ## Protecții după auditul de securitate (14 decembrie 2026)
 
