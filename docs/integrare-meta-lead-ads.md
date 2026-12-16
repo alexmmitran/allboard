@@ -1,6 +1,6 @@
 # Integrarea Meta Lead Ads → CRM-ul Allboard
 
-**Stare (16 decembrie 2026):** construită în versiunea cloud și testată cu un Meta simulat (`python3 tests/cloud_smoke.py`). Nu a fost încă încercată cu Facebook adevărat: pentru asta trebuie aplicația Meta a lui Alex (secțiunea 1). Fără cheile din Railway, funcția nu apare nicăieri. Versiunea locală nu o are.
+**Stare (16 decembrie 2026):** pornită pe pagina SpaceSheep. Partea A e făcută: aplicația Meta „Allboard” (App ID 1997946901184382, în portofoliul The Film Cru) e publicată, iar un lead de test a ajuns singur în Clienți. Ecranul îl vede doar Alex; pentru celelalte firme urmează partea B. Fără cheile din Railway, funcția nu apare nicăieri. Versiunea locală nu o are.
 **Pe scurt:** fiecare firmă își conectează Pagina de Facebook din Setări → Facebook și Instagram. Răspunsurile din formularele reclamelor intră singure în Clienți, în etapa „Lead nou”, cu sursa „Meta Lead Ads”.
 
 Codul: `cloud/meta_leads.py` (regulile), zona „lead-urile din reclamele Meta” din `cloud/allboard_cloud.py` (coada, adresele, conectarea), zona cu același nume din `app/Allboard.html` (ecranele).
@@ -11,7 +11,7 @@ Codul: `cloud/meta_leads.py` (regulile), zona „lead-urile din reclamele Meta�
 
 ### Partea A: pornirea pe pagina SpaceSheep (fără aprobarea Meta)
 
-Cât aplicația Meta e în modul Development, pot conecta pagini doar oamenii cu rol în aplicație (Alex), și intră doar lead-urile completate de oameni cu rol în aplicație. E destul pentru probă și pentru filmarea cerută de Meta.
+Până la aprobarea Meta, pot conecta pagini doar oamenii cu rol în aplicație (Alex). Cât aplicația e nepublicată, Meta nu trimite prin webhook niciun lead real, nici pe ale administratorilor, deci aplicația se publică înainte de probă. Publicarea cere doar politica de confidențialitate; nu deschide funcția pentru celelalte firme.
 
 1. **Aplicația Meta.** Pe developers.facebook.com → My Apps → Create App, alegi cazul de utilizare „Capture & manage ad leads with Marketing API”. Meta adaugă singur Facebook Login for Business și Webhooks. La permisiunile cazului, adaugi și `pages_manage_metadata`.
 2. **Cheile în Railway**, la serviciul `app` (nu și la `book`):
@@ -33,17 +33,18 @@ Cât aplicația Meta e în modul Development, pot conecta pagini doar oamenii cu
    - Deauthorize callback: `https://app.allboard.ro/integrations/meta/deauthorize`
    - Data deletion request URL: `https://app.allboard.ro/integrations/meta/stergere`
    - Privacy Policy URL: `https://allboard.ro/confidentialitate/`
-6. **Proba:** în Allboard, Setări → Facebook și Instagram → Conectează Facebook, alegi pagina SpaceSheep, completezi tu un formular din reclamă și urmărești dacă apare în Clienți.
+6. **Publicarea:** în aplicația Meta, Publish → Publish.
+7. **Proba:** în Allboard, Setări → Facebook și Instagram → Conectează Facebook, alegi pagina SpaceSheep. Apoi, pe developers.facebook.com/tools/lead-ads-testing, alegi pagina și un formular → Create lead. „Track status” arată dacă Meta a livrat lead-ul, iar fișa apare în Clienți. Lead-ul fals ajunge și la celelalte aplicații legate de pagină (la SpaceSheep, Brevo).
 
 ### Partea B: deschiderea pentru toate firmele
 
 1. **SRL-ul Allboard**, cu datele lui pe site. Verificarea se face pe firma care deține produsul.
 2. **Politica de confidențialitate și termenii**, verificate de jurist. Politica trebuie să spună că Allboard primește date din formularele Meta (propunere mai jos).
 3. **Business Verification** în Meta Business Suite, cu documentele SRL-ului.
-4. **App Review** (Advanced Access) pentru toate permisiunile din 3.1. Meta cere: icon de 1024×1024, câte o explicație și o filmare a ecranului pentru fiecare permisiune (minimum 1080p, cu subtitrări în engleză, pentru că interfața e în română) și cel puțin un apel reușit pe fiecare permisiune în ultimele 30 de zile. Apelurile se fac singure la proba din partea A.
-5. După aprobare: aplicația Meta trece pe **Live**, iar în Railway pui `ALLBOARD_META_OPEN` = `1`. Până atunci, ecranul îl vede doar contul din `ALLBOARD_PLATFORM_ADMINS`.
+4. **App Review** (Advanced Access) pentru toate permisiunile din 3.1. Înainte, în panoul aplicației, „Become a Tech Provider”. Meta cere: icon de 1024×1024, câte o explicație și o filmare a ecranului pentru fiecare permisiune (minimum 1080p, cu subtitrări în engleză, pentru că interfața e în română) și cel puțin un apel reușit pe fiecare permisiune în ultimele 30 de zile. Apelurile se fac singure la proba din partea A.
+5. După aprobare, în Railway pui `ALLBOARD_META_OPEN` = `1`. Se deschide singură pentru toate firmele de pe Echipă și Agenție. Apoi scoate „în lucru” de pe pagina de prețuri a site-ului. Până atunci, ecranul îl vede doar contul din `ALLBOARD_PLATFORM_ADMINS`.
 
-**Propunere de text pentru politica de confidențialitate** (de verificat cu juristul): „Dacă o firmă care folosește Allboard își conectează pagina de Facebook, primim în numele ei răspunsurile din formularele reclamelor sale de pe Facebook și Instagram (de exemplu nume, email, telefon și răspunsurile la întrebări). Le folosim doar ca să le afișăm acelei firme în Allboard. Firma este operatorul acestor date, iar Allboard este persoana împuternicită. Accesul se poate opri oricând din Allboard sau din setările contului de Facebook.”
+**Politica de confidențialitate** are din 16 decembrie 2026 partea despre Facebook și Instagram (`site/src/confidentialitate/index.html`), cu THE FILM CRU S.R.L. ca operator până există SRL-ul Allboard. Mai trebuie văzută de jurist.
 
 ---
 
@@ -61,7 +62,7 @@ Cât aplicația Meta e în modul Development, pot conecta pagini doar oamenii cu
 - întrebările proprii din formular merg în Note, cu textul lor;
 - dacă Facebook retrage accesul, apare o alertă roșie pe Azi și pleacă un email la firmă. După reconectare intră și lead-urile venite între timp.
 
-**Nu s-a construit** din specificația inițială: potrivirea manuală a câmpurilor, responsabilul (fișa de client nu are așa ceva), etapa și orașul implicite, răspunsul automat pe email. **Pachetul** rămâne decizia lui Alex; acum nu e legată de pachet.
+**Nu s-a construit** din specificația inițială: potrivirea manuală a câmpurilor, responsabilul (fișa de client nu are așa ceva), etapa și orașul implicite, răspunsul automat pe email. **Pachetul:** decizia lui Alex din 16 decembrie 2026: Echipă și Agenție, nu și Start, inclusiv în beta. Regula e pe server (`META_PLANS`, `meta_allowed`). Pe Start, firma vede doar că funcția e în alte pachete și poate deconecta o pagină rămasă; lead-urile venite între timp așteaptă și intră la trecerea pe Echipă sau Agenție.
 
 ---
 
@@ -74,7 +75,7 @@ Cât aplicația Meta e în modul Development, pot conecta pagini doar oamenii cu
 - Aplicația se creează pe **caz de utilizare**, nu pe tip „Business”.
 - Facebook Login for Business folosește o **configurație** (`config_id`).
 - **Access Verification** pentru furnizorii de servicii a fost retrasă pe 9 octombrie 2026, deci e un pas mai puțin. Business Verification și App Review rămân.
-- Lead Ads Testing Tool **nu merge în modul Development**: proba se face cu un formular completat de cineva cu rol în aplicație.
+- Lead Ads Testing Tool a mers cu aplicația **publicată** (16 decembrie 2026); în modul Development nu am încercat-o.
 - Limita de 90 de zile pentru lead-urile din API nu am găsit-o în documentația oficială, doar pe bloguri. De aceea importul oferit e de 30 de zile.
 - Cererea de ștergere de la Meta e pentru **omul care a conectat pagina**, nu pentru cel care a completat formularul.
 

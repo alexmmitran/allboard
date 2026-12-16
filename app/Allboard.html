@@ -4034,7 +4034,7 @@ function metaReturn(){
  history.replaceState(null,'',location.pathname);if(!metaOn())return;
  UI.view='setari';UI.setTab='meta';if(META_BACK[k])UI.metaMsg=META_BACK[k];
 }
-const metaSet=j=>{UI.metaS=j;UI.metaPb=(j.pages||[]).filter(p=>p.err).map(p=>({name:p.name,off:!p.on,text:p.err}))};
+const metaSet=j=>{UI.metaS=j;UI.metaPb=(j.inclus===false?[]:j.pages||[]).filter(p=>p.err).map(p=>({name:p.name,off:!p.on,text:p.err}))};
 const metaDraw=()=>{if(UI.view==='setari'&&UI.setTab==='meta'&&!UI.modal)render();else renderNav()};
 async function metaLoad(){
  if(UI.metaBusy||UI.metaLd)return;UI.metaLd=true;const old=JSON.stringify(UI.metaS);
@@ -4052,6 +4052,7 @@ function metaSettings(){
   <p class="muted small">Când cineva completează formularul din reclama ta, intră singur în Clienți, la etapa „${esc(stageName('lead'))}”, cu răspunsurile lui în Note. De obicei durează câteva secunde.</p>
   ${UI.metaMsg?`<div class="warnbox" role="alert">${esc(UI.metaMsg)}</div>`:''}`;
  if(!s){if(!UI.metaErr&&!UI.metaLd)setTimeout(metaLoad,0);return`${intro}${UI.metaErr?`<div class="warnbox">${esc(UI.metaErr)}</div><div class="actions"><button class="btn" data-a="meta-retry">Încearcă din nou</button></div>`:'<p class="muted small">Se încarcă…</p>'}</section>`}
+ if(!s.inclus)return`${intro}<div class="warnbox">Funcția e inclusă în pachetele Echipă și Agenție. Ca să schimbi pachetul, scrie-ne${s.contact?` la <a href="mailto:${esc(s.contact)}">${esc(s.contact)}</a>`:''}.</div>${s.pages.length?'<p class="note">Pagina a rămas conectată, dar lead-urile noi nu mai intră în Clienți. Dacă treci pe Echipă sau Agenție, le aducem și pe cele venite între timp.</p>':''}</section>${s.pages.map(p=>metaPageHTML(Object.assign({},p,{on:false,err:'',stop:true}),dis)).join('')}`;
  const off=s.pages.some(p=>!p.on);
  return`${intro}${s.open?'':'<p class="note">Până la aprobarea Meta, vezi doar tu această pagină și se pot conecta doar conturile cu rol în aplicația Meta.</p>'}
   <p class="note">Ca să conectezi pagina, intră pe Facebook cu un cont care o administrează și are acces la reclame. Acceptă toate permisiunile cerute, altfel lead-urile nu pot fi citite.</p>
@@ -4061,9 +4062,9 @@ function metaSettings(){
 }
 function metaPageHTML(p,dis){
  const f=UI.metaF&&UI.metaF.page===p.id?UI.metaF:null,b=k=>UI.metaBusy===k+p.id,nr=(n,u,m)=>n===1?`1 ${u}`:`${n} ${n%100>=20||(n&&n%100===0)?'de ':''}${m}`;
- return`<section class="panel"><div class="panel-h"><h2>${esc(p.name)}</h2>${!p.on?'<span class="chip rec">Deconectată de Facebook</span>':p.err?'<span class="chip warn">Are o problemă</span>':'<span class="chip ship">Conectată</span>'}</div>
+ return`<section class="panel"><div class="panel-h"><h2>${esc(p.name)}</h2>${p.stop?'<span class="chip warn">Oprită</span>':!p.on?'<span class="chip rec">Deconectată de Facebook</span>':p.err?'<span class="chip warn">Are o problemă</span>':'<span class="chip ship">Conectată</span>'}</div>
   ${p.err?`<div class="warnbox">${esc(p.err)}</div>`:''}
-  <dl class="kv"><dt>Primite</dt><dd>${nr(p.got,'lead','lead-uri')}</dd><dt>Ultimul</dt><dd>${p.lastLead?fmtStamp(p.lastLead*1000):'Încă niciunul'}</dd>${p.wait?`<dt>Pe drum</dt><dd>${p.on?`${nr(p.wait,'lead','lead-uri')}: mai încercăm singuri`:`${nr(p.wait,'lead așteaptă','lead-uri așteaptă')} reconectarea`}</dd>`:''}${p.failed?`<dt>Necitite</dt><dd>${nr(p.failed,'lead','lead-uri')}. Apasă „Sincronizează acum”; dacă nu ajută, le găsești în Meta Business Suite.</dd>`:''}<dt>Formulare</dt><dd>${p.all?'Toate, inclusiv cele viitoare':nr(p.forms.length,'formular ales','formulare alese')}</dd></dl>
+  <dl class="kv"><dt>Primite</dt><dd>${nr(p.got,'lead','lead-uri')}</dd><dt>Ultimul</dt><dd>${p.lastLead?fmtStamp(p.lastLead*1000):'Încă niciunul'}</dd>${p.wait?`<dt>Pe drum</dt><dd>${p.on?`${nr(p.wait,'lead','lead-uri')}: mai încercăm singuri`:`${nr(p.wait,'lead așteaptă','lead-uri așteaptă')} ${p.stop?'schimbarea pachetului':'reconectarea'}`}</dd>`:''}${p.failed?`<dt>Necitite</dt><dd>${nr(p.failed,'lead','lead-uri')}. Apasă „Sincronizează acum”; dacă nu ajută, le găsești în Meta Business Suite.</dd>`:''}<dt>Formulare</dt><dd>${p.all?'Toate, inclusiv cele viitoare':nr(p.forms.length,'formular ales','formulare alese')}</dd></dl>
   ${f?`<div class="mods" style="grid-template-columns:1fr"><label class="mod ${f.all?'on':''}"><input type="checkbox" id="meta-all" ${f.all?'checked':''}><span><b>Toate formularele paginii</b><span class="ds">Și cele pe care le faci de acum înainte.</span></span></label>
    ${f.all?'':f.list.map(x=>`<label class="mod ${f.sel.includes(x.id)?'on':''}"><input type="checkbox" id="meta-f-${esc(x.id)}" data-metaf="${esc(x.id)}" ${f.sel.includes(x.id)?'checked':''}><span><b>${esc(x.name)}</b>${x.on?'':'<span class="ds">Arhivat sau oprit</span>'}</span></label>`).join('')||'<p class="muted small">Pagina nu are încă niciun formular.</p>'}</div>
    <div class="actions"><button class="btn primary sm" data-a="meta-forms-save" data-id="${esc(p.id)}" ${dis}>Salvează formularele</button><button class="btn ghost sm" data-a="meta-forms-x">Anulează</button></div>`

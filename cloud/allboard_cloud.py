@@ -91,6 +91,7 @@ META = ml.Graph(_meta_env["APP_ID"], _meta_env["APP_SECRET"], _meta_env["VERSION
                 _meta_test or ml.GRAPH, _meta_test or ml.DIALOG) if META_ON else None
 SITE_URL = (os.environ.get("ALLBOARD_SITE_URL") or "https://allboard.ro").rstrip("/")
 PLANS = {"start": ("Start", 29), "echipa": ("Echipă", 59), "agentie": ("Agenție", 119)}
+META_PLANS = ("echipa", "agentie")  # pachetele cu lead-uri din Facebook și Instagram; valabil și în beta
 STATES = {"asteapta": "Așteaptă", "beta": "Beta gratuit", "platit": "Plătit", "expirat": "Expirat", "suspendat": "Suspendat"}
 # adrese pe care nu le poate lua o firmă: se văd în linkuri sau sunt pagini ale aplicației
 RESERVED_SLUGS = {"api", "app", "admin", "book", "team", "demo", "www", "mail", "intra", "iesi", "configurare",
@@ -626,6 +627,17 @@ def meta_page_row(r):
     return p
 
 
+def meta_allowed(acc):
+    """Firma are acces și pachetul ei include lead-urile din Meta."""
+    return acc["ok"] and acc["plan"] in META_PLANS
+
+
+def meta_resume(c, tid):
+    """Firma a primit din nou funcția: ce a așteptat se citește acum, nu peste câteva ore."""
+    c.run("UPDATE meta_jobs SET due = ? WHERE tenant_id = ? AND state = 'nou'", (now_s(), tid))
+    c.run("UPDATE meta_pages SET next_sync = 1 WHERE tenant_id = ? AND token <> ''", (tid,))
+
+
 def meta_aad(tid, pid):
     return f"{tid}:{pid}"
 
@@ -744,10 +756,10 @@ def meta_round():
     for j in jobs:
         wait = min(META_BACKOFF * 2 ** min(j["tries"], 6), META_BACKOFF * 60)
         with db.tx() as c:
-            p, ok = meta_page(c, j["page"]), account_get(c, j["tid"])["ok"]
+            p, ok = meta_page(c, j["page"]), meta_allowed(account_get(c, j["tid"]))
             if not p or p["tenant_id"] != j["tid"] or not p["token"]:
                 continue
-            if not ok:  # firma nu are acces acum: lead-ul o așteaptă, fără să se numere ca eșec
+            if not ok:  # firma nu are acces acum sau e pe Start: lead-ul o așteaptă, fără să se numere ca eșec
                 c.run("UPDATE meta_jobs SET due = ? WHERE tenant_id = ? AND lead_id = ?", (now_s() + 6 * 3600, j["tid"], j["lead"]))
                 continue
             if not meta_claim(c, j, now_s() + wait):
@@ -817,7 +829,7 @@ def meta_sync_round():
                 ml.trim(log, now_s())
                 if log["cut"] != cut:
                     doc_put(c, p["tenant_id"], "metaleads", log, lver)
-            if not account_get(c, p["tenant_id"])["ok"]:
+            if not meta_allowed(account_get(c, p["tenant_id"])):
                 continue
         try:
             n = meta_sync(p)
@@ -1816,10 +1828,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.send_json(404, {"error": "Contul nu există."})
             c.run("INSERT INTO accounts (tenant_id, plan, status, until, info, note, created, updated) VALUES (?, 'echipa', 'asteapta', '', '{}', '', ?, ?) "
                   "ON CONFLICT (tenant_id) DO NOTHING", (tid, now_s(), now_s()))
+            had = meta_allowed(account_get(c, tid))
             c.run("UPDATE accounts SET " + ", ".join(f"{k} = ?" for k in sets) + ", updated = ? WHERE tenant_id = ?",
                   tuple(sets.values()) + (now_s(), tid))
             audit(c, tid, a["email"], "platforma:" + action + (":" + sets["until"] if sets.get("until") else ""), self.ip())
+            if META_ON and not had and meta_allowed(account_get(c, tid)):
+                meta_resume(c, tid)
             row = self.platform_rows(c, tid)[0]
+        if META_ON:
+            _meta_wake.set()
         return self.send_json(200, {"ok": True, "row": row})
 
     # ---------- login admin
@@ -1885,7 +1902,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             after = (urllib.parse.parse_qs(self.path.partition("?")[2]).get("dupa") or ["0"])[0]
             with db.tx() as c:
                 log = ml.journal(doc_get(c, tid, "metaleads")[0])
-                bad = c.all("SELECT name, err FROM meta_pages WHERE tenant_id = ? AND err <> '' ORDER BY created", (tid,))
+                bad = c.all("SELECT name, err FROM meta_pages WHERE tenant_id = ? AND err <> '' ORDER BY created", (tid,)) if self.meta_can(a) else []
             after = int(after) if re.fullmatch(r"\d{1,12}", after) else 0
             return self.send_json(200, {"items": [x for x in log["items"] if x["n"] > after], "vechi": after < log["cut"],
                                         "probleme": [{"name": r[0], "off": r[1] == "token", "text": META_ERR.get(r[1], "")} for r in bad]})
@@ -2246,7 +2263,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     # ---------- lead-urile din reclamele Meta (regulile sunt în meta_leads.py)
     def meta_for(self, a):
+        """Firma vede secțiunea. Pe Start vede doar că funcția e în alte pachete și poate deconecta o pagină rămasă."""
         return META_ON and (META_OPEN or a["platform"])
+
+    def meta_can(self, a):
+        return self.meta_for(a) and meta_allowed(a)
 
     def meta_redirect_uri(self):
         return self.origin() + "/integrations/meta/intoarcere"
@@ -2326,7 +2347,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 sess_drop(c, q["state"])
             else:
                 s = None
-        if not s or not a["ok"] or not self.meta_for(a):
+        if not s or not self.meta_can(a):
             return self.redirect("/?meta=expirat")
         if not q.get("code"):
             return self.redirect("/?meta=refuzat")
@@ -2352,7 +2373,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 o = meta_page(c, p["id"])
                 pick.append({"id": p["id"], "name": p["name"], "ok": p["ok"], "taken": bool(o and o["token"] and o["tenant_id"] != a["tid"]),
                              "mine": bool(mine.get(p["id"], {}).get("on"))})
-        return self.send_json(200, dict(st, pick=pick, open=META_OPEN, **extra))
+        return self.send_json(200, dict(st, pick=pick, open=META_OPEN, inclus=self.meta_can(a), contact=CONTACT_EMAIL, **extra))
 
     def meta_firm(self, a):
         """Acțiunile din Setări → Facebook și Instagram. Pagina trebuie să fie a firmei logate."""
@@ -2364,6 +2385,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             action, pid = str(req.get("action") or ""), str(req.get("page") or "")
         except Exception:
             return self.send_json(400, {"error": "Cerere invalidă"})
+        if action != "deconecteaza" and not self.meta_can(a):
+            return self.send_json(403, {"error": "Lead-urile din Facebook și Instagram sunt în pachetele Echipă și Agenție."})
         if action == "start":
             with db.tx() as c:
                 tok = sess_new(c, "meta", tid, a["uid"], "")

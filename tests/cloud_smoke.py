@@ -1724,7 +1724,7 @@ def test_meta(tmp):
         logs += stop(srv)
 
     mail = FakeMail()
-    env = fm.env(ALLBOARD_MAIL_FROM="expeditor@test.ro", ALLBOARD_MAIL_URL=mail.url, ALLBOARD_MAIL_KEY="cheie", ALLBOARD_PUBLIC_URL=BASE)
+    env = fm.env(ALLBOARD_PLATFORM_ADMINS="ana@alfa.ro", ALLBOARD_MAIL_FROM="expeditor@test.ro", ALLBOARD_MAIL_URL=mail.url, ALLBOARD_MAIL_KEY="cheie", ALLBOARD_PUBLIC_URL=BASE)
     srv = start(db_path, setup=False, extra=env)
     try:
         a, b, anon = Client(), Client(), Client()
@@ -1845,12 +1845,37 @@ def test_meta(tmp):
         check(code == 200 and j["confirmation_code"] in j["url"] and not page(a)["on"] and page(b)["on"] and anon.req(j["url"][len(BASE):], app=False)[0] == 200, "meta: ștergerea datelor oprește doar paginile acelui om și dă un cod")
         check(len(deals(a)) >= 8, "meta: clienții primiți rămân ai firmei")
 
+        # pachetele: pe Start funcția se oprește, iar la revenire intră și ce a venit între timp
+        def plan(p, status="beta", until=""):
+            con = sqlite3.connect(db_path, timeout=10)
+            con.execute("UPDATE accounts SET plan = ?, status = ?, until = ? WHERE tenant_id = (SELECT id FROM tenants WHERE slug = 'beta')", (p, status, until))
+            con.commit()
+            con.close()
+        plan("start")
+        n0 = len(deals(b))
+        st = b.req("/api/meta")[1]
+        check(st["inclus"] is False and len(st["pages"]) == 1 and b.req("/api/ping")[1]["meta"] is True, "meta: pe Start, secțiunea spune că funcția e în alte pachete")
+        check(all(post(b, **k)[0] == 403 for k in ({"action": "start"}, {"action": "conecteaza", "page": "202"}, {"action": "formulare", "page": "202"},
+                                                   {"action": "alege", "page": "202", "all": True, "forms": []}, {"action": "sincronizeaza", "page": "202"})), "meta: pe Start, serverul refuză tot în afară de deconectare")
+        fm.hook(fm.lead("1990", form="601", full_name="Venit pe Start"))
+        time.sleep(1)
+        check(len(deals(b)) == n0 and page(b)["wait"] == 1, "meta: pe Start, lead-urile noi nu intră în CRM")
+        for p, status, want in (("echipa", "platit", True), ("agentie", "platit", True), ("start", "platit", False), ("start", "beta", False)):
+            plan(p, status, "2099-01-01")
+            r = b.req("/api/meta")
+            check((r[0] == 200 and r[1]["inclus"]) is want, f"meta: pachet {p}, stare {status}: {'inclus' if want else 'nu e inclus'}")
+        r = a.req("/api/dashboard/conturi")[1]["rows"]
+        bid = next(x["id"] for x in r if x["slug"] == "beta")
+        check(a.req("/api/dashboard/cont", "POST", {"id": bid, "action": "plan", "plan": "echipa"})[0] == 200 and until(lambda: len(deals(b)) == n0 + 1)
+              and deals(b)[0]["contact"] == "Venit pe Start", "meta: la trecerea pe Echipă intră imediat și lead-ul care aștepta")
+        plan("start")
+
         # deconectare
         r = post(b, action="deconecteaza", page="202")
         check(r[0] == 200 and r[1]["pages"] == [] and "202" not in fm.subs, "meta: deconectarea oprește abonarea la Facebook")
         fm.hook(fm.lead("2001", form="601", full_name="După deconectare"))
         time.sleep(0.8)
-        check(deals(b) == [], "meta: după deconectare nu mai intră nimic")
+        check(len(deals(b)) == n0 + 1, "meta: pagina se poate deconecta și pe Start, iar după aceea nu mai intră nimic")
 
         # tokenurile nu ies de pe server
         seen = json.dumps([c.req(p)[1] for c in (a, b) for p in ("/api/data", "/api/meta", "/api/ping", "/api/meta/leaduri?dupa=0")])
@@ -1968,6 +1993,19 @@ def test_meta_browser(tmp):
             mp.wait_for_function("document.querySelector('#main').innerText.includes('Reconectează Facebook')")
             check("1 lead așteaptă reconectarea" in mp.inner_text("#main"), "meta, browser: pagina oprită se vede pe Azi și în Setări")
             fit(mp, "oprit-telefon")
+
+            def plan(v):
+                con = sqlite3.connect(db_path, timeout=10)
+                con.execute("UPDATE accounts SET plan = ?", (v,))
+                con.commit()
+                con.close()
+                mp.evaluate("metaLoad()")
+            plan("start")
+            mp.wait_for_function("document.querySelector('#main').innerText.includes('pachetele Echipă și Agenție')")
+            check(mp.locator("[data-a=meta-start]").count() == 0 and mp.locator("[data-a=meta-off]").count() == 1 and mp.evaluate("UI.metaPb.length") == 0, "meta, browser: pe Start vede doar explicația și deconectarea, fără alerte")
+            fit(mp, "start-telefon")
+            plan("echipa")
+            mp.wait_for_selector("[data-a=meta-start]")
             mp.click("[data-a=meta-off]")
             mp.click("[data-a=meta-off]")
             mp.wait_for_function("document.querySelector('#main').innerText.includes('Conectează Facebook')")

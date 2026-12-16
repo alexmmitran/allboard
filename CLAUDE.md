@@ -163,7 +163,7 @@ Utilizatorul nu le vede, dar datele și sesiunile existente depind de ele. Dacă
 - **Acces:** tabelul `accounts` (pachet, stare, `until`); `access_state()` decide dacă firma intră. Fără acces: pagina `wait_page`, API-ul 402, portal și rezervări 404. Firmele noi vin din `/inregistrare` (stare `asteapta`), iar Alex le activează din `/dashboard`, vizibil doar pentru emailurile din `ALLBOARD_PLATFORM_ADMINS`. Tot de acolo face invitații (tabelul `invites`): link de o singură folosire care dă direct beta. Nicio altă cale nu dă acces fără aprobarea lui.
 - **Module (beta):** fiecare firmă bifează în Setări → Module ce folosește (`D.modules`, doar în cloud). Buton nou al unui modul → `MOD_ACTS`; secțiune nouă → `data-mod`. Pe server, `mod_on()` oprește rezervările fără Calendar și portalul fără Echipă. Detalii în `docs/versiune-cloud.md`.
 - **Portalul clienților** (`client.allboard.ro/<firma>` sau `/f/<firma>/client`, doar în cloud): regulile sunt în `cloud/client_portal.py`, iar `client_view()` e **granița de securitate** pentru clienți, ca `portal_view` pentru echipă. În aplicație, codul are prefixul `cl`/`CL`. `D.clientAccounts` îl scrie firma, `D.cportal` doar serverul. Noutățile pleacă și pe email (`cloud/client_mail.py`, coada `client_mail`), compuse doar din `client_view()`; textele din `describe()` sunt perechea lui `clNews` din aplicație. Detalii în `docs/versiune-cloud.md`.
-- **Lead-urile din Meta** (`ALLBOARD_META_*`, doar la serviciul `app`; fără chei, funcția nu există): regulile sunt în `cloud/meta_leads.py`, în aplicație codul are prefixul `meta`. `put()` din Python și `metaPut()` din aplicație sunt perechi. `D.metaN` și jurnalul `metaleads` fac ca un tab vechi să nu piardă lead-uri; nu le scoate din `save()`. Tokenurile stau criptate în `meta_pages` și nu au voie în `D`, în răspunsuri sau în jurnale. Detalii în `docs/integrare-meta-lead-ads.md`.
+- **Lead-urile din Meta** (`ALLBOARD_META_*`, doar la serviciul `app`; fără chei, funcția nu există; doar pachetele Echipă și Agenție, și în beta: `META_PLANS`): regulile sunt în `cloud/meta_leads.py`, în aplicație codul are prefixul `meta`. `put()` din Python și `metaPut()` din aplicație sunt perechi. `D.metaN` și jurnalul `metaleads` fac ca un tab vechi să nu piardă lead-uri; nu le scoate din `save()`. Tokenurile stau criptate în `meta_pages` și nu au voie în `D`, în răspunsuri sau în jurnale. Detalii în `docs/integrare-meta-lead-ads.md`.
 - **La pornire,** `selftest()` încearcă toate operațiile pe bază și le anulează; dacă ceva nu merge în Postgres, deploy-ul pică înainte de date reale.
 
 ## MVP-ul pentru investitori
@@ -190,12 +190,12 @@ Utilizatorul nu le vede, dar datele și sesiunile existente depind de ele. Dacă
   - semnătură electronică;
   - 5–10 echipe gratuit.
   - Până la cloud, beta-ul rulează local, la fiecare tester, din motive de siguranță a datelor.
-- **Integrarea Meta Lead Ads:** construită în cloud; mai trebuie aplicația Meta, proba pe pagina SpaceSheep și App Review (`docs/integrare-meta-lead-ads.md`). Nu se construiește în versiunea locală.
+- **Integrarea Meta Lead Ads:** pornită în cloud pe pagina SpaceSheep; pentru celelalte firme mai trebuie verificarea firmei și App Review (`docs/integrare-meta-lead-ads.md`). Nu se construiește în versiunea locală.
 - **Lansare, lunile 7–12:** marketing și editor de automatizări.
 - **Pachete:**
   - trei pachete, cu prețul per echipă, nu per utilizator;
   - pachetul Echipă, 59 €/lună, e standardul;
-  - pachetul Agenție costă 119 €/lună și e singurul cu portalul echipei și portalul clienților (în beta, toate echipele au tot).
+  - pachetul Agenție costă 119 €/lună și e singurul cu portalul echipei și portalul clienților (în beta, toate echipele au tot, în afară de lead-urile din Facebook și Instagram: doar Echipă și Agenție).
 - **Tipuri de business următoare:**
   - gata: studiouri creative (CAEN 5911, 8230), agenții de marketing (7311), arhitectură (7111), evenimente;
   - apoi curățenie (8121), traduceri (7430).

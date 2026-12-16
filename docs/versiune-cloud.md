@@ -67,7 +67,7 @@ Versiunea online a aplicației: aceeași interfață ca pe laptop, dar datele st
 - **Mai mulți admini pe firmă**, invitați de firmă; acum o firmă are un singur cont de admin.
 - **Plata cu cardul** (Stripe): acum Alex marchează manual „plătit până la…”, iar la data aceea accesul se oprește singur.
 - **Email la înscriere** către Alex și către firmă; acum Alex vede înscrierile doar în `/dashboard`.
-- **Limitele pachetelor** (câți oameni, ce funcții): acum pachetul e doar notat, toate firmele active au toate funcțiile.
+- **Limitele pachetelor** (câți oameni, ce funcții): acum pachetul e doar notat, toate firmele active au toate funcțiile. Excepția: lead-urile din Facebook și Instagram sunt doar în Echipă și Agenție, și în beta (`META_PLANS`).
 - **Emailuri trimise din aplicație**, printr-un serviciu dedicat, cu domeniul Allboard.
 - **Backup în afara Railway** (de ex. un export zilnic criptat).
 - **Domeniul propriu:** gata, `app.allboard.ro` (vezi docs/deploy-railway.md).
