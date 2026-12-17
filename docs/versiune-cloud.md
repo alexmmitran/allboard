@@ -26,7 +26,8 @@ Versiunea online a aplicației: aceeași interfață ca pe laptop, dar datele st
 | `/` | admin logat | Aplicația. Fără sesiune, trimite la `/intra`. |
 | `/api/...`, `/anaf` | admin logat, cu antetul `X-Cadru: 1` | Datele firmei lui, ANAF, rezervări, disponibilitate. |
 | `/inregistrare` | oricine | O firmă nouă își face contul: pachetul (Start, Echipă, Agenție), beta sau plătit, datele firmei și ale omului de contact. Contul intră în „așteaptă”. Limită: 5 conturi noi la 15 minute de pe aceeași rețea. Cu `?invitatie=<cod>`, contul primește direct acces beta. |
-| `/dashboard` | doar emailurile din `ALLBOARD_PLATFORM_ADMINS` (pentru oricine altcineva e 404) | Panoul lui Alex: toate firmele, pachetul, starea, contactul, ce răspunsuri au dat; dă acces beta, marchează plătit până la o dată (+1 lună, +12 luni), schimbă pachetul, suspendă, notițe. Tot aici face invitații în beta. Fiecare acțiune intră în jurnal. |
+| `/dashboard` | doar emailurile din `ALLBOARD_PLATFORM_ADMINS` (pentru oricine altcineva e 404) | Panoul lui Alex, cu patru secțiuni: **Conturi** (firmele, accesul, plățile, invitațiile în beta), **Lead-uri** (din reclamele Allboard), **Emailuri** (automatizările) și **Financiar**. Fiecare acțiune intră în jurnal. Detalii în „Panoul platformei”. |
+| `/email/stop` | cine a primit un email automat ca lead | „Nu mai vreau emailuri”: linkul întreabă, butonul oprește. |
 | `/configurare` | doar cât timp `ALLBOARD_SETUP=1` și nu există nicio firmă | Creează prima firmă și contul ei de admin. Apoi se închide singură. |
 | `/f/<firma>/` | colaboratorii firmei | Portalul echipei, cu login propriu. |
 | `/f/<firma>/rezerva` | clienții firmei | Pagina publică de rezervări, dacă e pornită. |
@@ -65,8 +66,7 @@ Versiunea online a aplicației: aceeași interfață ca pe laptop, dar datele st
 
 - **Autentificare în doi pași** (cod din aplicația de pe telefon) pentru admin.
 - **Mai mulți admini pe firmă**, invitați de firmă; acum o firmă are un singur cont de admin.
-- **Plata cu cardul** (Stripe): acum Alex marchează manual „plătit până la…”, iar la data aceea accesul se oprește singur.
-- **Email la înscriere** către Alex și către firmă; acum Alex vede înscrierile doar în `/dashboard`.
+- **Plata cu cardul** (Stripe), după SRL-ul Allboard: acum Alex notează plata din `/dashboard`, iar la sfârșitul perioadei accesul se oprește singur. Datele sunt pregătite (vezi „Cum se leagă Stripe”).
 - **Limitele pachetelor** (câți oameni, ce funcții): acum pachetul e doar notat, toate firmele active au toate funcțiile. Excepția: lead-urile din Facebook și Instagram sunt doar în Echipă și Agenție, și în beta (`META_PLANS`).
 - **Emailuri trimise din aplicație**, printr-un serviciu dedicat, cu domeniul Allboard.
 - **Backup în afara Railway** (de ex. un export zilnic criptat).
@@ -85,6 +85,60 @@ Versiunea online a aplicației: aceeași interfață ca pe laptop, dar datele st
 - **Invitațiile** (`/dashboard` → „Invită o firmă în beta”, tabelul `invites`): Alex alege pachetul și, opțional, emailul, firma și data până la care are acces. Iese un link valabil 14 zile (`INVITE_DAYS`), care merge o singură dată. Cu email trecut, contul se poate face doar cu acel email; fără email, îl poate folosi oricine are linkul. Linkul se copiază sau pleacă pe email, dacă emailurile sunt pornite pe server (`ALLBOARD_MAIL_URL` și `ALLBOARD_MAIL_KEY`). Cât e deschisă, invitația se poate anula; după folosire, accesul se oprește cu „Suspendă”. Linkurile folosite, anulate sau expirate duc la o pagină care explică asta și nu dau acces.
 - Cine vede `/dashboard`: variabila `ALLBOARD_PLATFORM_ADMINS` pe serviciul app de pe Railway, cu emailurile de login separate prin virgulă. Opțional, `ALLBOARD_CONTACT_EMAIL` apare pe pagina de așteptare, ca firma să știe unde să scrie.
 - Site-ul trimite la înscriere: butoanele de pe Prețuri au `?pachet=start|echipa|agentie`, iar „Intră în beta” are `?mod=beta`. Adresa aplicației se schimbă în `scripts/build_site.py` (`ALLBOARD_APP_URL`).
+
+## Panoul platformei (/dashboard)
+
+Pagina e `cloud/dashboard.html`; regulile (prețuri, cifre, texte, când pleacă un email) sunt în `cloud/platform_rules.py`, fără bază de date; tabelele, trimiterea și rutele sunt în `allboard_cloud.py`. Toate rutele sunt în `PLAT_GET` și `PLAT_POST` și trec prin `platform_admin()`: o rută nouă se adaugă acolo. Pagina are politică de conținut strictă (`page_csp`), pentru că arată texte scrise de străini.
+
+### Lead-urile Allboard
+
+- **Ce sunt:** răspunsurile din formularele reclamelor Allboard. Stau în tabelul `plat_leads` și nu ajung în CRM-ul niciunei firme.
+- **Legătura cu Facebook** folosește aceeași cale ca la firme (`meta_pages`, `meta_jobs`, criptare, verificarea la 30 de minute). Pagina Allboard e legată de un rând special din `tenants`, cu id-ul `platforma` (`PLATFORM`). Rândul se face la prima nevoie, nu are cont, utilizatori sau adresă publică, iar `firm_rows()` îl sare. O interogare nouă peste `tenants` trebuie să-l sară și ea.
+- **Nu depinde de pachet sau de `ALLBOARD_META_OPEN`:** cere doar cheile Meta și ca Alex să aibă rol în aplicația Meta.
+- **Același om** (email sau telefon) rămâne un singur lead; răspunsurile noi se adaugă. Un lead „Pierdut” care scrie din nou redevine „Nou”.
+- **Stări:** Nou, Contactat, Invitat, Cont creat, Pierdut. „Invitat” se pune singură la invitația făcută din lead, iar „Cont creat” când cineva se înscrie cu același email.
+- **Ștergerea:** butonul „Șterge” ia lead-ul și emailurile lui din listă. Rămâne doar id-ul Meta, ca să nu fie adus din nou. Un lead fără cont se șterge singur după un an de la ultimul formular (`LEAD_KEEP`).
+
+### Emailurile automate
+
+- **Lista** e `MAILS` din `platform_rules.py`: trei pentru lead-uri (imediat, după 3 și 7 zile), șase pentru firme (cerere primită, cont activat, „n-a început” la 3 zile, cu 7 zile și o zi înainte de expirare, după expirare) și două către Alex (lead nou, firmă nouă).
+- **Toate sunt oprite la început.** La pornire se ține minte momentul, iar ce s-a întâmplat înainte nu trimite nimic. Un email care n-a putut pleca în două zile nu mai pleacă.
+- **Textele** se schimbă din dashboard, cu previzualizare și probă. Setările sunt în `docs`, la firma `platforma`, numele `emailuri`. Textul neschimbat nu se salvează, deci o îmbunătățire în cod ajunge și acolo.
+- **Nu pleacă de două ori:** `plat_mail` are un rând pentru fiecare email și destinatar, rezervat înainte de trimitere.
+- **Limita:** 40 în 24 de ore (`PLAT_PER_DAY`), din cele circa 100 ale Gmailului comun. La limită, emailurile așteaptă, iar cele importante pleacă primele (ordinea din `MAILS`). Anunțurile către Alex se adună, cel mult unul la 15 minute de fiecare fel.
+- **Condiții:** `ALLBOARD_MAIL_FROM`, `ALLBOARD_MAIL_URL`, `ALLBOARD_MAIL_KEY` și `ALLBOARD_PUBLIC_URL`, deci doar la serviciul `app`. Nu e nevoie de variabile noi.
+
+### Financiar
+
+- **Plățile** (`payments`) se notează din Conturi, cu „Plată pe o lună” sau „Plată pe 12 luni”. Suma vine completată și se poate schimba; în lei sau dolari se scrie și cursul. Plata prelungește accesul până la sfârșitul perioadei. Corectarea sau anularea unei plăți nu schimbă accesul.
+- **Prețul unei firme** (`pr.price`): pachetul, plus 2 € pentru fiecare om peste 25 la Agenție. Oamenii sunt adminul și colaboratorii cu acces în portal, numărați din datele firmei. Un „preț propriu” scris de Alex are întâietate; cu 0, firma nu intră în calcule (util pentru SpaceSheep). Pe 12 luni e de 12 ori prețul lunar.
+- **Cheltuielile** (`expenses`) se trec de mână, o dată sau lunar. Categoria „Reclame” intră în costul pe lead și pe client nou.
+- **Cifrele** vin din `pr.finance()`. Venitul lunar e din abonamentele active; încasările sunt după data plății; o firmă e „pierdută” dacă nu plătește în 14 zile de la sfârșitul perioadei (`GRACE`). Totul e în euro, fără TVA.
+- **Limitele de oameni** se văd (cu galben, când sunt depășite), dar nu opresc nimic.
+
+### Cum se leagă Stripe
+
+Nimic din Stripe nu e construit. Ce e pregătit:
+
+| În Stripe | În Allboard |
+|---|---|
+| Customer, Subscription | `billing.customer_id`, `billing.sub_id`, cu `provider = 'stripe'` |
+| factură plătită (`invoice.paid`) | `payment_add(c, firma, plata, "stripe", <id-ul facturii Stripe>)`: notează plata și prelungește accesul; anunțată de două ori, intră o singură dată |
+| perioada plătită | `payments.p_from` și `p_to`, iar accesul e `accounts.until` |
+| rambursare | `payments.status = 'restituit'`: nu se mai numără la venit |
+| omul în plus la Agenție | cantitatea din abonament, din `firm_rows()[…]["people"]` |
+
+De construit atunci: webhook-ul cu semnătură, pagina de plată și cea de administrare a cardului, cheile în Railway, facturile fiscale românești. Cheile Stripe nu se pun niciodată în repo.
+
+### Ce are de făcut Alex
+
+1. **Pagina de Facebook a lui Allboard**, separată de SpaceSheep, și un formular Lead Ads cu email, telefon și numele firmei. La formular, linkul de confidențialitate e `https://allboard.ro/confidentialitate/`.
+2. **Politica de confidențialitate**, partea despre reclamele Allboard, văzută de jurist înainte de prima reclamă.
+3. **Conectarea:** `/dashboard` → Lead-uri → Conectează Facebook. În fereastra Facebook rămân bifate și SpaceSheep, și Allboard; altfel, SpaceSheep și-ar putea pierde legătura. Apoi alege doar pagina Allboard.
+4. **Proba:** developers.facebook.com/tools/lead-ads-testing → pagina Allboard → Create lead.
+5. **Emailurile:** citește textele, trimite-ți câte o probă, apoi pornește-le pe rând. Începe cu cele două către tine.
+6. **Financiar:** pune prețul 0 la SpaceSheep, dacă nu va plăti, și trece cheltuielile lunare.
+7. **Railway:** nimic nou de pus.
 
 ## Modulele fiecărei firme (beta)
 

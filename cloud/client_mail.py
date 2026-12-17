@@ -139,12 +139,12 @@ def invite(link, firma, last_day, until=""):
     return {"subject": "Invitație în beta Allboard", "text": text, "html": page}
 
 
-def meta_off(page, link):
-    """Către firmă: Facebook ne-a retras accesul la o pagină, deci lead-urile din reclame nu mai intră în CRM."""
+def meta_off(page, link, dest="CRM", where="Setări"):
+    """Către firmă (sau Alex, pentru pagina Allboard): Facebook ne-a retras accesul la o pagină, deci lead-urile din reclame nu mai intră."""
     e = lambda v: html.escape(v, quote=True)
     page = _line(page, 120)
-    what = f"Facebook a oprit legătura dintre pagina „{page}” și Allboard, deci răspunsurile din formularele reclamelor nu mai intră în CRM."
-    how = "Se întâmplă, de exemplu, după schimbarea parolei de Facebook. Reconectează pagina din Setări, iar lead-urile venite între timp intră și ele."
+    what = f"Facebook a oprit legătura dintre pagina „{page}” și Allboard, deci răspunsurile din formularele reclamelor nu mai intră în {dest}."
+    how = f"Se întâmplă, de exemplu, după schimbarea parolei de Facebook. Reconectează pagina din {where}, iar lead-urile venite între timp intră și ele."
     text = "\n".join(["Bună!", "", what, "", how, "", f"Reconectează: {link}"])
     page_html = (
         '<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>'

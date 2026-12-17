@@ -689,11 +689,19 @@ def test_browser_accounts(tmp):
                       "browser invitații: nici în Setări → Date nu apare importul de pe laptop")
                 gx.close()
                 card.locator("button[data-a=beta]").click()
-                pg.wait_for_function(f"[...document.querySelectorAll('article.acc')].some(a=>a.querySelector('.slug').textContent==='{slug}'&&a.querySelector('.b-beta'))")
+                card.locator(".b-beta").wait_for()
                 check(True, "browser conturi: „Dă acces beta” schimbă starea pe loc")
                 card.locator("button[data-a=luna]").click()
-                pg.wait_for_function(f"[...document.querySelectorAll('article.acc')].some(a=>a.querySelector('.slug').textContent==='{slug}'&&a.querySelector('.b-platit'))")
-                check("Plătit până pe" in card.inner_text(), "browser conturi: „+1 lună” marchează plătit")
+                form = card.locator(".pay form")
+                check(form.locator("[name=amount]").input_value() == "40", "browser conturi: plata pe o lună vine cu prețul pachetului")
+                form.locator("[name=currency]").select_option("RON")
+                form.locator("[name=rate]").fill("5")
+                check(form.locator("[name=amount]").input_value() == "200", "browser conturi: suma în lei se calculează din curs")
+                check(pg.evaluate("document.documentElement.scrollWidth<=innerWidth"), f"browser conturi: plata fără scroll orizontal{sfx}")
+                pg.screenshot(path=os.path.join(shots, f"cloud-plata-telefon{sfx}.png"), full_page=True)
+                form.locator("button.pri").click()
+                card.locator(".b-platit").wait_for()
+                check("Plătit până pe" in card.inner_text(), "browser conturi: plata notată dă acces plătit")
                 pg.click("button[data-f=platit]")
                 n = 2 if dark else 1  # la a doua trecere, și firma din prima e plătită
                 check(pg.locator("article.acc").count() == n, "browser conturi: filtrul „Plătite”")
@@ -1563,9 +1571,9 @@ class FakeMeta:
     APP, SECRET, VERIFY, KEY = "424242", "secretul-aplicatiei-meta", "cuvant-de-verificare-1", "cheie-de-criptare-pentru-teste-0123456789"
 
     def __init__(self):
-        self.pages = {"101": "Pagina Alfa", "202": "Pagina Beta"}
-        self.owners = {"cod-alfa": ("9001", ["101"]), "cod-beta": ("9002", ["202", "101"]), "cod-gol": ("9003", [])}
-        self.forms = {"501": ("101", "Ofertă nuntă"), "502": ("101", "Newsletter"), "601": ("202", "Cerere beta")}
+        self.pages, self.code = {"101": "Pagina Alfa", "202": "Pagina Beta", "303": "Pagina Allboard"}, "cod-alfa"
+        self.owners = {"cod-alfa": ("9001", ["101"]), "cod-beta": ("9002", ["202", "101"]), "cod-gol": ("9003", []), "cod-allboard": ("9001", ["303", "101"])}
+        self.forms = {"501": ("101", "Ofertă nuntă"), "502": ("101", "Newsletter"), "601": ("202", "Cerere beta"), "701": ("303", "Cerere Allboard")}
         self.leads, self.subs, self.broken, self.revoked, self.calls, self.bad = {}, set(), {}, set(), [], []
         outer = self
 
@@ -1586,7 +1594,7 @@ class FakeMeta:
                 outer.calls.append((self.command, path, q))
                 if path == "dialog/oauth":
                     self.send_response(302)
-                    self.send_header("Location", q["redirect_uri"] + "?" + urllib.parse.urlencode({"code": "cod-alfa", "state": q["state"]}))
+                    self.send_header("Location", q["redirect_uri"] + "?" + urllib.parse.urlencode({"code": outer.code, "state": q["state"]}))
                     self.send_header("Content-Length", "0")
                     return self.end_headers()
                 self.out(*outer.answer(self.command, path, q))
@@ -1887,6 +1895,372 @@ def test_meta(tmp):
     check(not any(x in logs for x in ("TOKEN", "SECRET-DIN-MESAJ", fm.SECRET, fm.KEY, fm.VERIFY, "ioana@x.ro", "cod-alfa")), "meta: jurnalul serverului nu are tokenuri, chei sau date de contact")
 
 
+def test_platform_rules():
+    """Regulile panoului: sume, prețuri, cifrele de la Financiar, când pleacă fiecare email automat."""
+    sys.path[:0] = [os.path.join(ROOT, "app"), os.path.join(ROOT, "cloud")]
+    import platform_rules as pr
+    check([pr.money(x) for x in ("1.250,50", "1250.5", "1.250", "40", "0", "-3", "abc", "1,2,3", "99999999999")] == [125050, 125050, 125000, 4000, 0, None, None, None, None], "panou, reguli: sumele se citesc corect")
+    check([pr.price("start", 9), pr.price("agentie", 25), pr.price("agentie", 27), pr.price("agentie", 27, 0), pr.price("echipa", 3, 1999)] == [1500, 4000, 4400, 0, 1999],
+          "panou, reguli: la Agenție se adaugă 2 € de om peste 25, iar prețul stabilit de admin are întâietate")
+    check(pr.people({"team": [{"auth": {}}, {"auth": {"v": "1"}}, {"name": "fără cont"}]}, 1) == 2, "panou, reguli: se numără doar oamenii cu cont")
+    check(pr.to_eur(20350, "RON", 50875) == 4000 and pr.add_months(dt.date(2027, 1, 31), 1) == dt.date(2027, 2, 28), "panou, reguli: cursul și lunile scurte")
+
+    today = dt.date(2026, 12, 17)
+    acc = lambda i, plan, state, until="", **k: dict({"id": i, "name": i.upper(), "plan": plan, "state": state, "status": "platit" if state in ("platit", "expirat") else state, "until": until, "people": 1, "custom": -1}, **k)
+    pay = lambda t, day, a, b, eur, status="platit": {"tenant": t, "day": day, "from": a, "to": b, "eur": eur, "status": status}
+    accs = [acc("a", "echipa", "platit", "2026-12-31"), acc("b", "agentie", "platit", "2027-11-30", people=26), acc("c", "start", "expirat", "2026-12-10"), acc("d", "echipa", "beta"), acc("e", "agentie", "beta", custom=0), acc("f", "start", "asteapta")]
+    pays = [pay("a", "2026-11-01", "2026-11-01", "2026-11-30", 2500), pay("a", "2026-12-03", "2026-12-03", "2026-12-31", 2500), pay("b", "2026-12-01", "2026-12-01", "2027-11-30", 50400),
+            pay("c", "2026-11-11", "2026-11-11", "2026-12-10", 1500), pay("c", "2026-12-01", "2026-12-11", "2027-01-10", 1500, "anulat"), pay("g", "2026-08-01", "2026-08-01", "2026-08-31", 1500)]
+    exps = [{"day": "2026-10-31", "eur": 500, "kind": "gazduire", "monthly": 1, "stop": ""}, {"day": "2026-12-05", "eur": 3000, "kind": "reclame", "monthly": 0, "stop": ""}, {"day": "2026-09-10", "eur": 100, "kind": "altele", "monthly": 1, "stop": "2026-10-10"}]
+    f = pr.finance(accs, pays, exps, [dt.date(2026, 12, 6), dt.date(2026, 12, 7), dt.date(2026, 11, 2)], today)
+    m = {x["month"]: x for x in f["months"]}
+    check(f["mrr"] == 2500 + 4200 and f["active"] == 2 and len(f["months"]) == 12 and list(m)[-1] == "2026-12", "panou, financiar: venitul lunar din abonamentele active")
+    check(m["2026-12"]["in"] == 52900 and m["2026-12"]["out"] == 3000 and m["2026-11"]["out"] == 500 and m["2026-10"]["out"] == 600 and m["2026-09"]["out"] == 100,
+          f"panou, financiar: încasările fără cele anulate, cheltuielile lunare până la oprire ({m['2026-12']}, {m['2026-10']})")
+    check((m["2026-11"]["new"], m["2026-12"]["new"], m["2026-12"]["lost"], m["2026-08"]["new"], m["2026-09"]["lost"]) == (2, 1, 0, 1, 1), "panou, financiar: firmele câștigate și pierdute; o plată întârziată cu câteva zile nu e o pierdere")
+    check([(x["id"], x["days"], x["eur"]) for x in f["late"]] == [("c", 7, 1500)] and [(x["month"], x["eur"]) for x in f["due"]] == [("2027-01", 2500), ("2027-02", 2500), ("2027-03", 2500)],
+          f"panou, financiar: ce întârzie și ce urmează ({f['due']})")
+    check(f["beta"] == {"n": 1, "eur": 2500} and f["ads"] == {"eur": 3000, "leads": 3, "new": 3, "perLead": 1000, "perNew": 1000}, f"panou, financiar: potențialul din beta, costul pe lead și pe client ({f['ads']})")
+    csv = pr.payments_csv([dict(pays[0], name='=HYPERLINK("x")', plan="echipa", amount=12700, currency="RON", method="transfer", invoice="AB 1", note="-x")])
+    check(csv.startswith("\ufeff") and "127,00;RON;25,00;Transfer bancar;AB 1" in csv and "'=HYPERLINK" in csv and ";=" not in csv and "'-x" in csv, "panou, financiar: lista pentru contabil nu poate rula formule din numele firmei")
+
+    D, now = 86400, 1_800_000_000
+    lead = lambda ago, **k: dict({"id": "x", "at": now - ago, "got": now - ago, "last": now - ago, "email": "a@b.ro", "off": 0, "state": "nou"}, **k)
+    kinds = lambda xs: [x[0] for x in xs]
+    check([kinds(pr.lead_mails(lead(a), now)) for a in (60, 2.5 * D, 3 * D, 6 * D, 7 * D, 30 * D)] == [["eu_lead", "lead_multumim"], [], ["lead_3"], [], ["lead_7"], []], "panou, emailuri: lead-ul primește mulțumirea, apoi după 3 și 7 zile")
+    check(all(kinds(pr.lead_mails(lead(3 * D, **k), now)) == [] for k in ({"state": "cont"}, {"state": "pierdut"}, {"off": 1}, {"email": ""})), "panou, emailuri: cine are cont, e pierdut sau s-a dezabonat nu mai primește")
+    firm = lambda **k: dict({"id": "t", "created": 1, "activated": 0, "ok": True, "state": "beta", "until": ""}, **k)
+    fm = lambda used=False, **k: kinds(pr.firm_mails(firm(**k), now, today, lambda d: 0, lambda: used))
+    check(fm(created=now - 60, ok=False, state="asteapta") == ["eu_cont", "cont_primit"] and fm(created=now - 60, activated=now - 60) == ["eu_cont"] and fm(activated=now - 60) == ["cont_activ"], "panou, emailuri: la înscriere și la activare; invitatul nu primește „cererea ta”")
+    check(fm(activated=now - 3 * D) == ["cont_nefolosit"] and fm(used=True, activated=now - 3 * D) == [], "panou, emailuri: ajutorul de pornire pleacă doar dacă firma n-a pus nimic")
+    day = lambda n: (today + dt.timedelta(days=n)).isoformat()
+    check([fm(until=day(n)) for n in (8, 7, 2, 1, 0)] == [[], ["expira_7"], ["expira_7"], ["expira_1"], ["expira_1"]] and [fm(until=day(n), ok=False, state="expirat") for n in (-1, -4)] == [["expirat"], []]
+          and fm(until=day(-1), ok=False, state="suspendat") == [], "panou, emailuri: înainte și după expirare, nu și la suspendare")
+    check("{gresit}" in pr.check_text("cont_activ", "S", "Text {gresit}") and not pr.check_text("cont_activ", "S {firma}", "T") and all(not pr.check_text(k, v["subject"], v["text"]) for k, v in pr.MAILS.items() if v["who"] != "eu"), "panou, emailuri: un cuvânt între acolade greșit e refuzat")
+    msg = pr.compose("cont_activ", "Salut {firma}", "<b>{firma}</b>", "Ana <i>", {"firma": "Eco {pachet}\r\nBcc: x <u>"}, "https://x.ro/")
+    check("<u>" not in msg["html"] and "<b>E" not in msg["html"] and "\n" not in msg["subject"] and "\r" not in msg["subject"] and "{pachet}" in msg["subject"], "panou, emailuri: numele firmei nu poate strecura HTML sau antete")
+
+
+def test_platform(tmp):
+    """Panoul platformei: lead-urile Allboard, emailurile automate și banii, doar pentru adminul platformei."""
+    db_path, fm, box = os.path.join(tmp, "platforma.db"), FakeMeta(), FakeMail()
+    stop(start(db_path, setup=False))
+    add_tenant(db_path, "alfa", "ana@alfa.ro", "parola-lunga-alfa")
+    add_tenant(db_path, "beta", "bob@beta.ro", "parola-lunga-beta")
+    env = fm.env(ALLBOARD_PLATFORM_ADMINS="ana@alfa.ro", ALLBOARD_MAIL_FROM="expeditor@test.ro", ALLBOARD_MAIL_URL=box.url, ALLBOARD_MAIL_KEY="cheie", ALLBOARD_PUBLIC_URL=BASE,
+                 ALLBOARD_MAIL_TICK="0.2", ALLBOARD_PLAT_GAP="0")
+    con = sqlite3.connect(db_path, timeout=10)
+
+    def sql(q, *p):
+        con.execute(q, p)
+        con.commit()
+    today, day = dt.date.today(), lambda n: (dt.date.today() + dt.timedelta(days=n)).isoformat()
+    srv, logs = start(db_path, setup=False, extra=env), ""
+    try:
+        a, b, anon = Client(), Client(), Client()
+        a.req("/api/intra", "POST", {"email": "ana@alfa.ro", "parola": "parola-lunga-alfa"})
+        b.req("/api/intra", "POST", {"email": "bob@beta.ro", "parola": "parola-lunga-beta"})
+        gets = [f"/api/dashboard/{x}" for x in ("conturi", "leaduri", "emailuri", "financiar", "plati.csv")]
+        posts = [f"/api/dashboard/{x}" for x in ("cont", "invitatie", "lead", "meta", "email", "plata", "cheltuiala")]
+        check(all(c.req(p)[0] == 404 for c in (b, anon) for p in gets) and all(c.req(p, "POST", {"action": "x"})[0] == 404 for c in (b, anon) for p in posts), "panou: o firmă sau un străin nu vede nimic din secțiunile noi")
+        check(all(a.req(p, app=False)[0] == 403 for p in gets) and all(a.req(p, "POST", {}, app=False)[0] == 403 for p in posts) and all(a.req(p)[0] == 200 for p in gets), "panou: rutele cer antetul aplicației")
+        h = a.req("/dashboard", app=False)[2]
+        check("script-src 'sha256-" in h["Content-Security-Policy"] and "frame-ancestors 'none'" in h["Content-Security-Policy"], "panou: pagina rulează doar scriptul ei")
+        post = lambda path, /, **k: a.req("/api/dashboard/" + path, "POST", k)
+        leads = lambda: a.req("/api/dashboard/leaduri")[1]["leads"]
+        one = lambda email: next((x for x in leads() if x["email"] == email), {})
+
+        # ---- pagina Allboard și lead-urile ei
+        def connect(code, pid):
+            st = urllib.parse.parse_qs(urllib.parse.urlsplit(post("meta", action="start")[1]["url"]).query)["state"][0]
+            loc = lambda c: c.req(f"/integrations/meta/intoarcere?code={code}&state={st}", app=False)[2]["Location"]
+            other = loc(b)
+            return other, loc(a), post("meta", action="conecteaza", page=pid)
+        other, loc, r = connect("cod-allboard", "303")
+        check(other == "/?meta=expirat" and loc == "/dashboard?meta=alege" and r[0] == 200 and r[1]["pages"][0]["on"] and r[1]["pick"] == [] and "303" in fm.subs, "panou, lead-uri: pagina Allboard se conectează din dashboard")
+        check(a.req("/api/meta")[1]["pages"] == [] and a.req("/api/meta", "POST", {"action": "deconecteaza", "page": "303"})[0] == 404 and len(a.req("/api/dashboard/conturi")[1]["rows"]) == 2, "panou, lead-uri: pagina Allboard nu e a niciunei firme, iar lista de firme nu se schimbă")
+        st = urllib.parse.parse_qs(urllib.parse.urlsplit(a.req("/api/meta", "POST", {"action": "start"})[1]["url"]).query)["state"][0]
+        a.req(f"/integrations/meta/intoarcere?code=cod-allboard&state={st}", app=False)
+        check(a.req("/api/meta", "POST", {"action": "conecteaza", "page": "303"})[0] == 409, "panou, lead-uri: o firmă nu poate lua pagina Allboard")
+        for n, fr in ((1, "alfa"), (2, "beta")):
+            (a if n == 1 else b).req("/api/data", "PUT", {"app": "cadru", "studio": {}, "deals": [], "projects": [], "events": [], "team": [{"id": "p", "auth": {"v": "1"}}] * n, "metaN": 0})
+        fm.hook(fm.lead("7001", form="701", full_name="Ioana <b>Rus", email="Ioana@X.ro", phone_number="0722111222", company_name="Rus Film", city="Iași", **{"buget?": "sub_5000"}))
+        check(until(leads), "panou, lead-uri: lead-ul din reclama Allboard ajunge în dashboard")
+        x = leads()[0]
+        check(x["name"] == "Ioana <b>Rus" and x["company"] == "Rus Film" and x["phone"] == "+40722111222" and x["state"] == "nou" and "Sub 5.000 lei" in x["answers"] and x["src"]["form"] == "Cerere Allboard" and x["src"]["platform"] == "Instagram",
+              "panou, lead-uri: are contactul, răspunsurile și reclama")
+        check(a.req("/api/data")[1]["deals"] == [] and b.req("/api/data")[1]["deals"] == [] and a.req("/api/dashboard/conturi")[1]["newLeads"] == 1, "panou, lead-uri: nu intră în CRM-ul niciunei firme")
+        fm.hook(fm.lead("7002", form="701", email="ioana@x.ro", phone_number="0733", mesaj="Revin"))
+        fm.hook(fm.lead("7003", form="701", full_name="Bob", email="bob@beta.ro"))
+        check(until(lambda: len(leads()) == 2 and "Revin" in one("ioana@x.ro")["answers"]) and "Sub 5.000" in one("ioana@x.ro")["answers"] and one("bob@beta.ro")["state"] == "cont", "panou, lead-uri: al doilea formular se adaugă la același om, iar cine are cont e recunoscut")
+        lid = one("ioana@x.ro")["id"]
+        check([post("lead", id=lid, action=k, **v)[0] for k, v in (("stare", {"state": "inventat"}), ("altceva", {}), ("stare", {"state": "pierdut"}), ("nota", {"note": "Sun luni"}))] == [400, 400, 200, 200]
+              and post("lead", id="nu", action="nota")[0] == 404 and one("ioana@x.ro")["state"] == "pierdut" and one("ioana@x.ro")["note"] == "Sun luni", "panou, lead-uri: starea și nota se schimbă")
+        fm.hook(fm.lead("7004", form="701", email="ioana@x.ro"))
+        check(until(lambda: one("ioana@x.ro")["state"] == "nou"), "panou, lead-uri: un lead pierdut care revine e din nou „Nou”")
+        check(not box.got, "panou, emailuri: cât sunt oprite, nu pleacă nimic")
+
+        # ---- emailurile automate
+        rules = lambda: {r["key"]: r for r in a.req("/api/dashboard/emailuri")[1]["rules"]}
+        check(not any(r["on"] for r in rules().values()) and a.req("/api/dashboard/emailuri")[1]["to"] == "ana@alfa.ro", "panou, emailuri: toate sunt oprite la început")
+        for k in rules():
+            post("email", action="porneste", rule=k)
+        time.sleep(1)
+        check(all(r["on"] for r in rules().values()) and not box.got, "panou, emailuri: pornirea nu trimite nimic către cei vechi")
+        time.sleep(1)
+        fm.hook(fm.lead("7005", form="701", full_name="Dan Pop", email="dan@nou.ro"))
+        check(box.wait(2) == 2, f"panou, emailuri: la un lead nou pleacă mulțumirea și anunțul ({len(box.got)})")
+        m = {x["to"]: x for x in box.got}
+        check(set(m) == {"dan@nou.ro", "ana@alfa.ro"} and "Bună, Dan!" in m["dan@nou.ro"]["text"] and f"{BASE}/inregistrare?mod=beta" in m["dan@nou.ro"]["text"] and "/email/stop?k=" in m["dan@nou.ro"]["html"] and "Dan Pop" in m["ana@alfa.ro"]["subject"],
+              "panou, emailuri: fiecare are destinatarul și textul lui")
+        time.sleep(0.8)
+        check(len(box.got) == 2, "panou, emailuri: același email nu pleacă de două ori")
+        # textul scris de admin
+        check([post("email", action="salveaza", rule=r, subject=s, text=t)[0] for r, s, t in (("lead_3", "S", "Salut {nume}"), ("lead_3", "", "x"), ("eu_lead", "S", "T"), ("nu", "S", "T"))] == [400] * 4, "panou, emailuri: un text greșit nu se salvează")
+        check(post("email", action="salveaza", rule="lead_3", subject="Subiectul meu", text="Textul meu <b>")[0] == 200 and rules()["lead_3"]["own"] and rules()["lead_3"]["on"], "panou, emailuri: textul se poate schimba")
+        check("Studio Exemplu" in post("email", action="previzualizare", rule="cont_activ", subject="S", text="Firma {firma}")[1]["text"] and len(box.got) == 2, "panou, emailuri: previzualizarea nu trimite nimic")
+        post("email", action="proba", rule="cont_activ", subject="S", text="Firma {firma}")
+        check(box.got[-1]["to"] == "ana@alfa.ro" and box.got[-1]["subject"] == "Probă: S" and len(box.got) == 3, "panou, emailuri: proba ajunge doar la admin")
+        # după 3 zile; apoi dezabonarea
+        dan = one("dan@nou.ro")["id"]
+        old = 1 + int(time.time()) - 3 * 86400
+        cfg = json.loads(con.execute("SELECT body FROM docs WHERE tenant_id = 'platforma' AND name = 'emailuri'").fetchone()[0])
+        for r in cfg["rules"].values():
+            r["since"] = 1
+        sql("UPDATE docs SET body = ? WHERE tenant_id = 'platforma' AND name = 'emailuri'", json.dumps(cfg))
+        sql("UPDATE plat_leads SET at = 100, last_at = 100, got_at = 0 WHERE id <> ?", dan)
+        sql("UPDATE tenants SET created = 1")
+        n = len(box.got)
+        sql("UPDATE plat_leads SET at = ? WHERE id = ?", old, dan)
+        box.wait(n + 1)
+        time.sleep(0.5)
+        m = box.got[-1]
+        check(len(box.got) == n + 1 and m["to"] == "dan@nou.ro" and m["subject"] == "Subiectul meu" and "Textul meu <b>" in m["text"] and "Textul meu <b>" not in m["html"], f"panou, emailuri: reamintirea de la 3 zile, cu textul schimbat ({len(box.got) - n})")
+        key = re.search(r"/email/stop\?k=([\w-]+)", m["text"]).group(1)
+        code = anon.req("/email/stop?k=" + key, app=False)[0]
+        check(code == 200 and not one("dan@nou.ro")["off"], "panou, emailuri: deschiderea linkului de dezabonare doar întreabă")
+        anon.req("/email/stop", "POST", f"k={key}".encode(), {"Content-Type": "application/x-www-form-urlencoded"}, app=False)
+        check(one("dan@nou.ro")["off"] is True and anon.req("/email/stop?k=inventat", app=False)[0] == 200, "panou, emailuri: butonul oprește emailurile")
+        sql("UPDATE plat_leads SET at = ? WHERE id = ?", old - 4 * 86400, dan)
+        time.sleep(0.8)
+        check(len(box.got) == n + 1, "panou, emailuri: după dezabonare nu mai pleacă nimic")
+        # limita Gmail: se reîncearcă, fără să se piardă
+        box.reply = {"ok": False, "error": "quota"}
+        n = len(box.got)
+        fm.hook(fm.lead("7006", form="701", full_name="Eva", email="eva@eco.ro"))
+        box.wait(n + 1)
+        time.sleep(0.6)
+        st = dict(con.execute("SELECT rule, state FROM plat_mail WHERE ref = 'ml7006'").fetchall())
+        check(set(st.values()) == {"nou"} and len(box.got) == n + 1, f"panou, emailuri: la limita zilei, emailul așteaptă ({st}, {len(box.got) - n})")
+        box.reply = {"ok": True}
+        sql("UPDATE plat_mail SET due = 1 WHERE state = 'nou'")
+        check(until(lambda: {r[0] for r in con.execute("SELECT state FROM plat_mail WHERE ref = 'ml7006'")} == {"trimis"}), "panou, emailuri: apoi pleacă")
+        # limita platformei: cel mult 40 pe zi
+        for i in range(40):
+            sql("INSERT INTO plat_mail (id, rule, ref, addr, state, due, at) VALUES (?, 'lead_7', 'x', ?, 'trimis', 0, ?)", f"plin{i}", f"p{i}@x.ro", int(time.time()))
+        n = len(box.got)
+        fm.hook(fm.lead("7007", form="701", full_name="Peste limită", email="limita@x.ro"))
+        until(lambda: one("limita@x.ro"))
+        time.sleep(0.8)
+        check(len(box.got) == n, "panou, emailuri: cel mult 40 pe zi")
+        sql("DELETE FROM plat_mail WHERE id LIKE 'plin%'")
+        check(until(lambda: len(box.got) == n + 2), "panou, emailuri: când se eliberează locul, pleacă și restul")
+
+        # ---- invitația din lead, contul și emailurile firmei
+        eva = one("eva@eco.ro")["id"]
+        j = post("invitatie", action="creeaza", plan="echipa", email="eva@eco.ro", firma="Eco", lead=eva)[1]
+        check(one("eva@eco.ro")["state"] == "invitat", "panou, lead-uri: invitația trece lead-ul la „Invitat”")
+        tok = j["invites"][0]["link"].split("invitatie=")[1]
+        n = len(box.got)
+        sql("UPDATE plat_leads SET at = ? WHERE id = ?", old, eva)
+        box.wait(n + 1)
+        check(tok in box.got[-1]["text"], "panou, emailuri: un lead invitat primește în reamintire linkul invitației")
+        form = lambda slug, email, **k: dict({"pachet": "start", "mod": "beta", "firma": slug.title(), "slug": slug, "nume": "Om Nou", "email": email, "parola": "parola-lunga-firma", "acord": True, "website": ""}, **k)
+        n = len(box.got)
+        ev = Client()
+        check(ev.req("/api/inregistrare", "POST", form("eco", "eva@eco.ro", invitatie=tok))[0] == 200 and one("eva@eco.ro")["state"] == "cont" and one("eva@eco.ro")["cont"] == "Eco", "panou, lead-uri: când își face cont, lead-ul trece singur la „Cont creat”")
+        box.wait(n + 1)
+        time.sleep(0.6)
+        check([x["to"] for x in box.got[n:]] == ["ana@alfa.ro"], "panou, emailuri: un cont făcut cu invitație anunță doar adminul")
+        n = len(box.got)
+        g = Client()
+        g.req("/api/inregistrare", "POST", form("gama", "gelu@gama.ro"), {"X-Real-IP": "10.1.1.1"})
+        box.wait(n + 2)
+        check({x["to"]: x["subject"] for x in box.got[n:]} == {"gelu@gama.ro": "Am primit cererea ta pentru Allboard", "ana@alfa.ro": "Firmă nouă: Gama"}, "panou, emailuri: la înscriere, firma și adminul primesc câte un email")
+        gid = next(r["id"] for r in a.req("/api/dashboard/conturi")[1]["rows"] if r["slug"] == "gama")
+        n = len(box.got)
+        sql("UPDATE tenants SET created = created - 60 WHERE id = ?", gid)  # în viață, aprobarea nu vine în aceeași secundă cu înscrierea
+        post("cont", id=gid, action="beta")
+        box.wait(n + 1)
+        check(box.got[-1]["to"] == "gelu@gama.ro" and "Gama" in box.got[-1]["text"] and "activ" in box.got[-1]["subject"], "panou, emailuri: la activare, firma află")
+        n = len(box.got)
+        post("cont", id=gid, action="beta", until=day(5))
+        box.wait(n + 1)
+        check(day(5).split("-")[2] + "." in box.got[-1]["subject"] and len(box.got) == n + 1, "panou, emailuri: înainte să expire accesul, cu data")
+        sql("UPDATE accounts SET until = ? WHERE tenant_id = ?", day(-1), gid)
+        check(until(lambda: "s-a încheiat" in box.got[-1]["subject"]), "panou, emailuri: după expirare")
+
+        # ---- banii
+        pay = lambda **k: post("plata", **dict({"action": "adauga", "firm": gid, "amount": "203,50", "currency": "RON", "rate": "5,0875", "day": day(0), "from": day(0), "to": day(29), "method": "transfer", "invoice": "AB 12"}, **k))
+        bad = [pay(**k)[0] for k in ({"amount": "x"}, {"rate": ""}, {"currency": "GBP"}, {"day": day(1)}, {"from": day(5), "to": day(1)}, {"method": "aur"}, {"to": "maine"}, {"firm": "nu"}, {"firm": "platforma"}, {"action": "altceva"})]
+        check(bad == [400] * 7 + [404, 404, 400], f"panou, plăți: datele greșite sunt refuzate ({bad})")
+        r = pay()
+        check(r[0] == 200 and r[1]["row"]["state"] == "platit" and r[1]["row"]["until"] == day(29) and g.req("/api/ping")[0] == 200, "panou, plăți: plata dă acces până la sfârșitul perioadei")
+        check(pay()[0] == 409, "panou, plăți: aceeași perioadă nu se notează de două ori")
+        money = lambda: a.req("/api/dashboard/financiar")[1]
+        f = money()
+        p = f["payments"][0]
+        check(p["eur"] == 4000 and p["amount"] == 20350 and p["name"] == "Gama" and f["fin"]["mrr"] == 1500 and f["fin"]["months"][-1]["in"] == 4000 and f["rates"] == {"RON": 50875}, "panou, plăți: suma în euro, la cursul scris")
+        check(pay(**{"from": "2020-01-01", "to": "2020-01-31", "day": "2020-01-01"})[1]["row"]["until"] == day(29), "panou, plăți: o plată veche nu schimbă accesul")
+        check(post("plata", **dict({k: p[k] for k in ("id", "day", "from", "to", "method")}, action="modifica", amount="45", currency="EUR", invoice="AB 13"))[1]["payments"][0]["eur"] == 4500, "panou, plăți: o plată se poate corecta")
+        raw = OPENER.open(urllib.request.Request(BASE + "/api/dashboard/plati.csv", headers={"X-Cadru": "1", "Cookie": "ab_a=" + a.cookies["ab_a"]})).read().decode("utf-8")
+        check("AB 13" in raw and "Gama" in raw, "panou, plăți: lista pentru contabil")
+        check(post("plata", action="anuleaza", id=p["id"])[1]["fin"]["months"][-1]["in"] == 0 and post("plata", action="anuleaza", id=p["id"])[0] == 404 and g.req("/api/ping")[0] == 200, "panou, plăți: anulată, nu se mai numără, iar accesul rămâne")
+        check(post("cont", id=gid, action="pret", price="12,5")[1]["row"]["price"] == 1250 and money()["fin"]["mrr"] == 1250 and post("cont", id=gid, action="pret", price="x")[0] == 400 and post("cont", id=gid, action="pret", price="")[1]["row"]["price"] == 1500, "panou, plăți: prețul propriu al unei firme")
+        row = next(r for r in a.req("/api/dashboard/conturi")[1]["rows"] if r["slug"] == "beta")
+        check(row["people"] == 3 and row["maxPeople"] == 25, "panou, conturi: câți oameni au cont, din datele firmei")
+        ex = lambda **k: post("cheltuiala", **dict({"action": "adauga", "day": day(0), "what": "Reclame", "kind": "reclame", "amount": "30", "currency": "EUR"}, **k))
+        check([ex(**k)[0] for k in ({"day": day(1)}, {"what": ""}, {"kind": "x"}, {"amount": ""})] == [400] * 4, "panou, cheltuieli: datele greșite sunt refuzate")
+        f = ex(monthly=True)[1]
+        eid = f["expenses"][0]["id"]
+        check(f["fin"]["months"][-1]["out"] == 3000 and f["fin"]["ads"]["perLead"] > 0, "panou, cheltuieli: intră în lună și în costul pe lead")
+        check(ex(action="opreste", id=eid)[1]["expenses"][0]["stop"] == day(0) and ex(action="opreste", id=eid)[0] == 404 and ex(action="modifica", id=eid, amount="10")[1]["expenses"][0]["eur"] == 1000
+              and ex(action="sterge", id=eid)[1]["expenses"] == [], "panou, cheltuieli: se opresc, se modifică, se șterg")
+
+        # ---- plata anunțată de două ori (pregătirea pentru Stripe), direct prin funcția serverului
+        out = subprocess.run([sys.executable, "-c", "import sys;sys.path.insert(0,sys.argv[1]);import allboard_cloud as cl\ncl.init_db('sqlite:///'+sys.argv[2])\n"
+                              "p={'day':sys.argv[4],'amount':1500,'currency':'EUR','rate':10000,'eur':1500,'from':sys.argv[4],'to':'2098-01-01','method':'stripe','invoice':'','note':''}\n"
+                              "with cl.db.tx() as c: print(bool(cl.payment_add(c,sys.argv[3],p,'stripe','in_1')),bool(cl.payment_add(c,sys.argv[3],p,'stripe','in_1')))",
+                              os.path.join(ROOT, "cloud"), db_path, gid, day(0)], capture_output=True, text=True).stdout
+        check(out.strip() == "True False", f"panou, plăți: o plată cu același număr Stripe se notează o singură dată ({out.strip()})")
+
+        # ---- ștergerea și secretele
+        check(post("lead", id=dan, action="sterge")[0] == 200 and not one("dan@nou.ro") and con.execute("SELECT COUNT(*) FROM plat_mail WHERE ref = ?", (dan,)).fetchone()[0] == 0, "panou, lead-uri: ștergerea ia și emailurile lui din listă")
+        fm.hook(fm.lead("7005", form="701", full_name="Dan Pop", email="dan@nou.ro"))
+        post("meta", action="sincronizeaza", page="303", days=30)
+        check(not one("dan@nou.ro"), "panou, lead-uri: un lead șters nu revine")
+        sql("UPDATE plat_leads SET last_at = 100 WHERE email = 'ioana@x.ro'")
+        sql("UPDATE meta_pages SET next_sync = 1")
+        check(until(lambda: not one("ioana@x.ro")) and one("eva@eco.ro"), "panou, lead-uri: după un an fără cont, lead-ul se șterge singur")
+        seen = json.dumps([a.req(p)[1] for p in gets[:4]])
+        tokens = [r[0] for r in con.execute("SELECT token FROM plat_leads")]
+        check("TOKEN" not in seen and "9001" not in seen and "v1." not in seen and not any(t in seen for t in tokens), "panou: niciun token în răspunsuri")
+        rows = " ".join(str(r) for t in ("meta_pages", "meta_pick", "audit") for r in con.execute(f"SELECT * FROM {t}"))
+        check("TOKEN" not in rows and "dan@nou.ro" not in rows, "panou: tokenurile sunt criptate, iar jurnalul de acțiuni nu are contactele lead-urilor")
+        # accesul retras de Facebook
+        n = len(box.got)
+        fm.revoked.add("TOKEN-PAGINA-303-9001")
+        fm.hook(fm.lead("7010", form="701", full_name="Cât era oprită"))
+        check(until(lambda: not a.req("/api/dashboard/leaduri")[1]["pages"][0]["on"]) and until(lambda: len(box.got) > n) and box.got[-1]["to"] == "ana@alfa.ro" and "/dashboard" in box.got[-1]["text"], "panou, lead-uri: dacă Facebook oprește pagina, adminul primește un email")
+        fm.revoked.clear()
+        connect("cod-allboard", "303")
+        check(until(lambda: any(x["name"] == "Cât era oprită" for x in leads())), "panou, lead-uri: după reconectare intră și ce a venit între timp")
+        check(post("meta", action="deconecteaza", page="303")[1]["pages"] == [] and "303" not in fm.subs and leads(), "panou, lead-uri: deconectarea păstrează lead-urile")
+    finally:
+        con.close()
+        logs += stop(srv)
+        box.srv.shutdown()
+    check(not any(x in logs for x in ("TOKEN", "SECRET-DIN-MESAJ", fm.SECRET, "@x.ro", "@nou.ro", "@eco.ro", "@gama.ro", "Traceback", "Eroare")), "panou: jurnalul serverului nu are tokenuri, adrese sau erori")
+
+
+def test_platform_browser(tmp):
+    """Secțiunile noi în browser, pe telefon și pe desktop: conectare, lead, invitație, emailuri, plată, cheltuială, grafic."""
+    db_path, fm, box, errs, shots = os.path.join(tmp, "platforma-browser.db"), FakeMeta(), FakeMail(), [], os.path.join(ROOT, "dist")
+    os.makedirs(shots, exist_ok=True)
+    stop(start(db_path, setup=False))
+    for slug in ("allboard-hq", "lumina-film", "pulse-events"):
+        add_tenant(db_path, slug, f"{slug}@test.ro", "parola-lunga-test")
+    fm.code = "cod-allboard"
+    srv = start(db_path, setup=False, extra=fm.env(ALLBOARD_PLATFORM_ADMINS="allboard-hq@test.ro", ALLBOARD_MAIL_FROM="expeditor@test.ro", ALLBOARD_MAIL_URL=box.url, ALLBOARD_MAIL_KEY="cheie", ALLBOARD_PUBLIC_URL=BASE))
+    try:
+        with sync_playwright() as pw:
+            b = pw.chromium.launch()
+            ctx = b.new_context(viewport={"width": 390, "height": 844})
+            pg = ctx.new_page()
+            pg.on("pageerror", lambda e: errs.append(str(e)))
+            pg.on("console", lambda m: m.type == "error" and "Failed to load resource" not in m.text and errs.append(m.text))
+            pg.on("dialog", lambda d: d.accept())
+            fits = lambda: pg.evaluate("document.documentElement.scrollWidth<=innerWidth")
+            shot = lambda name: pg.screenshot(path=os.path.join(shots, f"cloud-panou-{name}.png"), full_page=True)
+            pg.goto(BASE + "/intra")
+            pg.fill("#e", "allboard-hq@test.ro")
+            pg.fill("#p", "parola-lunga-test")
+            pg.click("#b")
+            pg.wait_for_url(BASE + "/")
+            pg.goto(BASE + "/dashboard#leaduri")
+            pg.click("button[data-m=start]")
+            pg.click("button[data-m=conecteaza][data-id='303']")
+            pg.locator("#lm .b-on").wait_for()
+            check("/dashboard#leaduri" in pg.url and fits(), "browser panou: pagina Allboard se conectează, pe telefon")
+            fm.hook(fm.lead("8001", form="701", full_name="Ioana Rus <img src=x onerror=alert(1)>", email="ioana.rus.cu.o.adresa.foarte.lunga@studio-de-film-din-iasi.ro", phone_number="0722111222", company_name="Rus Film", city="Iași", **{"buget?": "sub_5000"}))
+            fm.hook(fm.lead("8002", form="701", full_name="Dan Pop", email="dan@pop.ro"))
+
+            def seen():
+                pg.reload()
+                pg.locator("#lk b").first.wait_for()
+                return pg.locator("#ll .acc").count() == 2
+            check(until(seen) and pg.inner_text("#nl") == "2" and pg.locator("#ll img").count() == 0 and fits(), "browser panou: lead-urile apar, cu numărul celor noi și cu textele curățate")
+            shot("leaduri-telefon")
+            c = pg.locator("#ll .acc", has_text="Dan Pop")
+            c.locator("select").select_option("contactat")
+            c.locator(".b-contactat").wait_for()
+            check(pg.inner_text("#nl") == "1", "browser panou: starea se schimbă pe loc")
+            c.locator("[data-l=invita]").click()
+            pg.locator("#ie").wait_for()
+            check(pg.input_value("#ie") == "dan@pop.ro" and pg.is_checked("#it"), "browser panou: „Invită în beta” completează invitația")
+            pg.click("#ib")
+            pg.locator(".ir", has_text="dan@pop.ro").wait_for()
+            check(box.got[-1]["to"] == "dan@pop.ro", "browser panou: invitația pleacă pe email")
+            # emailuri
+            pg.click("#sec a[href='#emailuri']")
+            r = pg.locator("[data-r=lead_multumim]").first
+            r.locator("[data-e=porneste]").click()
+            r.locator("[data-e=opreste]").wait_for()
+            r.locator("summary").click()
+            r.locator("[data-e=previzualizare]").click()
+            r.locator(".mailprev").wait_for()
+            check("Bună, Ana!" in r.locator(".mailprev").inner_text() and fits(), "browser panou: emailurile se pornesc și se văd înainte, fără scroll orizontal")
+            r.locator("[name=t]").fill("Text {gresit}")
+            r.locator("[data-e=salveaza]").click()
+            pg.wait_for_timeout(300)
+            check("gresit" in r.locator(".err").inner_text(), "browser panou: spune ce e greșit în text")
+            shot("emailuri-telefon")
+            # plată și cheltuială
+            pg.click("#sec a[href='#conturi']")
+            c = pg.locator("#list .acc", has_text="Lumina-Film")
+            c.locator("[data-a=an]").click()
+            check(c.locator("[name=amount]").input_value() == "480", "browser panou: plata pe 12 luni e de 12 ori prețul")
+            c.locator(".pay .pri").click()
+            c.locator(".b-platit").wait_for()
+            pg.click("#sec a[href='#financiar']")
+            pg.click("[data-c=adauga]")
+            pg.fill("[name=what]", "Reclame Facebook")
+            pg.fill("[name=amount]", "61,50")
+            pg.click(".pay .pri")
+            pg.locator(".ir", has_text="Reclame Facebook").wait_for()
+            k = pg.inner_text("#s-financiar .kpis")
+            check("480 €" in k and "418,50 €" in k and "30,75 €" in k and "40 €" in k and fits(), f"browser panou: venitul, profitul și costul pe lead, pe telefon ({k!r})")
+            shot("financiar-telefon")
+            pg.click("#s-financiar summary")
+            check(fits(), "browser panou: tabelul pe luni nu lățește pagina")
+            with pg.expect_download() as dl:
+                pg.click("[data-p=csv]")
+            check(dl.value.suggested_filename.startswith("plati-allboard-"), "browser panou: lista pentru contabil se descarcă")
+            pg.set_viewport_size({"width": 1280, "height": 900})
+            pg.locator(".col").last.hover()
+            check("Încasat: 480 €" in pg.inner_text(".tip") and fits(), "browser panou: graficul arată cifrele lunii")
+            for s in ("financiar", "leaduri", "emailuri", "conturi"):
+                pg.click(f"#sec a[href='#{s}']")
+                pg.wait_for_timeout(400)
+                check(fits(), f"browser panou: {s} pe desktop")
+                shot(s + "-desktop")
+            b.close()
+        check(not errs, f"browser panou: fără erori JavaScript ({errs[:3]})")
+    finally:
+        stop(srv)
+        box.srv.shutdown()
+
+
 def test_meta_browser(tmp):
     """Cap-coadă, în browser: conectare, alegerea formularelor, lead nou pe ecranul deschis, deconectare."""
     db_path, fm, errs, shots = os.path.join(tmp, "meta-browser.db"), FakeMeta(), [], os.path.join(ROOT, "dist")
@@ -2034,6 +2408,9 @@ def main():
         test_meta_rules()
         test_meta(tmp)
         test_meta_browser(tmp)
+        test_platform_rules()
+        test_platform(tmp)
+        test_platform_browser(tmp)
         test_browser_accounts(tmp)
         test_browser(tmp)
     print()

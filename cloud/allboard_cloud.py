@@ -40,8 +40,9 @@ sys.path.insert(0, HERE)
 import client_portal as cp  # noqa: E402  (regulile portalului de clienți)
 import client_mail as cm  # noqa: E402  (emailurile cu noutăți)
 import meta_leads as ml  # noqa: E402  (lead-urile din reclamele Facebook și Instagram)
+import platform_rules as pr  # noqa: E402  (panoul platformei: banii și emailurile automate)
 
-BUILD = "cloud-2026-12-16-3"
+BUILD = "cloud-2026-12-17-1"
 PORT = int(os.environ.get("PORT", "8080"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 DB_URL = os.environ.get("DATABASE_URL") or ("sqlite:///" + os.path.join(HERE, "allboard-cloud.db"))
@@ -73,6 +74,10 @@ MAIL_MAX_WAIT, MAIL_TRIES = 3 * 3600, 6
 MAIL_PER_FIRM = 40  # emailuri pe zi ale unei firme: Gmailul comun lasă cam 100 în total
 MAIL_ON = bool(MAIL_FROM and (CLIENT_URL or PUBLIC_URL))
 MAIL_SENDS = bool(MAIL_ON and MAIL_KEY and re.match(r"https://|http://127\.0\.0\.1[:/]", MAIL_URL))
+# emailurile automate ale platformei, pornite și scrise din /dashboard (cloud/platform_rules.py)
+PLAT_MAIL = bool(MAIL_SENDS and PUBLIC_URL and PLATFORM_ADMINS)
+PLAT_PER_DAY, PLAT_PER_ROUND = 40, 10  # din cele cam 100 pe zi ale Gmailului comun; o rundă nu ține pe loc noutățile clienților
+PLAT_NOTICE_GAP = int(os.environ.get("ALLBOARD_PLAT_GAP") or 900)  # anunțurile către Alex se adună, ca să nu mănânce din limita zilei
 # lead-urile din reclamele Meta (cloud/meta_leads.py, docs/integrare-meta-lead-ads.md). Doar la „app”. Fără cele patru
 # chei, funcția nu există: nici în Setări, nici pe server
 _meta_env = {k: (os.environ.get("ALLBOARD_META_" + k) or "").strip() for k in ("APP_ID", "APP_SECRET", "VERIFY_TOKEN", "KEY", "CONFIG_ID", "VERSION", "TEST_URL")}
@@ -90,13 +95,18 @@ _meta_test = _meta_env["TEST_URL"] if re.fullmatch(r"http://127\.0\.0\.1:\d+", _
 META = ml.Graph(_meta_env["APP_ID"], _meta_env["APP_SECRET"], _meta_env["VERSION"] if re.fullmatch(r"v\d+\.\d+", _meta_env["VERSION"]) else ml.VERSION,
                 _meta_test or ml.GRAPH, _meta_test or ml.DIALOG) if META_ON else None
 SITE_URL = (os.environ.get("ALLBOARD_SITE_URL") or "https://allboard.ro").rstrip("/")
-PLANS = {"start": ("Start", 15), "echipa": ("Echipă", 25), "agentie": ("Agenție", 40)}
+PLANS = pr.PLANS
 META_PLANS = ("echipa", "agentie")  # pachetele cu lead-uri din Facebook și Instagram; valabil și în beta
 STATES = {"asteapta": "Așteaptă", "beta": "Beta gratuit", "platit": "Plătit", "expirat": "Expirat", "suspendat": "Suspendat"}
 # adrese pe care nu le poate lua o firmă: se văd în linkuri sau sunt pagini ale aplicației
 RESERVED_SLUGS = {"api", "app", "admin", "book", "team", "demo", "www", "mail", "intra", "iesi", "configurare",
                   "inregistrare", "platforma", "dashboard", "healthz", "static", "assets", "allboard", "rezerva", "portal", "suport",
                   "client", "clienti"}
+# Allboard ca „firmă”: pagina lui de Facebook și setările panoului stau pe acest rând din tenants. Se face la prima nevoie,
+# adresa nu poate fi deschisă de nimeni (SLUG_RE nu acceptă ~), iar listele de firme îl sar
+PLATFORM = "platforma"
+LEAD_STATES = {"nou": "Nou", "contactat": "Contactat", "invitat": "Invitat", "cont": "Cont creat", "pierdut": "Pierdut"}
+LEAD_KEEP = 365 * 86400  # un lead care nu și-a făcut cont se șterge după un an de la ultimul formular (politica de confidențialitate)
 SESSION_DAYS = 14
 INVITE_DAYS = 14  # cât e valabil linkul unei invitații
 BACKUP_DAYS = 30
@@ -223,6 +233,36 @@ SCHEMA = [
     # paginile din care alege firma, după ce s-a întors de la Facebook; criptate, cel mult o oră
     """CREATE TABLE IF NOT EXISTS meta_pick (
         tenant_id TEXT PRIMARY KEY REFERENCES tenants(id), fb_user TEXT NOT NULL DEFAULT '', body TEXT NOT NULL, exp BIGINT NOT NULL)""",
+    # lead-urile din reclamele Allboard (nu ale firmelor). at = când a completat primul formular, last_at = ultimul, got_at = când
+    # am aflat noi (0 = adus la import, nu se anunță); src = formular, reclamă, campanie; token = linkul „Nu mai vreau emailuri”
+    """CREATE TABLE IF NOT EXISTS plat_leads (
+        id TEXT PRIMARY KEY, at BIGINT NOT NULL, last_at BIGINT NOT NULL, got_at BIGINT NOT NULL DEFAULT 0, name TEXT NOT NULL DEFAULT '',
+        company TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '', city TEXT NOT NULL DEFAULT '',
+        answers TEXT NOT NULL DEFAULT '', src TEXT NOT NULL DEFAULT '{}', state TEXT NOT NULL DEFAULT 'nou', note TEXT NOT NULL DEFAULT '',
+        tenant_id TEXT NOT NULL DEFAULT '', mail_off INTEGER NOT NULL DEFAULT 0, token TEXT UNIQUE NOT NULL, updated BIGINT NOT NULL)""",
+    # emailurile automate: un rând pe email și destinatar, deci același email nu pleacă de două ori. id = regula:cheia;
+    # ref = lead-ul sau firma; state = nou (se încearcă) | trimis | esuat | sarit (a trecut momentul lui)
+    """CREATE TABLE IF NOT EXISTS plat_mail (
+        id TEXT PRIMARY KEY, rule TEXT NOT NULL, ref TEXT NOT NULL, addr TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'nou',
+        due BIGINT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, at BIGINT NOT NULL)""",
+    # abonamentul fiecărei firme, pe lângă accounts. price = prețul ei lunar în cenți de euro (-1 = cel din pachet), activated =
+    # ultima dată când a primit acces. provider, customer_id și sub_id sunt pentru Stripe, nefolosite încă
+    """CREATE TABLE IF NOT EXISTS billing (
+        tenant_id TEXT PRIMARY KEY REFERENCES tenants(id), price BIGINT NOT NULL DEFAULT -1, activated BIGINT NOT NULL DEFAULT 0,
+        provider TEXT NOT NULL DEFAULT '', customer_id TEXT NOT NULL DEFAULT '', sub_id TEXT NOT NULL DEFAULT '', updated BIGINT NOT NULL)""",
+    # plățile primite. Sumele sunt în bani sau cenți; rate = cursul × 10.000; eur = suma în cenți de euro, cea din rapoarte;
+    # status = platit | anulat | restituit. provider_id = factura din Stripe, unică: același webhook nu notează plata de două ori
+    """CREATE TABLE IF NOT EXISTS payments (
+        id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), day TEXT NOT NULL, amount BIGINT NOT NULL, currency TEXT NOT NULL,
+        rate BIGINT NOT NULL DEFAULT 10000, eur BIGINT NOT NULL, plan TEXT NOT NULL DEFAULT '', p_from TEXT NOT NULL, p_to TEXT NOT NULL,
+        method TEXT NOT NULL DEFAULT 'transfer', invoice TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'platit',
+        provider TEXT NOT NULL DEFAULT '', provider_id TEXT NOT NULL DEFAULT '', created BIGINT NOT NULL, updated BIGINT NOT NULL)""",
+    "CREATE UNIQUE INDEX IF NOT EXISTS payments_provider ON payments (provider, provider_id) WHERE provider_id <> ''",
+    # cheltuielile Allboard, trecute de mână; monthly = se repetă lunar până la stop (gol = încă merge)
+    """CREATE TABLE IF NOT EXISTS expenses (
+        id TEXT PRIMARY KEY, day TEXT NOT NULL, amount BIGINT NOT NULL, currency TEXT NOT NULL, rate BIGINT NOT NULL DEFAULT 10000, eur BIGINT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'altele', what TEXT NOT NULL DEFAULT '', monthly INTEGER NOT NULL DEFAULT 0, stop TEXT NOT NULL DEFAULT '',
+        created BIGINT NOT NULL, updated BIGINT NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS audit (
         ts BIGINT NOT NULL, tenant_id TEXT NOT NULL DEFAULT '', who TEXT NOT NULL DEFAULT '',
         action TEXT NOT NULL, ip TEXT NOT NULL DEFAULT '')""",
@@ -415,7 +455,8 @@ def selftest():
             assert meta_state(c, tid)["pages"][0]["name"] == "ă"
             c.run("INSERT INTO meta_pick (tenant_id, fb_user, body, exp) VALUES (?, ?, ?, ?) ON CONFLICT (tenant_id) DO UPDATE SET "
                   "fb_user = excluded.fb_user, body = excluded.body, exp = excluded.exp", (tid, "1", "x", now_s()))
-            for t in ("meta_pick", "meta_jobs", "meta_pages"):
+            plat_selftest(c, tid)
+            for t in ("meta_pick", "meta_jobs", "meta_pages", "payments", "billing"):
                 c.run(f"DELETE FROM {t} WHERE tenant_id = ?", (tid,))
             c.run("DELETE FROM accounts WHERE tenant_id = ?", (tid,))
             audit(c, tid, "verificare", "verificare")
@@ -600,10 +641,364 @@ def mail_round():
 def mail_loop():
     while True:
         time.sleep(MAIL_TICK)
+        for fn in (mail_round, plat_round):
+            try:
+                fn()
+            except Exception as e:
+                print("Eroare la emailuri:", type(e).__name__, flush=True)
+
+
+# ---------------------------------------------------------------- panoul platformei: firmele, abonamentele, plățile
+_people = {}  # câți oameni cu cont are fiecare firmă, pe versiunea datelor: {firmă: (versiune, număr)}
+
+
+def firm_exists(c, tid):
+    return tid != PLATFORM and bool(c.one("SELECT 1 FROM tenants WHERE id = ?", (tid,)))
+
+
+def firm_rows(c, tid=None):
+    """Firmele, așa cum le vede Alex: pachetul, accesul, contactul și prețul. Din datele lor iese doar câți oameni au cont."""
+    q = ("SELECT t.id, t.slug, t.name, t.created, a.plan, a.status, a.until, a.info, a.note, "
+         "(SELECT u.name FROM users u WHERE u.tenant_id = t.id ORDER BY u.created LIMIT 1), "
+         "(SELECT u.email FROM users u WHERE u.tenant_id = t.id ORDER BY u.created LIMIT 1), "
+         "(SELECT MAX(ts) FROM audit WHERE tenant_id = t.id AND action IN ('login', 'inscriere', 'import-date', 'configurare')), "
+         "(SELECT MAX(updated) FROM docs WHERE tenant_id = t.id), (SELECT COUNT(*) FROM users u WHERE u.tenant_id = t.id), "
+         "(SELECT version FROM docs WHERE tenant_id = t.id AND name = 'data'), b.price, b.activated "
+         "FROM tenants t LEFT JOIN accounts a ON a.tenant_id = t.id LEFT JOIN billing b ON b.tenant_id = t.id WHERE t.id <> ?")
+    rows = c.all(q + (" AND t.id = ?" if tid else " ORDER BY t.created DESC"), (PLATFORM, tid) if tid else (PLATFORM,))
+    out = []
+    for r in rows:
+        ok, state = access_state(r[5] or "asteapta", r[6] or "")
         try:
-            mail_round()
-        except Exception as e:
-            print("Eroare la emailuri:", type(e).__name__, flush=True)
+            info = json.loads(r[7] or "{}")
+        except Exception:
+            info = {}
+        info.pop("ip", None)
+        users, ver, plan, custom = int(r[13] or 0), r[14], r[4] or "echipa", -1 if r[15] is None else int(r[15])
+        if ver is not None and _people.get(r[0], (None,))[0] != ver:
+            _people[r[0]] = (ver, pr.people(doc_get(c, r[0], "data")[0], 0))
+        n = users + (_people[r[0]][1] if ver is not None else 0)
+        out.append({"id": r[0], "slug": r[1], "name": r[2], "created": r[3], "plan": plan, "status": r[5] or "asteapta",
+                    "until": r[6] or "", "info": info, "note": r[8] or "", "owner": r[9] or "", "email": r[10] or "",
+                    "last": max(r[11] or 0, r[12] or 0) or None, "ok": ok, "state": state, "people": n, "maxPeople": pr.PLAN_PEOPLE.get(plan, 0),
+                    "custom": custom, "price": pr.price(plan, n, custom), "activated": int(r[16] or 0)})
+    return out
+
+
+def billing_set(c, tid, **sets):
+    c.run("INSERT INTO billing (tenant_id, updated) VALUES (?, ?) ON CONFLICT (tenant_id) DO NOTHING", (tid, now_s()))
+    c.run("UPDATE billing SET " + ", ".join(f"{k} = ?" for k in sets) + ", updated = ? WHERE tenant_id = ?", tuple(sets.values()) + (now_s(), tid))
+
+
+def account_set(c, tid, sets):
+    """Schimbă pachetul, starea sau termenul unei firme. Singurul loc din care o firmă existentă primește acces."""
+    c.run("INSERT INTO accounts (tenant_id, plan, status, until, info, note, created, updated) VALUES (?, 'echipa', 'asteapta', '', '{}', '', ?, ?) "
+          "ON CONFLICT (tenant_id) DO NOTHING", (tid, now_s(), now_s()))
+    was = account_get(c, tid)
+    c.run("UPDATE accounts SET " + ", ".join(f"{k} = ?" for k in sets) + ", updated = ? WHERE tenant_id = ?", tuple(sets.values()) + (now_s(), tid))
+    now = account_get(c, tid)
+    if now["ok"] and not was["ok"]:
+        billing_set(c, tid, activated=now_s())
+    if META_ON and meta_allowed(now) and not meta_allowed(was):
+        meta_resume(c, tid)
+
+
+PAY_COLS = "id, tenant_id, day, amount, currency, rate, eur, plan, p_from, p_to, method, invoice, note, status, provider, created"
+EXP_COLS = "id, day, amount, currency, rate, eur, kind, what, monthly, stop, created"
+
+
+def payment_add(c, tid, p, provider="", provider_id=""):
+    """Notează o plată și prelungește accesul până la sfârșitul perioadei plătite. Pe aici trec plățile trecute de mână și, mai
+    târziu, cele din Stripe: cu provider_id (factura Stripe), aceeași plată anunțată de două ori se notează o singură dată.
+    Întoarce id-ul plății sau "" dacă era deja notată."""
+    pid, t = str(uuid.uuid4()), now_s()
+    if provider_id and c.one("SELECT 1 FROM payments WHERE provider = ? AND provider_id = ?", (provider, provider_id)):
+        return ""
+    acc = account_get(c, tid)
+    c.run("INSERT INTO payments (id, tenant_id, day, amount, currency, rate, eur, plan, p_from, p_to, method, invoice, note, provider, provider_id, created, updated) "
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          (pid, tid, p["day"], p["amount"], p["currency"], p["rate"], p["eur"], acc["plan"] or "echipa", p["from"], p["to"], p["method"], p["invoice"], p["note"],
+           provider, provider_id, t, t))
+    if p["to"] >= today_ro().isoformat():  # o plată veche, trecută pentru evidență, nu schimbă accesul
+        account_set(c, tid, {"status": "platit", "until": max(p["to"], acc["until"] if acc["status"] == "platit" else "")})
+    return pid
+
+
+def payment_rows(c):
+    names = dict(c.all("SELECT id, name FROM tenants"))
+    out = []
+    for r in c.all(f"SELECT {PAY_COLS} FROM payments ORDER BY day DESC, created DESC"):
+        p = dict(zip(PAY_COLS.split(", "), r))
+        p["tenant"], p["from"], p["to"] = p.pop("tenant_id"), p.pop("p_from"), p.pop("p_to")
+        out.append(dict(p, name=names.get(p["tenant"], "")))
+    return out
+
+
+def expense_rows(c):
+    return [dict(zip(EXP_COLS.split(", "), r)) for r in c.all(f"SELECT {EXP_COLS} FROM expenses ORDER BY day DESC, created DESC")]
+
+
+def last_rates(c):
+    """Ultimul curs scris pentru fiecare monedă, propus la următoarea plată."""
+    rows = c.all("SELECT currency, rate, created FROM payments WHERE currency <> 'EUR'") + c.all("SELECT currency, rate, created FROM expenses WHERE currency <> 'EUR'")
+    return {r[0]: r[1] for r in sorted(rows, key=lambda r: r[2])}
+
+
+def day_ro(t):
+    """Ziua din România a unui moment."""
+    return ml._local(dt.datetime.fromtimestamp(t, dt.timezone.utc)).date()
+
+
+def day_last(d):
+    """Ultima secundă a unei zile din România."""
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo("Europe/Bucharest")
+    except Exception:
+        tz = None
+    return int(dt.datetime(d.year, d.month, d.day, 23, 59, 59, tzinfo=tz).timestamp())
+
+
+# ---------------------------------------------------------------- lead-urile din reclamele Allboard
+LEAD_COLS = "id, at, last_at, got_at, name, company, email, phone, city, answers, src, state, note, tenant_id, mail_off, token"
+
+
+def plat_tenant(c):
+    c.run("INSERT INTO tenants (id, slug, name, created) VALUES (?, ?, 'Allboard', ?) ON CONFLICT (id) DO NOTHING", (PLATFORM, "~" + PLATFORM, now_s()))
+
+
+def plat_leads(c, lid=None):
+    out = []
+    for r in c.all(f"SELECT {LEAD_COLS} FROM plat_leads " + ("WHERE id = ?" if lid else "ORDER BY last_at DESC LIMIT 2000"), (lid,) if lid else ()):
+        x = dict(zip(LEAD_COLS.split(", "), r))
+        x["src"] = json.loads(x["src"] or "{}")
+        out.append(x)
+    return out
+
+
+def plat_lead_put(c, deal, old=False):
+    """Un lead nou sau încă un formular de la același om (după email sau telefon): atunci răspunsurile noi se adaugă la el.
+    `deal` e fișa făcută de ml.entry(), ca la firme. `old` = adus la import, deci nu se anunță."""
+    m, t = deal["meta"], now_s()
+    at, got = int(ml.when(m["at"]).timestamp()), 0 if old else t
+    src = json.dumps({"form": m["formName"], "ad": m["adName"], "campaign": m["campaign"], "platform": m["platform"]}, ensure_ascii=False)
+    firm = deal["company"] if deal["company"] not in (deal["contact"], deal["email"], deal["phone"], "Lead din Meta") else ""
+    has = c.one("SELECT tenant_id FROM users WHERE email = ?", (deal["email"],)) if deal["email"] else None
+    x = c.one("SELECT id, name, company, email, phone, city, answers, state, at, last_at FROM plat_leads "
+              "WHERE (email <> '' AND email = ?) OR (phone <> '' AND phone = ?) ORDER BY last_at DESC LIMIT 1", (deal["email"], deal["phone"]))
+    if x:
+        keep = [x[i] or v for i, v in ((1, deal["contact"]), (2, firm), (3, deal["email"]), (4, deal["phone"]), (5, deal["city"]))]
+        state = "cont" if has else "nou" if x[7] == "pierdut" and not old else x[7]
+        c.run("UPDATE plat_leads SET name = ?, company = ?, email = ?, phone = ?, city = ?, answers = ?, src = ?, state = ?, at = ?, last_at = ?, "
+              "got_at = CASE WHEN got_at > ? THEN got_at ELSE ? END, updated = ? WHERE id = ?",
+              (*keep, "\n\n".join(v for v in (deal["notes"], x[6]) if v)[:8000], src, state, min(int(x[8]), at), max(int(x[9]), at), got, got, t, x[0]))
+        return
+    c.run("INSERT INTO plat_leads (id, at, last_at, got_at, name, company, email, phone, city, answers, src, state, tenant_id, token, updated) "
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          (deal["id"], at, at, got, deal["contact"], firm, deal["email"], deal["phone"], deal["city"], deal["notes"], src, "cont" if has else "nou",
+           has[0] if has else "", secrets.token_urlsafe(32), t))
+
+
+def plat_lead_write(c, pid, leads):
+    """Perechea lui meta_write pentru pagina Allboard: lead-urile intră în plat_leads, o singură dată fiecare."""
+    if not c.one("SELECT 1 FROM meta_pages WHERE page_id = ? AND tenant_id = ?", (pid, PLATFORM)):
+        return 0  # deconectată între timp
+    n = 0
+    for lead, form, old in leads:
+        lid = str(lead.get("id") or "")
+        if not ml.ID_RE.fullmatch(lid):
+            continue
+        meta_enqueue(c, PLATFORM, pid, lid, str(lead.get("form_id") or "")[:30])
+        if c.one("SELECT state FROM meta_jobs WHERE tenant_id = ? AND lead_id = ?", (PLATFORM, lid))[0] == "gata":
+            continue
+        plat_lead_put(c, ml.entry(lead, form, 0, now_s(), old)["deal"], old)
+        c.run("UPDATE meta_jobs SET state = 'gata', err = '' WHERE tenant_id = ? AND lead_id = ?", (PLATFORM, lid))
+        last, n = int(ml.when(lead.get("created_time")).timestamp()), n + 1
+        c.run("UPDATE meta_pages SET last_lead = CASE WHEN last_lead > ? THEN last_lead ELSE ? END WHERE page_id = ? AND tenant_id = ?", (last, last, pid, PLATFORM))
+    return n
+
+
+def plat_lead_drop(c, lid):
+    """Șterge lead-ul și emailurile lui din listă. Rămâne doar id-ul lui Meta în meta_jobs, ca să nu fie adus din nou."""
+    c.run("DELETE FROM plat_mail WHERE ref = ?", (lid,))
+    return c.run("DELETE FROM plat_leads WHERE id = ?", (lid,)).rowcount == 1
+
+
+def plat_lead_trim(c):
+    for (lid,) in c.all("SELECT id FROM plat_leads WHERE last_at < ? AND state <> 'cont' LIMIT 200", (now_s() - LEAD_KEEP,)):
+        plat_lead_drop(c, lid)
+
+
+def lead_joined(c, email, tid):
+    """Cineva și-a făcut cont: dacă era lead, apare cu „Cont creat” și nu mai primește emailuri de reamintire."""
+    c.run("UPDATE plat_leads SET state = 'cont', tenant_id = ?, updated = ? WHERE email = ?", (tid, now_s(), email))
+
+
+# ---------------------------------------------------------------- emailurile automate ale platformei
+def plat_cfg(c):
+    """Setările din /dashboard → Emailuri: {to, rules: {regula: {on, since, subject, text}}} și versiunea lor."""
+    d, ver, _ = doc_get(c, PLATFORM, "emailuri")
+    d = d or {}
+    return {"to": d.get("to") or "", "rules": d.get("rules") or {}}, ver
+
+
+def plat_to(cfg):
+    """Unde ajung anunțurile pentru Alex."""
+    return cfg["to"] or min(PLATFORM_ADMINS, default="")
+
+
+def plat_text(cfg, rule):
+    """(subiect, text): cele scrise de Alex sau cele standard."""
+    r = cfg["rules"].get(rule) or {}
+    return r.get("subject") or pr.MAILS[rule]["subject"], r.get("text") or pr.MAILS[rule]["text"]
+
+
+def plat_sent_today(c):
+    """Câte emailuri au plecat în ultimele 24 de ore. Un anunț către Alex despre mai multe lead-uri e un singur email."""
+    return int(c.one("SELECT COUNT(*) FROM (SELECT DISTINCT rule, addr, at FROM plat_mail WHERE state = 'trimis' AND at > ?) x", (now_s() - 86400,))[0])
+
+
+def plat_claim(c, mid, rule, ref):
+    """Rezervă emailul înainte de trimitere, ca două procese (la un deploy) să nu-l trimită amândouă. Întoarce a câta
+    încercare e, sau 0 dacă a plecat deja ori nu i-a venit rândul."""
+    t = now_s()
+    r = c.one("SELECT state, due, tries FROM plat_mail WHERE id = ?", (mid,))
+    if not r:
+        return c.run("INSERT INTO plat_mail (id, rule, ref, state, due, tries, at) VALUES (?, ?, ?, 'nou', ?, 1, ?) ON CONFLICT (id) DO NOTHING",
+                     (mid, rule, ref, t + 600, t)).rowcount
+    if r[0] != "nou" or int(r[1]) > t:
+        return 0
+    n = int(r[2]) + 1
+    return n if c.run("UPDATE plat_mail SET due = ?, tries = ? WHERE id = ? AND due = ? AND state = 'nou'",
+                      (t + 600 * 2 ** min(n - 1, 5), n, mid, int(r[1]))).rowcount == 1 else 0
+
+
+def plat_wanted(c, on):
+    """Emailurile care ar trebui trimise acum: [(id, regula, lead sau firmă)], cele mai importante întâi. `on` = regulile
+    pornite, cu momentul pornirii: ce s-a întâmplat înainte de el nu trimite nimic."""
+    now, today, out = now_s(), today_ro(), []
+    for x in plat_leads(c) if any(pr.MAILS[r]["who"] == pr.FOR_LEAD for r in on) or "eu_lead" in on else []:
+        v = {"id": x["id"], "at": x["at"], "got": x["got_at"], "last": x["last_at"], "email": x["email"], "off": x["mail_off"], "state": x["state"]}
+        out += [(rule, key, t, x) for rule, key, t in pr.lead_mails(v, now)]
+    for a in firm_rows(c) if any(pr.MAILS[r]["who"] == pr.FOR_FIRM for r in on) or "eu_cont" in on else []:
+        out += [(rule, key, t, a) for rule, key, t in pr.firm_mails(a, now, today, day_last, lambda a=a: pr.used(doc_get(c, a["id"], "data")[0]))]
+    out = [(f"{rule}:{key}", rule, x) for rule, key, t, x in out if rule in on and t > on[rule]]
+    return sorted(out, key=lambda w: pr.ORDER[w[1]])
+
+
+def plat_build(c, cfg, rule, x):
+    """Emailul către un lead sau o firmă. None dacă adresa nu e bună."""
+    if not cm.EMAIL_RE.fullmatch(x["email"]):
+        return None
+    subject, text = plat_text(cfg, rule)
+    if pr.MAILS[rule]["who"] == pr.FOR_LEAD:
+        inv = next((v for v in map(invite_row, c.all(f"SELECT {INVITE_COLS} FROM invites WHERE email = ?", (x["email"],))) if v["state"] == "deschisa"), None)
+        link = PUBLIC_URL + "/inregistrare" + (f"?invitatie={inv['token']}" if inv else "?mod=beta")
+        msg = pr.compose(rule, subject, text, x["name"], {}, link, f"{PUBLIC_URL}/email/stop?k={x['token']}", SITE_URL + "/confidentialitate/")
+    else:
+        vals = {"firma": x["name"], "pachet": PLANS.get(x["plan"], ("",))[0], "data": pr.ro_date(x["until"])}
+        msg = pr.compose(rule, subject, text, x["owner"], vals, PUBLIC_URL + "/")
+    return dict(msg, to=x["email"], name="Allboard", replyTo=CONTACT_EMAIL or MAIL_FROM)
+
+
+def plat_notice(rule, xs, to):
+    """Un singur email către Alex, cu toate lead-urile sau firmele noi."""
+    if rule == "eu_lead":
+        items = [(x["name"] or x["company"] or x["email"] or x["phone"] or "Lead", [x["company"], x["email"], x["phone"], x["city"], *x["answers"].split("\n\n")[0].split("\n")[1:7]]) for x in xs]
+    else:
+        items = [(x["name"], [f"Pachet {PLANS[x['plan']][0]}" if x["plan"] in PLANS else "", x["owner"], x["email"], x["info"].get("telefon"),
+                              "A intrat cu invitație" if x["info"].get("invitat") else "Așteaptă să-i dai acces"]) for x in xs]
+    return dict(pr.notice(rule, items, PUBLIC_URL + "/dashboard#" + ("leaduri" if rule == "eu_lead" else "conturi")), to=to, name="Allboard", replyTo="")
+
+
+def plat_round():
+    """Trimite emailurile automate care se cuvin acum. Rețeaua se folosește în afara tranzacției."""
+    if not PLAT_MAIL:
+        return
+    batch = []
+    with db.tx() as c:
+        cfg, _ = plat_cfg(c)
+        on = {k: int(v.get("since") or 0) for k, v in cfg["rules"].items() if k in pr.MAILS and v.get("on")}
+        want = plat_wanted(c, on) if on else []
+        ids = {w[0] for w in want}
+        for (mid,) in c.all("SELECT id FROM plat_mail WHERE state = 'nou' AND due <= ?", (now_s(),)):
+            if mid not in ids:  # regula e oprită, omul și-a făcut cont sau a trecut prea mult
+                c.run("UPDATE plat_mail SET state = 'sarit' WHERE id = ? AND state = 'nou'", (mid,))
+        left = min(PLAT_PER_ROUND, PLAT_PER_DAY - plat_sent_today(c))
+        for rule in ("eu_lead", "eu_cont"):
+            xs = [w for w in want if w[1] == rule]
+            want = [w for w in want if w[1] != rule]
+            if xs and not c.one("SELECT 1 FROM plat_mail WHERE rule = ? AND state = 'trimis' AND at > ?", (rule, now_s() - PLAT_NOTICE_GAP)):
+                want.append(("", rule, xs))
+        want.sort(key=lambda w: pr.ORDER[w[1]])
+        for mid, rule, x in want:
+            if len(batch) >= left:
+                break
+            if not mid:
+                got = [(w, n) for w in x if (n := plat_claim(c, w[0], rule, w[2]["id"]))]
+                if got:
+                    batch.append(([w[0] for w, _ in got], max(n for _, n in got), plat_notice(rule, [w[2] for w, _ in got], plat_to(cfg))))
+                continue
+            n = plat_claim(c, mid, rule, x["id"])
+            if n:
+                msg = plat_build(c, cfg, rule, x)
+                if msg:
+                    batch.append(([mid], n, msg))
+                else:
+                    c.run("UPDATE plat_mail SET state = 'esuat' WHERE id = ?", (mid,))
+    full = False
+    for ids, n, msg in batch:
+        state, due = "trimis", 0
+        if not full:
+            try:
+                cm.send(MAIL_URL, MAIL_KEY, dict(msg, id=cm.message_id("platforma", *ids)))
+            except Exception as e:  # adresa nu ajunge în jurnal
+                print("Email automat netrimis:", ids[0].split(":")[0], type(e).__name__, str(e)[:160] if isinstance(e, cm.MailError) else "", flush=True)
+                full = getattr(e, "quota", False)
+                state = "nou" if full or n < MAIL_TRIES else "esuat"
+        t = now_s()
+        with db.tx() as c:
+            for mid in ids:
+                if full:  # limita zilei de la Google: așteaptă, fără să se numere ca eșec
+                    c.run("UPDATE plat_mail SET due = ?, tries = ? WHERE id = ?", (t + 3 * 3600, n - 1, mid))
+                elif state != "nou":
+                    c.run("UPDATE plat_mail SET state = ?, addr = ?, at = ? WHERE id = ?", (state, msg["to"], t, mid))
+        if state == "trimis" and not full:
+            print("Email automat trimis:", ids[0].split(":")[0], flush=True)
+
+
+def plat_selftest(c, tid):
+    """Operațiile panoului pe bază, din selftest(): totul se anulează la sfârșit."""
+    plat_tenant(c)
+    plat_tenant(c)
+    t, deal = now_s(), ml.entry({"id": "7", "field_data": [{"name": "email", "values": ["verificare@allboard.test"]}]}, {}, 0, 0)["deal"]
+    deal["id"] = tid
+    plat_lead_put(c, deal)
+    plat_lead_put(c, dict(deal, contact="ă", notes="ă"))
+    x = plat_leads(c, tid)[0]
+    assert x["name"] == "ă" and x["answers"] == "ă" and x["state"] == "nou" and len([y for y in plat_leads(c) if y["id"] == tid]) == 1
+    lead_joined(c, "verificare@allboard.test", tid)
+    assert plat_leads(c, tid)[0]["tenant_id"] == tid
+    assert plat_claim(c, tid, "lead_3", tid) == 1 and plat_claim(c, tid, "lead_3", tid) == 0
+    c.run("UPDATE plat_mail SET due = ? WHERE id = ?", (t, tid))
+    assert plat_claim(c, tid, "lead_3", tid) == 2
+    n = plat_sent_today(c)
+    c.run("UPDATE plat_mail SET state = 'trimis', addr = ?, at = ? WHERE id = ?", ("ă", t, tid))
+    assert plat_sent_today(c) == n + 1
+    cfg, ver = plat_cfg(c)
+    doc_put(c, PLATFORM, "emailuri", cfg, ver)
+    plat_wanted(c, {k: 0 for k in pr.MAILS})
+    day = today_ro().isoformat()
+    p = {"day": day, "amount": 4000, "currency": "EUR", "rate": 10000, "eur": 4000, "from": day, "to": "2099-01-01", "method": "transfer", "invoice": "ă", "note": ""}
+    assert payment_add(c, tid, p, "verificare", tid) and not payment_add(c, tid, p, "verificare", tid)
+    r = firm_rows(c, tid)[0]
+    assert r["state"] == "platit" and r["until"] == "2099-01-01" and isinstance(r["price"], int)
+    billing_set(c, tid, price=1234)
+    assert firm_rows(c, tid)[0]["price"] == 1234
+    c.run("INSERT INTO expenses (id, day, amount, currency, eur, kind, what, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", (tid, day, 1, "EUR", 1, "altele", "ă", t, t))
+    json.dumps([payment_rows(c), expense_rows(c), firm_rows(c)])
+    assert plat_lead_drop(c, tid) and not plat_leads(c, tid)
+    c.run("DELETE FROM expenses WHERE id = ?", (tid,))
 
 
 # ---------------------------------------------------------------- lead-urile din reclamele Meta
@@ -630,6 +1025,11 @@ def meta_page_row(r):
 def meta_allowed(acc):
     """Firma are acces și pachetul ei include lead-urile din Meta."""
     return acc["ok"] and acc["plan"] in META_PLANS
+
+
+def meta_reads(c, tid):
+    """Se citesc acum lead-urile paginilor acestei firme? Pagina Allboard nu ține de niciun pachet."""
+    return tid == PLATFORM or meta_allowed(account_get(c, tid))
 
 
 def meta_resume(c, tid):
@@ -687,6 +1087,8 @@ def meta_claim(c, j, until):
 def meta_write(c, tid, pid, leads):
     """Pune lead-urile în CRM, o singură dată fiecare, și le marchează gata, totul în aceeași tranzacție. Crește doar version,
     ca la rezervări, deci adminul nu primește conflict. leads = [(lead, formular, vechi)]. Întoarce câte sunt noi."""
+    if tid == PLATFORM:
+        return plat_lead_write(c, pid, leads)
     d, ver, _ = doc_get(c, tid, "data")
     if d is None:
         raise ml.MetaError("temp")
@@ -731,13 +1133,14 @@ def meta_fail(p, kind):
             if cur.rowcount != 1:
                 return
             c.run("DELETE FROM meta_pick WHERE tenant_id = ?", (p["tenant_id"],))  # lista paginilor are tokenuri la fel de vechi
-            u = c.one("SELECT email FROM users WHERE tenant_id = ? ORDER BY created LIMIT 1", (p["tenant_id"],))
+            own = p["tenant_id"] == PLATFORM
+            u = (plat_to(plat_cfg(c)[0]),) if own else c.one("SELECT email FROM users WHERE tenant_id = ? ORDER BY created LIMIT 1", (p["tenant_id"],))
         else:
             c.run("UPDATE meta_pages SET err = ?, err_at = ? WHERE page_id = ? AND tenant_id = ? AND token <> ''", (kind, now_s(), p["page_id"], p["tenant_id"]))
             return
     print("Meta: acces retras, pagina", p["page_id"], flush=True)
     if u and MAIL_SENDS and PUBLIC_URL and cm.EMAIL_RE.fullmatch(u[0]) and not rate_hit("mail:" + p["tenant_id"], MAIL_PER_FIRM, 86400):
-        msg = cm.meta_off(p["name"], PUBLIC_URL + "/?meta=setari")
+        msg = cm.meta_off(p["name"], PUBLIC_URL + "/dashboard#leaduri", "dashboard", "dashboard") if own else cm.meta_off(p["name"], PUBLIC_URL + "/?meta=setari")
         msg.update(to=u[0], name="Allboard", id=cm.message_id("meta", p["page_id"], str(now_s() // 3600)))
         try:
             cm.send(MAIL_URL, MAIL_KEY, msg)
@@ -756,7 +1159,7 @@ def meta_round():
     for j in jobs:
         wait = min(META_BACKOFF * 2 ** min(j["tries"], 6), META_BACKOFF * 60)
         with db.tx() as c:
-            p, ok = meta_page(c, j["page"]), meta_allowed(account_get(c, j["tid"]))
+            p, ok = meta_page(c, j["page"]), meta_reads(c, j["tid"])
             if not p or p["tenant_id"] != j["tid"] or not p["token"]:
                 continue
             if not ok:  # firma nu are acces acum sau e pe Start: lead-ul o așteaptă, fără să se numere ca eșec
@@ -817,6 +1220,7 @@ def meta_sync(p, since=None):
 def meta_sync_round():
     with db.tx() as c:
         c.run("DELETE FROM meta_pick WHERE exp < ?", (now_s(),))
+        plat_lead_trim(c)
         rows = [meta_page_row(r) for r in c.all(f"SELECT {META_PAGE_COLS} FROM meta_pages WHERE token <> '' AND next_sync <= ? ORDER BY next_sync LIMIT 20", (now_s(),))]
     for p in rows:
         with db.tx() as c:
@@ -829,7 +1233,7 @@ def meta_sync_round():
                 ml.trim(log, now_s())
                 if log["cut"] != cut:
                     doc_put(c, p["tenant_id"], "metaleads", log, lver)
-            if not meta_allowed(account_get(c, p["tenant_id"])):
+            if not meta_reads(c, p["tenant_id"]):
                 continue
         try:
             n = meta_sync(p)
@@ -875,6 +1279,17 @@ def meta_picks(c, tid):
         return [], ""
 
 
+def meta_view(c, tid):
+    """meta_state, plus paginile din care se poate alege acum, fără tokenurile lor."""
+    st, pick = meta_state(c, tid), []
+    mine = {p["id"]: p for p in st["pages"]}
+    for p in meta_picks(c, tid)[0]:
+        o = meta_page(c, p["id"])
+        pick.append({"id": p["id"], "name": p["name"], "ok": p["ok"], "taken": bool(o and o["token"] and o["tenant_id"] != tid),
+                     "mine": bool(mine.get(p["id"], {}).get("on"))})
+    return dict(st, pick=pick)
+
+
 META_PAGE = """<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>Ștergerea datelor · Allboard</title><style>""" + "__CSS__" + """</style></head><body><main class="card">__BODY__</main></body></html>"""
 
@@ -882,6 +1297,7 @@ META_PAGE = """<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta 
 MAIL_PAGE = """<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>Emailuri cu noutăți</title><style>""" + "__CSS__" + """</style></head><body><main class="card">__BODY__</main></body></html>"""
 
+ASK_CSP = "default-src 'none'; style-src 'unsafe-inline'; font-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"  # paginile cu un singur buton, din emailuri
 CLIENT_OFF = "Portalul pentru clienți e oprit acum. Scrie-ne direct, te rog."
 PORTAL_OFF = "Portalul echipei e oprit de firmă. Vorbește cu ei dacă ai nevoie de acces."
 
@@ -1082,111 +1498,8 @@ def html_esc(v):
     return v.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;")
 
 
-PLATFORM_PAGE = r"""<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><title>Dashboard · Allboard</title><style>
-__TEMA__
-body{font-size:15px}
-header{display:flex;align-items:center;gap:12px;padding:12px 20px;background:rgba(5,7,15,.82);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2}
-header span{color:var(--mut)}header nav{margin-left:auto;display:flex;gap:18px}header nav a{color:var(--fg);text-decoration:none;padding:8px 0}header nav a:hover{color:var(--cor2)}
-main{max-width:1140px;margin:0 auto;padding:24px 20px 60px}
-.kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}.kpi{background:var(--sf);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
-.kpi small{display:block;color:var(--mut);font-size:13px}.kpi b{font-size:28px;line-height:1.25;font-weight:600;letter-spacing:-.02em}
-.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:20px 0 14px}.tabs{display:flex;flex-wrap:wrap;gap:6px}
-.tabs button{font:inherit;font-size:14px;padding:7px 14px;border-radius:99px;border:1px solid var(--line2);background:var(--sf);color:var(--mut);cursor:pointer}.tabs button:hover{color:var(--fg)}
-.tabs button[aria-pressed=true]{background:var(--fg);color:#0b1020;border-color:var(--fg);font-weight:500}
-#q{margin-left:auto;padding:9px 14px;min-width:240px;background:var(--sf)}
-.list{display:grid;gap:12px}.acc{background:var(--sf);border:1px solid var(--line);border-radius:18px;padding:18px 20px}
-.top{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}.top h2{font-size:20px;font-weight:600;letter-spacing:-.01em;margin:0}.top .slug{color:var(--mut);font-size:14px}
-.badge{font-size:13px;font-weight:500;padding:2px 10px;border-radius:99px;background:var(--sf2);color:var(--mut)}
-.b-asteapta{background:#33250f;color:#f0b45a}.b-beta{background:#17265e;color:#a9bdff}.b-platit{background:#0e2d22;color:#6ed092}.b-expirat{background:#38141f;color:#ff9aa2}.b-suspendat{background:#1d2540;color:#aab4cf}
-.meta{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 16px;margin:14px 0 0}.meta div{min-width:0;overflow-wrap:anywhere}.meta small{display:block;color:var(--mut);font-size:13px}
-.more{margin-top:12px;color:var(--mut);overflow-wrap:anywhere}.acts{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
-.acts button,.acts select,.acts input{font-size:14px;padding:8px 13px;min-height:38px}.acts button{font-family:inherit;border-radius:99px;border:1px solid var(--line2);background:var(--sf2);color:var(--fg);cursor:pointer;font-weight:500}.acts button:hover{border-color:var(--fg)}
-.acts .pri{background:var(--cta) border-box;border-color:transparent;color:var(--pe-cta);font-weight:600}.acts .ok{background:#5bc27f;border-color:#5bc27f;color:#04140b;font-weight:600}.acts .warn{color:var(--rau)}
-.acts .grp{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.note{width:100%;margin-top:4px;display:flex;gap:6px}.note input{flex:1;min-width:0}
-.inv{background:var(--sf);border:1px solid var(--line);border-radius:18px;padding:18px 20px;margin-top:20px}.inv h2{font-size:20px;font-weight:600;letter-spacing:-.01em;margin:0}.inv>p{margin:4px 0 0;color:var(--mut)}
-.inv form{display:grid;grid-template-columns:1.4fr 1.2fr .8fr 1fr;gap:10px 12px;margin-top:14px}.inv label{font-size:14px;min-width:0}.inv form input:not([type=checkbox]),.inv form select{display:block;width:100%;margin-top:4px;padding:9px 12px;min-height:42px}
-.inv .foot{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}.inv .foot label{display:flex;gap:8px;align-items:center}.inv [hidden]{display:none!important}.inv .acts{border:0;padding:0;margin:0}
-.ir{border-top:1px solid var(--line);padding:14px 0}.ir:last-child{padding-bottom:0}#io{margin-top:16px}.ir .more{margin:4px 0 0}.ir .lnk{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.ir .lnk input{flex:1 1 220px;min-width:0;font-size:14px;padding:8px 12px;color:var(--mut)}
-.inv details{margin-top:14px}.inv summary{cursor:pointer;color:var(--mut)}.b-deschisa{background:#17265e;color:#a9bdff}.b-folosita{background:#0e2d22;color:#6ed092}
-.empty{padding:40px;text-align:center;color:var(--mut)}.err{color:var(--rau);margin:10px 0}.err:empty{margin:0}.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--fg);color:#0b1020;padding:10px 18px;border-radius:99px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none}.toast.on{opacity:1}
-@media (max-width:900px){.kpis{grid-template-columns:repeat(3,1fr)}.inv form{grid-template-columns:1fr 1fr}.meta{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:520px){main{padding:14px 12px 40px}header{padding:10px 14px}header>span{display:none}.kpis{grid-template-columns:repeat(2,1fr)}#q{margin-left:0;width:100%;min-width:0}.acc,.inv{padding:16px}.inv form{grid-template-columns:1fr}}
-</style></head><body>
-<header><div class="brand">__MARCA__</div><span>Dashboard</span><nav><a href="/">Aplicația</a><a href="/iesi">Ieși</a></nav></header>
-<main><div class="kpis" id="k"></div>
-<section class="inv" aria-labelledby="ih"><h2 id="ih">Invită o firmă în beta</h2><p>Cine primește linkul își face contul și intră direct, fără cerere și fără să mai aprobi. Linkul merge o singură dată<span id="iz"></span>.</p>
-<form id="if" novalidate><label>Email (opțional)<input id="ie" type="email" maxlength="254" autocomplete="off" placeholder="nume@firma.ro"></label>
-<label>Firma (opțional)<input id="in" maxlength="120" autocomplete="off"></label><label>Pachet<select id="ip"></select></label>
-<label>Acces până pe (opțional)<input id="iu" type="date"></label>
-<div class="foot acts"><label id="itl" hidden><input type="checkbox" id="it"> Trimite-i și pe email</label><button class="pri" id="ib">Creează invitația</button></div></form>
-<div class="err" id="ix" role="alert"></div><div id="io"></div></section>
-<div class="bar"><div class="tabs" id="tabs"></div><input id="q" type="search" placeholder="Caută firmă, nume, email" aria-label="Caută"></div>
-<div class="err" id="err" role="alert"></div><div class="list" id="list"><div class="empty">Se încarcă…</div></div></main>
-<div class="toast" id="toast" role="status"></div>
-<script>
-const $=i=>document.getElementById(i),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let S={rows:[],plans:{},states:{},today:'',f:'toate',q:''};
-const TABS=[['toate','Toate'],['asteapta','Așteaptă'],['beta','Beta'],['platit','Plătite'],['curand','Expiră în 7 zile'],['expirat','Expirate'],['suspendat','Suspendate']];
-const day=s=>s?s.split('-').reverse().join('.'):'—',ts=t=>t?new Date(t*1000).toLocaleDateString('ro-RO',{day:'2-digit',month:'2-digit',year:'numeric'}):'—';
-const plus=(n,unit)=>{const d=new Date(S.today+'T12:00:00');unit==='m'?d.setMonth(d.getMonth()+n):d.setDate(d.getDate()+n);d.setDate(d.getDate()-(unit==='m'?1:0));return d.toISOString().slice(0,10)};
-const soon=r=>r.ok&&r.until&&r.until<=plus(7,'d');
-function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('on'),2200)}
-async function load(){try{const r=await fetch('/api/dashboard/conturi',{headers:{'X-Cadru':'1'},cache:'no-store'});if(r.status===401||r.status===404){location.href='/intra';return}
-const j=await r.json();Object.assign(S,j);$('err').textContent='';
-$('ip').innerHTML=Object.entries(S.plans).map(([k,v])=>`<option value="${k}" ${k==='echipa'?'selected':''}>${esc(v[0])}</option>`).join('');
-$('iu').min=S.today;$('itl').hidden=!S.mail;$('iz').textContent=` și e valabil ${S.inviteDays} zile`;invites();render()}catch(e){$('err').textContent='Nu am putut încărca lista. Reîncarcă pagina.'}}
-function render(){const R=S.rows,cnt=f=>R.filter(f).length,mrr=R.filter(r=>r.state==='platit').reduce((a,r)=>a+(S.plans[r.plan]?.[1]||0),0);
-$('k').innerHTML=[['Conturi',R.length],['Așteaptă',cnt(r=>r.state==='asteapta')],['Beta',cnt(r=>r.state==='beta')],['Plătite',cnt(r=>r.state==='platit')],['Expiră în 7 zile',cnt(soon)],['Venit lunar',mrr+' €']]
-.map(([a,b])=>`<div class="kpi"><small>${a}</small><b>${b}</b></div>`).join('');
-$('tabs').innerHTML=TABS.map(([k,l])=>`<button data-f="${k}" aria-pressed="${S.f===k}">${l}</button>`).join('');
-const q=S.q.trim().toLowerCase();let rows=R.filter(r=>S.f==='toate'||(S.f==='curand'?soon(r):r.state===S.f));
-if(q)rows=rows.filter(r=>[r.name,r.slug,r.owner,r.email,r.phone].join(' ').toLowerCase().includes(q));
-$('list').innerHTML=rows.length?rows.map(card).join(''):'<div class="empty">Niciun cont aici.</div>'}
-function card(r){const i=r.info||{},pl=S.plans[r.plan]||['—',0],tools=(i.unelte||[]).join(', ');
-const until=r.until?(r.state==='beta'?'Beta până pe ':r.state==='expirat'?'A expirat pe ':'Plătit până pe ')+day(r.until):(r.status==='beta'?'Beta fără termen':'');
-return `<article class="acc" data-id="${esc(r.id)}"><div class="top"><h2>${esc(r.name)}</h2><span class="slug">${esc(r.slug)}</span>
-<span class="badge b-${r.state}">${esc(S.states[r.state]||r.state)}</span>${soon(r)?'<span class="badge b-asteapta">Expiră curând</span>':''}</div>
-<div class="meta"><div><small>Pachet</small>${esc(pl[0])} · ${pl[1]} €/lună</div><div><small>Vrea să înceapă</small>${i.invitat?'Invitat de tine în beta':i.mod==='platit'?'Cu abonament plătit':i.mod==='beta'?'În beta, gratuit':'—'}</div>
-<div><small>Acces</small>${esc(until||'—')}</div><div><small>Înscris</small>${ts(r.created)}</div>
-<div><small>Contact</small>${esc(r.owner||'—')}</div><div><small>Email</small>${r.email?`<a href="mailto:${esc(r.email)}">${esc(r.email)}</a>`:'—'}</div>
-<div><small>Telefon</small>${i.telefon?`<a href="tel:${esc(i.telefon)}">${esc(i.telefon)}</a>`:'—'}</div><div><small>Ultima activitate</small>${ts(r.last)}</div></div>
-${i.domeniu||i.oameni||tools||i.problema?`<div class="more">${[i.domeniu,i.oameni&&('Oameni: '+i.oameni),tools&&('Lucrează cu: '+tools)].filter(Boolean).map(esc).join(' · ')}${i.problema?`<br>„${esc(i.problema)}”`:''}</div>`:''}
-<div class="acts">${r.status==='beta'&&!r.until&&r.state==='beta'?'':`<div class="grp"><button class="ok" data-a="beta">Dă acces beta</button></div>`}
-<div class="grp"><label for="u-${esc(r.id)}" style="font-size:13px">Plătit până pe</label><input type="date" id="u-${esc(r.id)}" value="${r.status==='platit'&&r.until?r.until:plus(1,'m')}">
-<button class="pri" data-a="platit">Marchează plătit</button><button data-a="luna">+1 lună</button><button data-a="an">+12 luni</button></div>
-<div class="grp"><select data-a="plan" aria-label="Pachet">${Object.entries(S.plans).map(([k,v])=>`<option value="${k}" ${k===r.plan?'selected':''}>${esc(v[0])}</option>`).join('')}</select>
-${r.status==='suspendat'?'':'<button class="warn" data-a="suspenda">Suspendă</button>'}</div>
-<div class="note"><input value="${esc(r.note)}" maxlength="2000" placeholder="Notă (doar pentru tine)" aria-label="Notă"><button data-a="nota">Salvează nota</button></div></div></article>`}
-const IST={deschisa:'Deschisă',folosita:'Folosită',anulata:'Anulată',expirata:'Expirată'};
-function invite(v){const open=v.state==='deschisa';
-const d=[S.plans[v.plan]?.[0],v.until?'acces până pe '+day(v.until):'acces fără termen','creată pe '+ts(v.created),open&&'link valabil până pe '+ts(v.exp),v.sent&&'trimisă pe email pe '+ts(v.sent),v.cont&&'cont: '+v.cont].filter(Boolean);
-return `<div class="ir" data-id="${esc(v.id)}"><div class="top"><b>${esc(v.firma||v.email||'Oricine are linkul')}</b>${v.firma&&v.email?`<span class="slug">${esc(v.email)}</span>`:''}<span class="badge b-${v.state}">${IST[v.state]}</span></div>
-<div class="more">${d.map(esc).join(' · ')}</div>${open?`<div class="lnk acts"><input readonly value="${esc(v.link)}" aria-label="Linkul invitației"><button class="pri" data-i="copiaza">Copiază linkul</button>
-${S.mail&&v.email?`<button data-i="trimite">${v.sent?'Trimite din nou':'Trimite pe email'}</button>`:''}<button class="warn" data-i="anuleaza">Anulează</button></div>`:''}</div>`}
-function invites(){const L=S.invites||[],o=L.filter(v=>v.state==='deschisa'),x=L.filter(v=>v.state!=='deschisa'),was=$('io').querySelector('details')?.open;
-$('io').innerHTML=o.map(invite).join('')+(x.length?`<details ${was?'open':''}><summary>Invitații încheiate (${x.length})</summary>${x.map(invite).join('')}</details>`:'')}
-async function inv(body,msg){$('ix').textContent='';try{const r=await fetch('/api/dashboard/invitatie',{method:'POST',headers:{'Content-Type':'application/json','X-Cadru':'1'},body:JSON.stringify(body)});
-const j=await r.json().catch(()=>({}));if(!r.ok){$('ix').textContent=j.error||'Nu a mers.';return false}S.invites=j.invites;invites();$('ix').textContent=j.warn||'';if(!j.warn)toast(msg);return true}catch(e){$('ix').textContent='Nu există conexiune. Încearcă din nou.';return false}}
-$('if').addEventListener('submit',async ev=>{ev.preventDefault();const b=$('ib'),send=S.mail&&$('it').checked;b.disabled=true;
-if(await inv({action:'creeaza',email:$('ie').value,firma:$('in').value,plan:$('ip').value,until:$('iu').value,trimite:send},send?'Invitație trimisă':'Invitație creată')){$('ie').value=$('in').value=$('iu').value='';$('it').checked=false}b.disabled=false});
-$('io').addEventListener('click',async ev=>{const b=ev.target.closest('button[data-i]');if(!b)return;const w=b.closest('.ir'),id=w.dataset.id,f=w.querySelector('input');
-if(b.dataset.i==='copiaza'){try{await navigator.clipboard.writeText(f.value);toast('Link copiat')}catch(e){f.focus();f.select();toast('Linkul e selectat: copiază-l')}return}
-if(b.dataset.i==='anuleaza'&&!confirm('Anulezi invitația? Linkul nu va mai merge.'))return;
-b.disabled=true;await inv({action:b.dataset.i,id},b.dataset.i==='trimite'?'Invitație trimisă':'Invitație anulată');b.disabled=false});
-async function act(id,body,msg){try{const r=await fetch('/api/dashboard/cont',{method:'POST',headers:{'Content-Type':'application/json','X-Cadru':'1'},body:JSON.stringify(Object.assign({id},body))});
-const j=await r.json().catch(()=>({}));if(!r.ok){toast(j.error||'Nu a mers.');return}const i=S.rows.findIndex(x=>x.id===id);if(i>=0)S.rows[i]=j.row;render();toast(msg)}catch(e){toast('Nu există conexiune.')}}
-document.addEventListener('click',ev=>{const t=ev.target.closest('[data-f]');if(t){S.f=t.dataset.f;render();return}
-const b=ev.target.closest('button[data-a]');if(!b)return;const a=b.closest('.acc'),id=a.dataset.id,r=S.rows.find(x=>x.id===id),inp=a.querySelector('input[type=date]');
-const base=r.status==='platit'&&r.until&&r.until>=S.today?r.until:S.today,ext=(n)=>{const d=new Date(base+'T12:00:00');d.setMonth(d.getMonth()+n);if(base===S.today)d.setDate(d.getDate()-1);return d.toISOString().slice(0,10)};
-switch(b.dataset.a){case'beta':act(id,{action:'beta'},'Acces beta acordat');break;
-case'platit':if(!inp.value){toast('Alege data');return}act(id,{action:'platit',until:inp.value},'Marcat plătit până pe '+day(inp.value));break;
-case'luna':act(id,{action:'platit',until:ext(1)},'Prelungit cu o lună');break;case'an':act(id,{action:'platit',until:ext(12)},'Prelungit cu 12 luni');break;
-case'suspenda':if(confirm(`Suspenzi accesul pentru ${r.name}? Datele rămân, dar firma nu mai intră în aplicație, portal și rezervări.`))act(id,{action:'suspenda'},'Acces suspendat');break;
-case'nota':act(id,{action:'nota',note:a.querySelector('.note input').value},'Notă salvată');break}});
-document.addEventListener('change',ev=>{const s=ev.target.closest('select[data-a=plan]');if(s)act(s.closest('.acc').dataset.id,{action:'plan',plan:s.value},'Pachet schimbat')});
-$('q').addEventListener('input',()=>{S.q=$('q').value;render()});load();
-</script></body></html>""".replace("__TEMA__", TEMA_CSS).replace("__MARCA__", MARCA)
+with open(os.path.join(HERE, "dashboard.html"), encoding="utf-8") as _f:
+    PLATFORM_PAGE = _f.read().replace("__TEMA__", TEMA_CSS).replace("__MARCA__", MARCA).encode()
 
 
 # ================================================================ HTTP
@@ -1489,11 +1802,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.not_found()
             if path == "/platforma":
                 return self.redirect("/dashboard")
-            return self.send_html(PLATFORM_PAGE)
-        if path == "/api/dashboard/conturi":
+            return self.send_html(PLATFORM_PAGE, [("Content-Security-Policy", page_csp(PLATFORM_PAGE))])
+        if path == "/email/stop":
+            return self.lead_off((urllib.parse.parse_qs(self.path.partition("?")[2]).get("k") or [""])[0], False)
+        if path in self.PLAT_GET:
             if not self.platform_admin():
                 return
-            return self.platform_list()
+            return getattr(self, self.PLAT_GET[path])()
         if path in ("/", "/Allboard.html"):
             a = self.admin()
             if not a:
@@ -1526,16 +1841,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.setup_firm()
         if path == "/api/inregistrare":
             return self.signup()
-        if path == "/api/dashboard/cont":
+        if path == "/email/stop":
+            try:
+                raw = self.body(SMALL_BODY).decode("ascii", "ignore")
+            except ValueError:
+                return self.send_json(413, {"error": "Cerere prea mare"})
+            return self.lead_off((urllib.parse.parse_qs(raw).get("k") or [""])[0], True)
+        if path in self.PLAT_POST:
             a = self.platform_admin()
             if not a:
                 return
-            return self.platform_update(a)
-        if path == "/api/dashboard/invitatie":
-            a = self.platform_admin()
-            if not a:
-                return
-            return self.invite_update(a)
+            return getattr(self, self.PLAT_POST[path])(a)
         if path == "/anaf":
             a = self.api_admin()
             if not a:
@@ -1666,14 +1982,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with db.tx() as c:
                 if c.one("SELECT 1 FROM tenants WHERE slug = ?", (slug,)) or c.one("SELECT 1 FROM users WHERE email = ?", (email,)):
                     return self.send_json(409, {"error": "Adresa firmei sau emailul sunt deja folosite. Dacă ai cont, intră în cont."})
-                tid, uid = str(uuid.uuid4()), str(uuid.uuid4())
+                tid, uid, t = str(uuid.uuid4()), str(uuid.uuid4()), now_s()
                 if inv and not invite_claim(c, inv, tid):
                     return self.send_json(410, {"error": "Invitația nu mai e valabilă. Cere-ne una nouă."})
-                c.run("INSERT INTO tenants (id, slug, name, created) VALUES (?, ?, ?, ?)", (tid, slug, firma, now_s()))
+                c.run("INSERT INTO tenants (id, slug, name, created) VALUES (?, ?, ?, ?)", (tid, slug, firma, t))
                 c.run("INSERT INTO users (id, tenant_id, email, name, pw, pw_v, role, created) VALUES (?, ?, ?, ?, ?, 1, 'owner', ?)",
                       (uid, tid, email, nume, h, now_s()))
                 c.run("INSERT INTO accounts (tenant_id, plan, status, until, info, note, created, updated) VALUES (?, ?, ?, ?, ?, '', ?, ?)",
                       (tid, plan, "beta" if inv else "asteapta", inv["until"] if inv else "", json.dumps(info, ensure_ascii=False), now_s(), now_s()))
+                lead_joined(c, email, tid)
+                if inv:
+                    billing_set(c, tid, activated=t)
                 tok = sess_new(c, "admin", tid, uid, 1)
                 audit(c, tid, email, "inscriere", ip)
                 if inv:
@@ -1686,32 +2005,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self.send_json(200, {"ok": True}, [self.set_cookie("ab_a", tok, SESSION_DAYS * 86400)])
 
     # ---------- panoul platformei: toate firmele, pachetul, accesul
-    def platform_rows(self, c, tid=None):
-        q = ("SELECT t.id, t.slug, t.name, t.created, a.plan, a.status, a.until, a.info, a.note, "
-             "(SELECT u.name FROM users u WHERE u.tenant_id = t.id ORDER BY u.created LIMIT 1), "
-             "(SELECT u.email FROM users u WHERE u.tenant_id = t.id ORDER BY u.created LIMIT 1), "
-             "(SELECT MAX(ts) FROM audit WHERE tenant_id = t.id AND action IN ('login', 'inscriere', 'import-date', 'configurare')), "
-             "(SELECT MAX(updated) FROM docs WHERE tenant_id = t.id) "
-             "FROM tenants t LEFT JOIN accounts a ON a.tenant_id = t.id")
-        rows = c.all(q + (" WHERE t.id = ?" if tid else " ORDER BY t.created DESC"), (tid,) if tid else ())
-        out = []
-        for r in rows:
-            ok, state = access_state(r[5] or "asteapta", r[6] or "")
-            try:
-                info = json.loads(r[7] or "{}")
-            except Exception:
-                info = {}
-            info.pop("ip", None)
-            out.append({"id": r[0], "slug": r[1], "name": r[2], "created": r[3], "plan": r[4] or "echipa", "status": r[5] or "asteapta",
-                        "until": r[6] or "", "info": info, "note": r[8] or "", "owner": r[9] or "", "email": r[10] or "",
-                        "last": max(r[11] or 0, r[12] or 0) or None, "ok": ok, "state": state})
-        return out
-
     def platform_list(self):
         with db.tx() as c:
-            rows, inv = self.platform_rows(c), self.invite_rows(c)
+            rows, inv = firm_rows(c), self.invite_rows(c)
+            new, rates = c.one("SELECT COUNT(*) FROM plat_leads WHERE state = 'nou'")[0], last_rates(c)
         return self.send_json(200, {"rows": rows, "plans": PLANS, "states": STATES, "today": today_ro().isoformat(),
-                                    "invites": inv, "mail": MAIL_SENDS, "inviteDays": INVITE_DAYS})
+                                    "invites": inv, "mail": MAIL_SENDS, "inviteDays": INVITE_DAYS, "newLeads": int(new), "rates": rates,
+                                    "methods": {k: v for k, v in pr.METHODS.items() if k != "stripe"}, "currencies": pr.CURRENCIES})
 
     # ---------- invitațiile: acces beta dat din panou, fără cerere
     def invite_rows(self, c):
@@ -1732,7 +2032,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             req = self.json_body()
             g = lambda k, n: str(req.get(k) or "").strip()[:n]
             action, iid = g("action", 20), g("id", 60)
-            email, firma, plan, until = g("email", 254).lower(), g("firma", 120), g("plan", 20), g("until", 10)
+            email, firma, plan, until, lead = g("email", 254).lower(), g("firma", 120), g("plan", 20), g("until", 10), g("lead", 60)
         except Exception:
             return self.send_json(400, {"error": "Cerere invalidă"})
         send = action == "trimite" or (action == "creeaza" and req.get("trimite") is True)
@@ -1756,6 +2056,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 iid = str(uuid.uuid4())
                 c.run("INSERT INTO invites (id, token, email, firma, plan, until, created, exp) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                       (iid, secrets.token_urlsafe(32), email, firma, plan, until, now_s(), now_s() + INVITE_DAYS * 86400))
+                if lead:
+                    c.run("UPDATE plat_leads SET state = 'invitat', updated = ? WHERE id = ? AND state <> 'cont'", (now_s(), lead))
             elif action not in ("trimite", "anuleaza"):
                 return self.send_json(400, {"error": "Acțiune necunoscută."})
             r = c.one(f"SELECT {INVITE_COLS} FROM invites WHERE id = ?", (iid,))
@@ -1821,23 +2123,282 @@ class Handler(http.server.BaseHTTPRequestHandler):
             sets = {"plan": req["plan"]}
         elif action == "nota":
             sets = {"note": str(req.get("note") or "")[:2000]}
+        elif action == "pret":  # prețul lunar al firmei; gol = cel din pachet
+            cents = pr.money(req.get("price")) if str(req.get("price") or "").strip() else -1
+            if cents is None:
+                return self.send_json(400, {"error": "Prețul nu e corect."})
         else:
             return self.send_json(400, {"error": "Acțiune necunoscută."})
         with db.tx() as c:
-            if not c.one("SELECT 1 FROM tenants WHERE id = ?", (tid,)):
+            if not firm_exists(c, tid):
                 return self.send_json(404, {"error": "Contul nu există."})
-            c.run("INSERT INTO accounts (tenant_id, plan, status, until, info, note, created, updated) VALUES (?, 'echipa', 'asteapta', '', '{}', '', ?, ?) "
-                  "ON CONFLICT (tenant_id) DO NOTHING", (tid, now_s(), now_s()))
-            had = meta_allowed(account_get(c, tid))
-            c.run("UPDATE accounts SET " + ", ".join(f"{k} = ?" for k in sets) + ", updated = ? WHERE tenant_id = ?",
-                  tuple(sets.values()) + (now_s(), tid))
+            if action == "pret":
+                billing_set(c, tid, price=cents)
+            else:
+                account_set(c, tid, sets)
             audit(c, tid, a["email"], "platforma:" + action + (":" + sets["until"] if sets.get("until") else ""), self.ip())
-            if META_ON and not had and meta_allowed(account_get(c, tid)):
-                meta_resume(c, tid)
-            row = self.platform_rows(c, tid)[0]
+            row = firm_rows(c, tid)[0]
         if META_ON:
             _meta_wake.set()
         return self.send_json(200, {"ok": True, "row": row})
+
+    # ---------- panoul platformei: lead-urile Allboard, emailurile automate, banii. Rutele cer platform_admin()
+    PLAT_GET = {"/api/dashboard/conturi": "platform_list", "/api/dashboard/leaduri": "plat_leads_get", "/api/dashboard/emailuri": "plat_mail_get",
+                "/api/dashboard/financiar": "plat_money_get", "/api/dashboard/plati.csv": "plat_csv"}
+    PLAT_POST = {"/api/dashboard/cont": "platform_update", "/api/dashboard/invitatie": "invite_update", "/api/dashboard/lead": "plat_lead_act",
+                 "/api/dashboard/meta": "plat_meta", "/api/dashboard/email": "plat_mail_act", "/api/dashboard/plata": "plat_pay", "/api/dashboard/cheltuiala": "plat_expense"}
+
+    def plat_req(self):
+        """Corpul cererii, ca dicționar, sau None (răspunsul a plecat deja)."""
+        try:
+            req = self.json_body(16384)
+            if isinstance(req, dict):
+                return req
+        except Exception:
+            pass
+        self.send_json(400, {"error": "Cerere invalidă"})
+        return None
+
+    def plat_meta(self, a):
+        return self.meta_firm(a, PLATFORM)
+
+    def plat_leads_get(self, **extra):
+        with db.tx() as c:
+            names, rows = dict(c.all("SELECT id, name FROM tenants")), plat_leads(c)
+            sent = {}
+            for ref, rule, at in c.all("SELECT ref, rule, at FROM plat_mail WHERE state = 'trimis' ORDER BY at"):
+                if rule in pr.MAILS and pr.MAILS[rule]["who"] == pr.FOR_LEAD:
+                    sent.setdefault(ref, []).append({"name": pr.MAILS[rule]["name"], "at": at})
+            meta = meta_view(c, PLATFORM) if META_ON else {"pages": [], "pick": []}
+        for x in rows:
+            x.pop("token"), x.pop("got_at")
+            x["cont"], x["mails"], x["off"] = names.get(x.pop("tenant_id"), ""), sent.get(x["id"], []), bool(x.pop("mail_off"))
+        return self.send_json(200, {"leads": rows, "leadStates": LEAD_STATES, "metaOn": META_ON, **meta, **extra})
+
+    def plat_lead_act(self, a):
+        req = self.plat_req()
+        if req is None:
+            return
+        lid, action = str(req.get("id") or "")[:60], str(req.get("action") or "")
+        if action == "stare" and req.get("state") in LEAD_STATES:
+            sets = {"state": req["state"]}
+        elif action == "nota":
+            sets = {"note": str(req.get("note") or "")[:2000]}
+        elif action == "sterge":
+            sets = None
+        else:
+            return self.send_json(400, {"error": "Acțiune necunoscută."})
+        with db.tx() as c:
+            ok = plat_lead_drop(c, lid) if sets is None else \
+                c.run("UPDATE plat_leads SET " + ", ".join(f"{k} = ?" for k in sets) + ", updated = ? WHERE id = ?", (*sets.values(), now_s(), lid)).rowcount == 1
+            if ok and action != "nota":
+                audit(c, "", a["email"], f"lead:{action}:{lid}", self.ip())
+        return self.plat_leads_get(ok=True) if ok else self.send_json(404, {"error": "Lead-ul nu mai există. Reîncarcă pagina."})
+
+    def lead_off(self, key, do):
+        """„Nu mai vreau emailuri”, din emailurile către lead-uri. Ca la mail_off: linkul întreabă, butonul oprește."""
+        with db.tx() as c:
+            x = c.one("SELECT id FROM plat_leads WHERE token = ?", (key,)) if re.fullmatch(r"[\w-]{20,80}", key, re.ASCII) else None
+            if x and do:
+                c.run("UPDATE plat_leads SET mail_off = 1, updated = ? WHERE id = ?", (now_s(), x[0]))
+        if not x:
+            body = "<h1>Linkul nu mai e valabil</h1><p>Nu îți mai trimitem emailuri automate la această adresă.</p>"
+        elif do:
+            body = "<h1>Gata, nu mai primești emailuri</h1><p>Dacă vrei să vezi Allboard mai târziu, ne găsești pe allboard.ro.</p>"
+        else:
+            body = ('<h1>Oprești emailurile?</h1><p>Nu îți mai scriem despre Allboard.</p>'
+                    f'<form method="post" action="/email/stop"><input type="hidden" name="k" value="{key}"><button>Oprește emailurile</button></form>')
+        return self.send_html(MAIL_PAGE.replace("__CSS__", FORM_CSS).replace("__BODY__", body), [("Content-Security-Policy", ASK_CSP)])
+
+    # ---------- emailurile automate
+    def plat_mail_get(self, **extra):
+        with db.tx() as c:
+            cfg, _ = plat_cfg(c)
+            counts = dict(c.all("SELECT rule, COUNT(*) FROM plat_mail WHERE state = 'trimis' AND at > ? GROUP BY rule", (now_s() - 30 * 86400,)))
+            today = plat_sent_today(c)
+            names = dict(c.all("SELECT id, name FROM tenants"))
+            names.update({r[0]: r[1] or r[2] or r[3] for r in c.all("SELECT id, name, company, email FROM plat_leads")})
+            log = [{"rule": r[0], "who": names.get(r[1], ""), "addr": r[2], "state": r[3], "at": r[4]} for r in
+                   c.all("SELECT rule, ref, addr, state, at FROM plat_mail ORDER BY at DESC LIMIT 60")]
+        rules = []
+        for k, m in pr.MAILS.items():
+            r, (subject, text) = cfg["rules"].get(k) or {}, plat_text(cfg, k)
+            rules.append({"key": k, "who": m["who"], "name": m["name"], "when": m["when"], "vars": m["vars"], "button": m["button"], "subject": subject, "text": text,
+                          "on": bool(r.get("on")), "since": r.get("since") or 0, "own": bool(r.get("subject") or r.get("text")), "sent": int(counts.get(k, 0))})
+        return self.send_json(200, {"rules": rules, "to": plat_to(cfg), "mailOn": PLAT_MAIL, "today": today, "cap": PLAT_PER_DAY, "log": log, **extra})
+
+    def plat_mail_act(self, a):
+        req = self.plat_req()
+        if req is None:
+            return
+        g = lambda k, n: str(req.get(k) or "").replace("\r\n", "\n").strip()[:n]
+        action, rule, subject, text, to = g("action", 20), g("rule", 30), g("subject", 1000), g("text", 10000), g("to", 254).lower()
+        known = rule in pr.MAILS
+        mine = known and pr.MAILS[rule]["who"] == pr.FOR_ME
+        if action == "catre":
+            if not cm.EMAIL_RE.fullmatch(to):
+                return self.send_json(400, {"error": "Emailul nu pare corect."})
+        elif action not in ("porneste", "opreste", "salveaza", "standard", "previzualizare", "proba") or not known or (mine and action not in ("porneste", "opreste")):
+            return self.send_json(400, {"error": "Acțiune necunoscută."})
+        if action in ("porneste", "proba") and not PLAT_MAIL:
+            return self.send_json(400, {"error": "Emailurile nu sunt pornite pe server."})
+        if action in ("salveaza", "previzualizare", "proba"):
+            bad = pr.check_text(rule, subject, text)
+            if bad:
+                return self.send_json(400, {"error": bad})
+        if action in ("previzualizare", "proba"):  # cu date inventate, ca să se vadă cum arată
+            base = PUBLIC_URL or self.origin()
+            lead = pr.MAILS[rule]["who"] == pr.FOR_LEAD
+            msg = pr.compose(rule, subject, text, "Ana Exemplu", {"firma": "Studio Exemplu", "pachet": "Echipă", "data": pr.ro_date((today_ro() + dt.timedelta(days=7)).isoformat())},
+                             base + ("/inregistrare?mod=beta" if lead else "/"), base + "/email/stop" if lead else "", SITE_URL + "/confidentialitate/" if lead else "")
+            if action == "previzualizare":
+                return self.send_json(200, {"subject": msg["subject"], "text": msg["text"]})
+            with db.tx() as c:
+                to = plat_to(plat_cfg(c)[0])
+            if rate_hit("mail:probe", 10, 86400):
+                return self.send_json(429, {"error": "Ai trimis deja 10 probe azi. Mai încearcă mâine."})
+            try:
+                cm.send(MAIL_URL, MAIL_KEY, dict(msg, subject="Probă: " + msg["subject"], to=to, name="Allboard", replyTo="", id=secrets.token_hex(16)))
+            except Exception as e:
+                print("Probă netrimisă:", type(e).__name__, str(e)[:160] if isinstance(e, cm.MailError) else "", flush=True)
+                return self.send_json(502, {"error": "Emailul nu a plecat. " + ("Limita Gmail pe azi e atinsă." if getattr(e, "quota", False) else "Încearcă din nou peste câteva minute.")})
+            return self.send_json(200, {"ok": True, "to": to})
+
+        def commit():
+            with db.tx() as c:
+                plat_tenant(c)
+                cfg, ver = plat_cfg(c)
+                r = dict(cfg["rules"].get(rule) or {}) if known else {}
+                if action == "catre":
+                    cfg["to"] = to
+                elif action == "porneste":
+                    if not r.get("on"):
+                        r.update(on=True, since=now_s())
+                elif action == "opreste":
+                    r["on"] = False
+                elif action == "salveaza":  # textul standard nu se ține minte, ca o îmbunătățire viitoare să ajungă și aici
+                    m = pr.MAILS[rule]
+                    r.update(subject="" if subject == m["subject"] else subject, text="" if text == m["text"] else text)
+                else:
+                    r.update(subject="", text="")
+                if known:
+                    cfg["rules"][rule] = r
+                doc_put(c, PLATFORM, "emailuri", cfg, ver)
+                audit(c, "", a["email"], f"email:{action}:{rule}", self.ip())
+        with_retry(commit)
+        return self.plat_mail_get(ok=True)
+
+    # ---------- financiar
+    def plat_money_get(self, **extra):
+        today = today_ro()
+        with db.tx() as c:
+            firms, pays, exps = firm_rows(c), payment_rows(c), expense_rows(c)
+            leads, rates = [day_ro(r[0]) for r in c.all("SELECT at FROM plat_leads")], last_rates(c)
+        return self.send_json(200, {"fin": pr.finance(firms, pays, exps, leads, today), "payments": pays, "expenses": exps, "rates": rates, "kinds": pr.EXPENSE_KINDS,
+                                    "methodNames": pr.METHODS, "today": today.isoformat(), **extra})
+
+    def plat_csv(self):
+        with db.tx() as c:
+            rows = payment_rows(c)
+        return self.send_bytes(200, pr.payments_csv(rows).encode("utf-8"), "text/csv; charset=utf-8",
+                               [("Content-Disposition", f'attachment; filename="plati-allboard-{today_ro().isoformat()}.csv"')])
+
+    def plat_sum(self, req):
+        """(suma, moneda, curs, euro) din cerere sau None, cu răspunsul deja trimis."""
+        amount, cur = pr.money(req.get("amount")), str(req.get("currency") or "EUR")
+        if amount is None or cur not in pr.CURRENCIES:
+            self.send_json(400, {"error": "Suma nu e corectă."})
+            return None
+        rate = 10000 if cur == "EUR" else pr.rate(req.get("rate"))
+        if not rate:
+            self.send_json(400, {"error": f"Scrie cursul: câți {'lei' if cur == 'RON' else 'dolari'} la un euro."})
+            return None
+        return {"amount": amount, "currency": cur, "rate": rate, "eur": pr.to_eur(amount, cur, rate)}
+
+    def plat_pay(self, a):
+        req = self.plat_req()
+        if req is None:
+            return
+        g = lambda k, n: str(req.get(k) or "").strip()[:n]
+        action, pid, tid = g("action", 20), g("id", 60), g("firm", 60)
+        if action == "anuleaza":
+            with db.tx() as c:
+                if c.run("UPDATE payments SET status = 'anulat', updated = ? WHERE id = ? AND status = 'platit'", (now_s(), pid)).rowcount != 1:
+                    return self.send_json(404, {"error": "Plata nu există sau e deja anulată."})
+                audit(c, "", a["email"], "plata:anuleaza:" + pid, self.ip())
+            return self.plat_money_get(ok=True)
+        if action not in ("adauga", "modifica"):
+            return self.send_json(400, {"error": "Acțiune necunoscută."})
+        p = {"day": g("day", 10), "from": g("from", 10), "to": g("to", 10), "method": g("method", 20) or "transfer", "invoice": g("invoice", 60), "note": g("note", 500)}
+        if not all(valid_day(p[k]) for k in ("day", "from", "to")):
+            return self.send_json(400, {"error": "Completează data plății și perioada."})
+        if p["day"] > today_ro().isoformat():
+            return self.send_json(400, {"error": "Data plății e în viitor."})
+        if p["to"] < p["from"] or (dt.date.fromisoformat(p["to"]) - dt.date.fromisoformat(p["from"])).days > 1100:
+            return self.send_json(400, {"error": "Perioada plătită nu e corectă."})
+        if p["method"] not in pr.METHODS:
+            return self.send_json(400, {"error": "Alege cum s-a plătit."})
+        money = self.plat_sum(req)
+        if not money:
+            return
+        p.update(money)
+        with db.tx() as c:
+            if action == "adauga":
+                if not firm_exists(c, tid):
+                    return self.send_json(404, {"error": "Contul nu există."})
+                if c.one("SELECT 1 FROM payments WHERE tenant_id = ? AND p_from = ? AND p_to = ? AND status = 'platit'", (tid, p["from"], p["to"])):
+                    return self.send_json(409, {"error": "Ai notat deja o plată pentru aceeași perioadă. O poți modifica din Financiar."})
+                pid = payment_add(c, tid, p)
+                row = firm_rows(c, tid)[0]
+            else:
+                r = c.one("SELECT tenant_id FROM payments WHERE id = ? AND status = 'platit'", (pid,))
+                if not r:
+                    return self.send_json(404, {"error": "Plata nu există sau e anulată."})
+                tid = r[0]
+                c.run("UPDATE payments SET day = ?, amount = ?, currency = ?, rate = ?, eur = ?, p_from = ?, p_to = ?, method = ?, invoice = ?, note = ?, updated = ? WHERE id = ?",
+                      (p["day"], p["amount"], p["currency"], p["rate"], p["eur"], p["from"], p["to"], p["method"], p["invoice"], p["note"], now_s(), pid))
+            audit(c, tid, a["email"], f"plata:{action}:{pid}", self.ip())
+        if action == "modifica":
+            return self.plat_money_get(ok=True)
+        if META_ON:
+            _meta_wake.set()
+        return self.send_json(200, {"ok": True, "row": row})
+
+    def plat_expense(self, a):
+        req = self.plat_req()
+        if req is None:
+            return
+        g = lambda k, n: str(req.get(k) or "").strip()[:n]
+        action, eid, today = g("action", 20), g("id", 60), today_ro().isoformat()
+        if action in ("sterge", "opreste"):
+            with db.tx() as c:
+                cur = c.run("DELETE FROM expenses WHERE id = ?", (eid,)) if action == "sterge" else \
+                    c.run("UPDATE expenses SET stop = ?, updated = ? WHERE id = ? AND monthly = 1 AND stop = ''", (today, now_s(), eid))
+                if cur.rowcount != 1:
+                    return self.send_json(404, {"error": "Cheltuiala nu mai există. Reîncarcă pagina."})
+                audit(c, "", a["email"], f"cheltuiala:{action}:{eid}", self.ip())
+            return self.plat_money_get(ok=True)
+        if action not in ("adauga", "modifica"):
+            return self.send_json(400, {"error": "Acțiune necunoscută."})
+        day, kind, what, monthly = g("day", 10), g("kind", 20), g("what", 120), 1 if req.get("monthly") is True else 0
+        if not valid_day(day) or day < "2020-01-01" or day > today:
+            return self.send_json(400, {"error": "Data nu e corectă sau e în viitor."})
+        if kind not in pr.EXPENSE_KINDS or not what:
+            return self.send_json(400, {"error": "Scrie ce ai plătit și alege categoria."})
+        m = self.plat_sum(req)
+        if not m:
+            return
+        vals = (day, m["amount"], m["currency"], m["rate"], m["eur"], kind, what, monthly)
+        with db.tx() as c:
+            if action == "adauga":
+                eid = str(uuid.uuid4())
+                c.run("INSERT INTO expenses (day, amount, currency, rate, eur, kind, what, monthly, id, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                      (*vals, eid, now_s(), now_s()))
+            elif c.run("UPDATE expenses SET day = ?, amount = ?, currency = ?, rate = ?, eur = ?, kind = ?, what = ?, monthly = ?, updated = ? WHERE id = ?",
+                       (*vals, now_s(), eid)).rowcount != 1:
+                return self.send_json(404, {"error": "Cheltuiala nu mai există. Reîncarcă pagina."})
+            audit(c, "", a["email"], f"cheltuiala:{action}:{eid}", self.ip())
+        return self.plat_money_get(ok=True)
 
     # ---------- login admin
     def login(self):
@@ -2343,59 +2904,62 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.redirect("/intra")
         with db.tx() as c:
             s = sess_get(c, "meta", q.get("state", ""))
-            if s and s["tid"] == a["tid"] and s["subject"] == a["uid"]:
+            if s and s["tid"] in (a["tid"], PLATFORM) and s["subject"] == a["uid"]:
                 sess_drop(c, q["state"])
             else:
                 s = None
-        if not s or not self.meta_can(a):
+        own = bool(s) and s["tid"] == PLATFORM  # conectarea pornită din /dashboard, pentru pagina Allboard
+        if not s or not (a["platform"] if own else self.meta_can(a)):
             return self.redirect("/?meta=expirat")
+        tid, home = s["tid"], "/dashboard" if own else "/"
         if not q.get("code"):
-            return self.redirect("/?meta=refuzat")
+            return self.redirect(home + "?meta=refuzat")
         try:
             uid, pages = META.login(q["code"][:2000], self.meta_redirect_uri())
         except ml.MetaError as e:
             print("Meta: conectare nereușită, firma", a["tid"], e, flush=True)
-            return self.redirect("/?meta=eroare")
+            return self.redirect(home + "?meta=eroare")
         if not pages:
-            return self.redirect("/?meta=fara-pagini")
+            return self.redirect(home + "?meta=fara-pagini")
         with db.tx() as c:
             c.run("INSERT INTO meta_pick (tenant_id, fb_user, body, exp) VALUES (?, ?, ?, ?) ON CONFLICT (tenant_id) DO UPDATE SET "
                   "fb_user = excluded.fb_user, body = excluded.body, exp = excluded.exp",
-                  (a["tid"], uid, ml.seal(META_KEY, json.dumps(pages), meta_aad(a["tid"], "alege")), now_s() + 3600))
-        return self.redirect("/?meta=alege")
+                  (tid, uid, ml.seal(META_KEY, json.dumps(pages), meta_aad(tid, "alege")), now_s() + 3600))
+        return self.redirect(home + "?meta=alege")
 
-    def meta_reply(self, a, **extra):
+    def meta_reply(self, a, tid=None, **extra):
+        tid = tid or a["tid"]
         with db.tx() as c:
-            st = meta_state(c, a["tid"])
-            mine = {p["id"]: p for p in st["pages"]}
-            pick = []
-            for p in meta_picks(c, a["tid"])[0]:
-                o = meta_page(c, p["id"])
-                pick.append({"id": p["id"], "name": p["name"], "ok": p["ok"], "taken": bool(o and o["token"] and o["tenant_id"] != a["tid"]),
-                             "mine": bool(mine.get(p["id"], {}).get("on"))})
-        return self.send_json(200, dict(st, pick=pick, open=META_OPEN, inclus=self.meta_can(a), contact=CONTACT_EMAIL, **extra))
+            st = meta_view(c, tid)
+        if tid == PLATFORM:
+            return self.send_json(200, dict(st, **extra))
+        return self.send_json(200, dict(st, open=META_OPEN, inclus=self.meta_can(a), contact=CONTACT_EMAIL, **extra))
 
-    def meta_firm(self, a):
-        """Acțiunile din Setări → Facebook și Instagram. Pagina trebuie să fie a firmei logate."""
-        if not self.meta_for(a):
+    def meta_firm(self, a, tid=None):
+        """Acțiunile din Setări → Facebook și Instagram. Pagina trebuie să fie a firmei logate. Cu tid = PLATFORM, aceleași
+        acțiuni pentru pagina Allboard, din /dashboard (ruta cere adminul platformei)."""
+        own = tid == PLATFORM
+        if not META_ON or not (own or self.meta_for(a)):
             return self.not_found()
-        tid = a["tid"]
+        tid = tid or a["tid"]
         try:
             req = self.json_body(65536)
             action, pid = str(req.get("action") or ""), str(req.get("page") or "")
         except Exception:
             return self.send_json(400, {"error": "Cerere invalidă"})
-        if action != "deconecteaza" and not self.meta_can(a):
+        if action != "deconecteaza" and not own and not self.meta_can(a):
             return self.send_json(403, {"error": "Lead-urile din Facebook și Instagram sunt în pachetele Echipă și Agenție."})
         if action == "start":
             with db.tx() as c:
+                if own:
+                    plat_tenant(c)
                 tok = sess_new(c, "meta", tid, a["uid"], "")
                 c.run("UPDATE sessions SET exp = ? WHERE key = ?", (now_s() + 1800, sess_key(tok)))
             return self.send_json(200, {"url": META.login_url(self.meta_redirect_uri(), tok, META_CONFIG)})
         if action == "renunta":
             with db.tx() as c:
                 c.run("DELETE FROM meta_pick WHERE tenant_id = ?", (tid,))
-            return self.meta_reply(a)
+            return self.meta_reply(a, tid)
         if action not in ("conecteaza", "formulare", "alege", "sincronizeaza", "deconecteaza") or not ml.ID_RE.fullmatch(pid):
             return self.send_json(400, {"error": "Cerere invalidă"})
         if rate_hit("meta:" + tid, 60, 600):
@@ -2415,9 +2979,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 with db.tx() as c:
                     if not meta_save_page(c, tid, pid, new["name"], ml.seal(META_KEY, new["token"], meta_aad(tid, pid)), fb_user):
                         return self.send_json(409, {"error": taken})
+                    if own:  # Allboard are o singură pagină; celelalte din listă sunt ale firmelor și nu mai trebuie oferite
+                        c.run("DELETE FROM meta_pick WHERE tenant_id = ?", (tid,))
                     audit(c, tid, a["email"], "meta:conectare:" + pid, self.ip())
                 _meta_wake.set()
-                return self.meta_reply(a)
+                return self.meta_reply(a, tid)
             if not p or p["tenant_id"] != tid:
                 return self.send_json(404, {"error": "Pagina nu e conectată."})
             if action == "deconecteaza":
@@ -2431,7 +2997,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     c.run("DELETE FROM meta_pages WHERE page_id = ? AND tenant_id = ?", (pid, tid))
                     c.run("DELETE FROM meta_pick WHERE tenant_id = ?", (tid,))
                     audit(c, tid, a["email"], "meta:deconectare:" + pid, self.ip())
-                return self.meta_reply(a)
+                return self.meta_reply(a, tid)
             if action == "alege":
                 forms = req.get("forms")
                 if not isinstance(forms, list) or len(forms) > ml.FORMS_MAX or not all(isinstance(x, str) and ml.ID_RE.fullmatch(x) for x in forms):
@@ -2440,11 +3006,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self.send_json(400, {"error": "Alege cel puțin un formular sau deconectează pagina."})
                 with db.tx() as c:
                     c.run("UPDATE meta_pages SET all_forms = ?, forms = ? WHERE page_id = ? AND tenant_id = ?", (1 if req.get("all") is True else 0, json.dumps(forms), pid, tid))
-                return self.meta_reply(a)
+                return self.meta_reply(a, tid)
             if not p["token"]:
                 return self.send_json(409, {"error": META_ERR["token"]})
             if action == "formulare":
-                return self.meta_reply(a, formulare=META.forms(pid, meta_token(p)))
+                return self.meta_reply(a, tid, formulare=META.forms(pid, meta_token(p)))
             days = req.get("days")  # sincronizeaza; cu days, aduce și lead-urile mai vechi
             if days not in (None, 30, 90):
                 return self.send_json(400, {"error": "Cerere invalidă"})
@@ -2452,7 +3018,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with db.tx() as c:  # cele care nu s-au putut citi mai au o șansă
                 c.run("UPDATE meta_jobs SET state = 'nou', due = ?, tries = 0 WHERE tenant_id = ? AND page_id = ? AND state IN ('nou', 'esuat')", (now_s(), tid, pid))
             _meta_wake.set()
-            return self.meta_reply(a, nou=n)
+            return self.meta_reply(a, tid, nou=n)
         except ml.MetaError as e:
             print("Meta:", action, "nereușit, pagina", pid, e, flush=True)
             if e.kind in ("token", "acces") and action != "conecteaza" and p:
@@ -2483,7 +3049,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = (f'<h1>Oprești emailurile?</h1><p>Nu vei mai primi pe email noutățile de la {firm}. În portal le vezi în continuare.</p>'
                     f'<form method="post" action="{base}/c/email"><input type="hidden" name="k" value="{key}"><button>Oprește emailurile</button></form>')
         return self.send_html(MAIL_PAGE.replace("__CSS__", FORM_CSS).replace("__BODY__", body),
-                              [("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; font-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")])
+                              [("Content-Security-Policy", ASK_CSP)])
 
     def book(self, t):
         if core.book_too_many(self.ip(), t["tid"]):
