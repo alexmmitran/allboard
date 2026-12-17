@@ -194,8 +194,10 @@ Utilizatorul nu le vede, dar datele și sesiunile existente depind de ele. Dacă
 - **Lansare, lunile 7–12:** marketing și editor de automatizări.
 - **Pachete:**
   - trei pachete, cu prețul per echipă, nu per utilizator;
-  - pachetul Echipă, 59 €/lună, e standardul;
-  - pachetul Agenție costă 119 €/lună și e singurul cu portalul echipei și portalul clienților (în beta, toate echipele au tot, în afară de lead-urile din Facebook și Instagram: doar Echipă și Agenție).
+  - Start, 15 €/lună, până la 3 oameni;
+  - Echipă, 25 €/lună, până la 10 oameni, e standardul;
+  - Agenție, 40 €/lună, până la 25 de oameni, apoi 2 €/lună de om în plus;
+  - portalul echipei și portalul clienților sunt în toate pachetele, limitate la Start (tabelul complet e în `site/src/preturi/index.html`). În beta, toate echipele au tot, în afară de lead-urile din Facebook și Instagram: doar Echipă și Agenție.
 - **Tipuri de business următoare:**
   - gata: studiouri creative (CAEN 5911, 8230), agenții de marketing (7311), arhitectură (7111), evenimente;
   - apoi curățenie (8121), traduceri (7430).

@@ -697,7 +697,7 @@ def test_browser_accounts(tmp):
                 pg.click("button[data-f=platit]")
                 n = 2 if dark else 1  # la a doua trecere, și firma din prima e plătită
                 check(pg.locator("article.acc").count() == n, "browser conturi: filtrul „Plătite”")
-                check(f"{119 * n} €" in pg.inner_text("#k"), "browser conturi: venitul lunar adună pachetele plătite")
+                check(f"{40 * n} €" in pg.inner_text("#k"), "browser conturi: venitul lunar adună pachetele plătite")
                 ctx.close()
             pgd = b.new_page(viewport={"width": 1280, "height": 860})
             pgd.goto(BASE + "/intra")

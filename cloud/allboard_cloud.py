@@ -90,7 +90,7 @@ _meta_test = _meta_env["TEST_URL"] if re.fullmatch(r"http://127\.0\.0\.1:\d+", _
 META = ml.Graph(_meta_env["APP_ID"], _meta_env["APP_SECRET"], _meta_env["VERSION"] if re.fullmatch(r"v\d+\.\d+", _meta_env["VERSION"]) else ml.VERSION,
                 _meta_test or ml.GRAPH, _meta_test or ml.DIALOG) if META_ON else None
 SITE_URL = (os.environ.get("ALLBOARD_SITE_URL") or "https://allboard.ro").rstrip("/")
-PLANS = {"start": ("Start", 29), "echipa": ("Echipă", 59), "agentie": ("Agenție", 119)}
+PLANS = {"start": ("Start", 15), "echipa": ("Echipă", 25), "agentie": ("Agenție", 40)}
 META_PLANS = ("echipa", "agentie")  # pachetele cu lead-uri din Facebook și Instagram; valabil și în beta
 STATES = {"asteapta": "Așteaptă", "beta": "Beta gratuit", "platit": "Plătit", "expirat": "Expirat", "suspendat": "Suspendat"}
 # adrese pe care nu le poate lua o firmă: se văd în linkuri sau sunt pagini ale aplicației
@@ -994,9 +994,9 @@ SIGNUP_PAGE = """<!doctype html><html lang="ro"><head><meta charset="utf-8"><met
 <form class="card wide" id="f" novalidate><div class="brand">""" + MARCA + """</div><h1 id="h">Creează contul firmei</h1>
 <p id="i">Alegi pachetul și ne spui câteva lucruri despre firmă. Fiecare cont e aprobat personal de noi, după o discuție scurtă; până atunci, aplicația nu se deschide.</p>
 <fieldset id="fp"><legend>Pachetul</legend><div class="plans">
-<label class="plan"><input type="radio" name="pachet" value="start"><b>Start</b><span>29 € / lună · până la 3 oameni</span></label>
-<label class="plan"><input type="radio" name="pachet" value="echipa" checked><b>Echipă</b><span>59 € / lună · până la 10 oameni</span></label>
-<label class="plan"><input type="radio" name="pachet" value="agentie"><b>Agenție</b><span>119 € / lună · peste 10 oameni</span></label>
+<label class="plan"><input type="radio" name="pachet" value="start"><b>Start</b><span>15 € / lună · până la 3 oameni</span></label>
+<label class="plan"><input type="radio" name="pachet" value="echipa" checked><b>Echipă</b><span>25 € / lună · până la 10 oameni</span></label>
+<label class="plan"><input type="radio" name="pachet" value="agentie"><b>Agenție</b><span>40 € / lună · până la 25 de oameni, apoi 2 € de om</span></label>
 </div><div class="hint">Prețuri pe lună, fără TVA. Poți schimba pachetul oricând.</div></fieldset>
 <fieldset id="fm"><legend>Cum vrei să începi</legend><div class="opts">
 <label class="chk"><input type="radio" name="mod" value="beta" checked> În beta, gratuit (locuri limitate)</label>
