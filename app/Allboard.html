@@ -548,6 +548,8 @@ body:has(#boot:not([hidden])),body:has(#portal:not([hidden])){background:radial-
 .cfrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 32px;gap:6px;align-items:center}
 .cfrow .note{grid-column:1/-1;font-family:var(--f-mono)}
 .warnbox{background:var(--warn-soft);color:var(--fg);border-radius:10px;padding:12px 14px;font-size:14px}
+.gm-hint{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:14px}.gm-hint span{flex:1 1 220px;min-width:0}
+.filebox>svg{width:18px;height:18px;flex:none}.filebox .chip{flex:none}.gm-file{width:max-content;cursor:pointer}.field .filebox+.filebox,.field .filebox+.note,.field .filebox+.gm-file{margin-top:6px}
 .logo-slot{min-height:84px;border:1px dashed var(--line-strong);border-radius:10px;display:flex;align-items:center;justify-content:center;padding:12px;background:#FFFFFF}
 .logo-slot.dark{background:#05070F}.logo-slot.dark .muted{color:#AAB4CF}.logo-slot:not(.dark) .muted{color:#4F5B7C}
 .logo-slot img{max-height:60px;max-width:100%;object-fit:contain}
@@ -1569,7 +1571,7 @@ async function api(path,opt={}){
  if(r.status===401&&FS.cloud){location.href='/intra';throw new Error('Sesiunea a expirat')}
  // în cloud, o firmă fără acces activ (așteaptă, expirat, suspendat) vede pagina contului, nu aplicația
  if(r.status===402&&document.documentElement.dataset.cloud){location.href='/';throw new Error('Contul nu e activ')}
- if(!r.ok){const er=new Error((j&&j.error)||`Eroare ${r.status}`);er.status=r.status;throw er}
+ if(!r.ok){const er=new Error((j&&j.error)||`Eroare ${r.status}`);er.status=r.status;er.data=j;throw er}
  return j;
 }
 async function writeFile(path,content){
@@ -1670,7 +1672,7 @@ async function boot(){
  <p id="bootErr" class="small" style="color:var(--rec)"></p></div>`;
 }
 async function serverBoot(info){
- FS.server=true;FS.cloud=!!info.cloud;FS.name=info.folder||'folderul Allboard';FS.person=info.person||'';FS.platform=!!info.platform;FS.meta=!!info.meta;
+ FS.server=true;FS.cloud=!!info.cloud;FS.name=info.folder||'folderul Allboard';FS.person=info.person||'';FS.platform=!!info.platform;FS.meta=!!info.meta;FS.gmail=!!info.gmail;
  try{if(info.hasData===false){const e=new Error('none');e.status=404;throw e}const d=await api('/api/data');if(d.app!=='cadru')throw new Error('Fișierul de date nu e de la Allboard');D=migrate(d);FS.status='saved';FS.lastSaved=Date.now();startApp();return}
  catch(e){if(e.status!==404){$('#boot').innerHTML=`<div class="boot-card"><h1>Nu pot citi datele</h1><p class="muted">${esc(e.message)}</p><p class="muted small">${FS.cloud?'Datele sunt în siguranță. Reîncarcă pagina peste un minut.':`Verifică fișierul cadru-date.json din folderul ${esc(FS.name)}. Copiile zilnice sunt în backup/.`}</p></div>`;return}}
  // în cloud, o firmă nouă intră direct: n-a avut niciodată Allboard pe laptop
@@ -1682,7 +1684,7 @@ async function serverBoot(info){
  <p id="bootErr" class="small" style="color:var(--rec)"></p></div>`;
 }
 function bootError(msg){const e=$('#bootErr');if(e)e.textContent=msg;else toast(msg)}
-function startApp(){$('#boot').hidden=true;$('#app').hidden=false;if(!UI.week)UI.week=weekStart(today());metaReturn();render();if(FS.server&&!UI.bkTimer){UI.bkTimer=setInterval(serverPoll,20000);document.addEventListener('visibilitychange',serverPoll);serverPoll()}}
+function startApp(){$('#boot').hidden=true;$('#app').hidden=false;if(!UI.week)UI.week=weekStart(today());metaReturn();gmReturn();render();if(gmAvail())gmLoad();if(FS.server&&!UI.bkTimer){UI.bkTimer=setInterval(serverPoll,20000);document.addEventListener('visibilitychange',serverPoll);serverPoll()}}
 
 /* ---------- UI state ---------- */
 let D=null;
@@ -2011,14 +2013,14 @@ const MOD_ACTS={deal:['crm'],'new-deal':['crm'],'edit-deal':['crm'],'import-csv'
  project:['proiecte'],'new-project':['proiecte'],'project-from-deal':['proiecte'],'edit-project':['proiecte'],
  event:['calendar'],'new-event':['calendar'],'edit-event':['calendar'],'meet-deal':['calendar'],'event-project':['calendar'],'event-retainer':['calendar'],'bk-confirm':['calendar'],'bk-refuse':['calendar'],'bk-seen':['calendar'],
  'gen-contract':['contracte'],'open-contract':['contracte'],
- 'email-deal':['email'],'confirm-event':['email','calendar'],'send-contract':['email','contracte'],'inv-email':['email','financiar'],'ret-email':['email'],'bk-mail':['email','calendar'],
+ 'email-deal':['email'],'em-msg':['email'],'gm-set':['email'],'confirm-event':['email','calendar'],'send-contract':['email','contracte'],'inv-email':['email','financiar'],'ret-email':['email'],'bk-mail':['email','calendar'],
  'gear-book':['echipamente'],'gear-state':['echipamente'],'gear-state-all':['echipamente'],
  'inv-new':['financiar'],'inv-ret':['financiar'],'inv-edit':['financiar'],'inv-spv':['financiar'],'pay-new':['financiar'],
  'cl-access':['portalc'],'cl-open':['portalc'],'cl-seen':['portalc'],'meta-set':['crm']};
 const retOn=()=>modOn('crm')||modOn('proiecte');
 const actOn=(a,view)=>a==='go'?(!MODULES.some(m=>m[0]===view)||modOn(view)):a==='retainer'?retOn():(MOD_ACTS[a]||[]).every(modOn);
 const SET_TAB_MODS={tplc:['contracte'],tple:['email'],plati:['echipa','financiar'],rezervari:['calendar'],portalc:['portalc'],meta:['crm']};
-const setTabOn=k=>k==='module'?!!FS.cloud:k==='portalc'?clOn():k==='meta'?metaOn():!SET_TAB_MODS[k]||SET_TAB_MODS[k].some(modOn);
+const setTabOn=k=>k==='module'?!!FS.cloud:k==='gmail'?gmAvail()&&modOn('email'):k==='portalc'?clOn():k==='meta'?metaOn():!SET_TAB_MODS[k]||SET_TAB_MODS[k].some(modOn);
 const RULE_MODS={a1:['crm','proiecte'],a2:['crm'],a3:['calendar','email'],a4:['proiecte'],a5:['proiecte','email']};
 const WHEN_MOD={stage:'crm',phase:'proiecte','ev-before':'calendar','ev-after':'calendar'};
 const cruleOn=r=>r.on&&modOn(WHEN_MOD[r.when])&&(r.action!=='email'||modOn('email'));
@@ -2240,7 +2242,7 @@ function vContracte(){
 
 function vEmail(){
  return`
- <header class="page-h"><div><p class="eyebrow">Email · template-uri și istoric</p><h1>Email</h1><p class="sub">Emailurile se deschid gata scrise în Gmail, din contul firmei, iar fiecare apare în istoricul clientului. Template-urile se editează în Setări.</p></div>
+ <header class="page-h"><div><p class="eyebrow">Email · template-uri și istoric</p><h1>Email</h1><p class="sub">${gmOn()?`Emailurile pleacă direct din ${esc(UI.gm.email)}, iar fiecare apare în istoricul clientului.`:'Emailurile se deschid gata scrise în Gmail, din contul firmei, iar fiecare apare în istoricul clientului.'} Template-urile se editează în Setări.</p></div>
  <div class="actions"><button class="btn primary" data-a="email-deal" data-tpl="e1">${ic('plus')}Scrie un email</button></div></header>
  <div class="grid-2">
   <section class="panel"><div class="panel-h"><h2>Template-uri</h2><span class="meta">${D.tplEmails.length}</span></div>
@@ -2295,16 +2297,17 @@ function vEchipa(){
 
 function vSetari(){
  const tab=UI.setTab=setTabOn(UI.setTab)?UI.setTab:'studio';const s=D.studio;
- const tabs=[['studio','Firmă'],['module','Module'],['brand','Brand'],['echipa','Echipă și orașe'],['tplc','Template-uri contracte'],['tple','Template-uri email'],['plati','Plăți colaboratori'],['rezervari','Pagina de rezervări'],['portalc','Portalul clienților'],['meta','Facebook și Instagram'],['auto','Automatizări'],['date','Date și backup']].filter(([k])=>setTabOn(k));
+ const tabs=[['studio','Firmă'],['module','Module'],['brand','Brand'],['echipa','Echipă și orașe'],['tplc','Template-uri contracte'],['tple','Template-uri email'],['gmail','Gmail'],['plati','Plăți colaboratori'],['rezervari','Pagina de rezervări'],['portalc','Portalul clienților'],['meta','Facebook și Instagram'],['auto','Automatizări'],['date','Date și backup']].filter(([k])=>setTabOn(k));
  let body='';
  if(tab==='module')body=modulesPanel();
  if(tab==='portalc')body=clSettings();
  if(tab==='meta')body=metaSettings();
+ if(tab==='gmail')body=gmSettings();
  if(tab==='studio'){
   const F=(k,l,ph,full)=>`<div class="field ${full?'full':''}"><label for="st-${k}">${l}</label><input type="text" id="st-${k}" data-set="${k}" value="${esc(s[k]||'')}" placeholder="${esc(ph||'')}"></div>`;
   body=`${verticalPanel()}<section class="panel"><h2>Datele firmei</h2><p class="muted small">Apar în contracte și în semnătura emailurilor.</p><div class="form-grid">
    ${F('nume','Nume afișat','Numele firmei')}${F('firma','Denumire juridică','ex. NUMELE FIRMEI SRL')}<div class="field"><label for="st-cui">CUI</label><div class="notebox"><input type="text" id="st-cui" data-set="cui" value="${esc(s.cui||'')}" placeholder="ex. RO12345678"><button class="btn" data-a="anaf-studio">${ic('search')}ANAF</button></div></div>${F('reprezentant','Reprezentant legal','Nume și prenume')}
-   ${F('sediu','Sediul social','Oraș, stradă, număr',true)}${F('email','Email','')}${F('telefon','Telefon','')}${F('gmail','Cont Gmail pentru emailuri','adresa firmei din Gmail')}${F('iban','IBAN','RO..')}
+   ${F('sediu','Sediul social','Oraș, stradă, număr',true)}${F('email','Email','')}${F('telefon','Telefon','')}${gmAvail()?'':F('gmail','Cont Gmail pentru emailuri','adresa firmei din Gmail')}${F('iban','IBAN','RO..')}
    ${F('avans','Avans standard în contract','50%')}${F('revizii','Revizii incluse standard','2 runde')}${F('prefixContract','Prefix contracte',defPrefix()+'-C')}${F('prefixProiect','Prefix proiecte',defPrefix())}
   </div></section>
   <section class="panel"><h2>Facturare</h2><p class="muted small">Apar pe facturile emise din Financiar. Dacă emiți facturile din alt program, pune aici aceeași serie și următorul număr, ca să nu se suprapună.</p><div class="form-grid">
@@ -2834,7 +2837,7 @@ function mAccess(m){
  <div class="modal-b"><p>Trimite-i lui ${esc(pm.name.split(' ')[0])} datele de mai jos. Parola nu se mai afișează după ce închizi fereastra.</p>
   <textarea id="acc-msg" readonly style="min-height:150px">${esc(m.msg)}</textarea>
   ${!(UI.tunnel&&UI.tunnel.url)?'<p class="small" style="color:var(--warn)">Link-ul pentru internet nu e pornit. Pornește-l din Echipă și trimite-l separat.</p>':''}</div>
- <div class="modal-f"><span></span><div class="actions"><button class="btn primary" data-a="copy-text" data-src="acc-msg">${ic('copy')}Copiază mesajul</button></div></div>`;
+ <div class="modal-f"><span></span><div class="actions">${gmOn()?`<button class="btn ghost" data-a="copy-text" data-src="acc-msg">${ic('copy')}Copiază</button><button class="btn primary" data-a="em-msg">${ic('send')}Trimite pe email</button>`:`<button class="btn primary" data-a="copy-text" data-src="acc-msg">${ic('copy')}Copiază mesajul</button>`}</div></div>`;
  return`<div class="modal-h"><div><p class="eyebrow">Portalul echipei</p><h2>Acces pentru ${esc(pm.name)}</h2></div><button class="icon-btn" data-a="close-modal" aria-label="Închide">${ic('x')}</button></div>
  <div class="modal-b"><p class="muted small">${esc(pm.name.split(' ')[0])} va vedea doar programul lui, ${W('worksHis')} și ${pm.payType==='fix'?'activitatea lunară':'suma de facturat'}. Nu vede clienții, contractele sau sumele altora.</p>
   <div class="form-grid"><div class="field"><label for="acc-user">Utilizator</label><input type="text" id="acc-user" value="${esc(pm.login||slugLogin(pm.name,D.team,pm.id))}" autocomplete="off"></div>
@@ -2881,22 +2884,28 @@ function mEvent(m){
 function updateConflict(){const m=UI.modal;if(!m||m.kind!=='event')return;m.form=readEventForm();const b=$('#conflict');if(b)b.innerHTML=conflictHTML(m.form,m.id);const s=$('#ev-save');if(s)s.textContent=m.form.people.length&&(conflictsFor(m.form,m.id).length||availIssues(m.form).length)?'Salvează oricum':'Salvează'}
 function emailFields(m){const d=deal(m.dealId);return fields(d,m.extra||{})}
 function mEmail(m){
- const d=deal(m.dealId);const tp=D.tplEmails.find(x=>x.id===m.tpl);
+ const d=deal(m.dealId);const tp=m.free?null:D.tplEmails.find(x=>x.id===m.tpl);
  if(!m.form){const f=emailFields(m);m.form={subject:fillText(tp?tp.subject:'',f),body:fillText(tp?tp.body:'',f)}}
- const miss=missingVars(m.form.subject+'\n'+m.form.body);
+ const miss=missingVars(m.form.subject+'\n'+m.form.body),on=gmOn(),g=UI.gm||{},files=m.files||[];
+ const from=on?`<div class="field full"><span class="lbl">De la</span><div class="filebox">${ic('send')}<span style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(g.email)}</span><span class="chip ship">Gmail conectat</span></div></div>`
+  :`${gmAvail()?`<div class="full gm-hint"><span>${g.email?esc(g.err||'Gmail nu e conectat.'):'Conectează Gmail și emailul pleacă direct de aici, cu atașamente.'}</span><button class="btn sm" data-a="gm-set">${g.email?'Reconectează Gmail':'Conectează Gmail'}</button></div>`:''}<div class="field full"><label for="em-from">Trimite din contul Gmail</label><input type="email" id="em-from" value="${esc(D.studio.gmail||'')}" placeholder="adresa firmei din Gmail"></div>`;
  return`<div class="modal-h"><div><p class="eyebrow">Email</p><h2>${esc(m.title||'Scrie un email')}</h2></div><button class="icon-btn" data-a="close-modal" aria-label="Închide">${ic('x')}</button></div>
  <div class="modal-b"><div class="form-grid">
-  <div class="field"><label for="em-tpl">Template</label><select id="em-tpl" data-c="em-tpl">${D.tplEmails.map(t=>`<option value="${t.id}" ${t.id===m.tpl?'selected':''}>${esc(t.name)}</option>`).join('')}</select></div>
-  <div class="field"><label for="em-deal">Client</label><select id="em-deal" data-c="em-deal" ${m.lock?'disabled':''}>${D.deals.filter(x=>x.stage!=='pierdut'||x.id===m.dealId).map(x=>`<option value="${x.id}" ${x.id===m.dealId?'selected':''}>${esc(x.company)}</option>`).join('')}</select></div>
-  <div class="field full"><label for="em-from">Trimite din contul Gmail</label><input type="email" id="em-from" value="${esc(D.studio.gmail||'')}" placeholder="adresa firmei din Gmail"></div>
-  <div class="field full"><label for="em-to">Către</label><input type="email" id="em-to" data-ef="to" value="${esc(m.form.to??(d?d.email:''))}" placeholder="adresa@client.ro"></div>
+  ${m.free?'':`<div class="field"><label for="em-tpl">Template</label><select id="em-tpl" data-c="em-tpl">${D.tplEmails.map(t=>`<option value="${t.id}" ${t.id===m.tpl?'selected':''}>${esc(t.name)}</option>`).join('')}</select></div>
+  <div class="field"><label for="em-deal">Client</label><select id="em-deal" data-c="em-deal" ${m.lock?'disabled':''}>${D.deals.filter(x=>x.stage!=='pierdut'||x.id===m.dealId).map(x=>`<option value="${x.id}" ${x.id===m.dealId?'selected':''}>${esc(x.company)}</option>`).join('')}</select></div>`}
+  ${from}
+  <div class="field full"><label for="em-to">Către</label><input type="email" id="em-to" data-ef="to" value="${esc(m.form.to??(d?d.email:''))}" placeholder="adresa@client.ro" ${on?'multiple':''}></div>
   <div class="field full"><label for="em-subj">Subiect</label><input type="text" id="em-subj" data-ef="subject" value="${esc(m.form.subject)}"></div>
   <div class="field full"><label for="em-body">Mesaj</label><textarea id="em-body" data-ef="body" style="min-height:240px">${esc(m.form.body)}</textarea></div>
   ${miss.length?`<p class="full small" style="color:var(--warn)">Câmpuri necompletate: ${miss.join(', ')}. Completează-le în text sau în fișa clientului.</p>`:''}
-  ${m.attach?`<div class="filebox full">${ic('contracte')}<span>Atașează în Gmail: ${esc(m.attach)}</span></div>`:''}
+  ${on?`<div class="field full"><span class="lbl">Atașamente</span>${files.map((f,i)=>`<div class="filebox">${ic('contracte')}<span style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(f.name)} <span class="faint">${fmtSize(f.size)}</span></span><button class="icon-btn" data-a="em-file-del" data-i="${i}" aria-label="Scoate ${esc(f.name)}">${ic('x')}</button></div>`).join('')}
+   ${m.attach&&!files.length?`<p class="note" style="margin:0">De atașat: ${esc(m.attach)}</p>`:''}<label class="btn sm gm-file">${ic('plus')}Adaugă fișiere<input type="file" id="em-files" multiple hidden></label></div>`
+  :m.attach?`<div class="filebox full">${ic('contracte')}<span>Atașează în Gmail: ${esc(m.attach)}</span></div>`:''}
  </div></div>
- <div class="modal-f"><span class="note">Gmail se deschide într-un tab nou, cu emailul gata scris.</span><div class="actions"><button class="btn ghost" data-a="copy-email">${ic('copy')}Copiază</button><button class="btn primary" data-a="send-email">${ic('send')}Deschide în Gmail</button></div></div>`;
+ ${on?`<div class="modal-f"><span class="note">Pleacă din ${esc(g.email)} și apare în Trimise.</span><div class="actions"><button class="btn ghost" data-a="close-modal">${m.back?'Înapoi':'Anulează'}</button><button class="btn primary" data-a="send-email" ${m.busy?'disabled':''}>${ic('send')}${m.busy?'Se trimite…':'Trimite'}</button></div></div>`
+ :`<div class="modal-f"><span class="note">Gmail se deschide într-un tab nou, cu emailul gata scris.</span><div class="actions"><button class="btn ghost" data-a="copy-email">${ic('copy')}Copiază</button><button class="btn primary" data-a="send-email">${ic('send')}Deschide în Gmail</button></div></div>`}`;
 }
+const fmtSize=n=>n>=1048576?(n/1048576).toFixed(1).replace('.',',')+' MB':Math.max(1,Math.round(n/1024))+' KB';
 function renderModal(){
  const el=$('#modal');const m=UI.modal;
  if(!m){el.innerHTML='';return}
@@ -2905,8 +2914,20 @@ function renderModal(){
  const first=el.querySelector('.modal-b input:not([type=checkbox]),.modal-b textarea');if(first&&!m.noFocus)setTimeout(()=>first.focus(),30);m.noFocus=true;
 }
 function closeModal(){UI.modal=null;renderModal()}
+/* emailul a plecat (direct sau deschis în Gmail): istoricul și pașii care urmează după el */
+function emDone(m,d,to){
+ const tp=m.free?null:D.tplEmails.find(x=>x.id===m.tpl);
+ D.emails.unshift({id:uid(),dealId:d?d.id:'',to,toName:d?(d.contact||d.company):to,subject:m.form.subject,tplName:tp?tp.name:'',at:new Date().toISOString()});
+ if(d)addTimeline(d,`Email: ${m.form.subject}`);
+ const af=m.after;
+ if(af&&af.type==='contract-sent'){const c=D.contracts.find(x=>x.id===af.id);if(c&&c.status==='ciorna'){c.status='trimis';c.sentAt=today()}if(d&&['lead','oferta'].includes(d.stage)){d.stage='negociere';d.stageAt=today();addTimeline(d,'Mutat în „Negociere” după trimiterea contractului')}}
+ if(af&&af.type==='event-confirm'){const e=D.events.find(x=>x.id===af.id);if(e)e.confirmSent=true}
+ if(af&&af.type==='crule-done'){const r=(D.customRules||[]).find(x=>x.id===af.id);if(r)r.done[af.key]=today()}
+ if(!m.free&&m.tpl==='e1'&&d&&d.stage==='lead'){d.stage='oferta';d.stageAt=today()}
+}
 function openEmail(o){
  if(!modOn('email'))return;
+ if(o.free){UI.modal=Object.assign({kind:'email'},o);renderModal();return}
  const d=deal(o.dealId)||D.deals.find(x=>x.stage!=='pierdut');
  if(!d){toast('Adaugă întâi un client',['Emailurile se completează din fișa clientului']);return}
  UI.modal=Object.assign({kind:'email',tpl:'e1'},o,{dealId:d.id,form:null});renderModal();
@@ -2975,7 +2996,7 @@ const A={
  project:ds=>{if(!proj(ds.id))return;UI.drawer={kind:'project',id:ds.id};renderDrawer()},
  event:ds=>{UI.drawer={kind:'event',id:ds.id};renderDrawer()},
  'close-drawer':()=>{UI.drawer=null;renderDrawer()},
- 'close-modal':()=>closeModal(),
+ 'close-modal':()=>{const b=UI.modal&&UI.modal.back;if(b){UI.modal=b;renderModal()}else closeModal()},
  statement:ds=>{UI.modal={kind:'statement',pid:ds.id,k:curMonth()};renderModal()},
  'st-month':ds=>{const m=UI.modal;const k=addMonths(m.k,+ds.n);if(k>curMonth())return;m.k=k;renderModal()},
  'st-print':()=>{const m=UI.modal;printDoc(statementDoc(statement(m.pid,m.k)))},
@@ -3155,6 +3176,7 @@ const A={
  'copy-email':async()=>{const m=UI.modal;const txt=`${m.form.subject}\n\n${m.form.body}`;try{await navigator.clipboard.writeText(txt);toast('Text copiat')}catch(e){const t=$('#em-body');t.focus();t.select();toast('Selectat. Apasă Cmd+C ca să copiezi.')}},
  'send-email':()=>{const m=UI.modal;const d=deal(m.dealId);const to=(m.form.to??(d?d.email:'')).trim();
   if(!to){toast('Completează adresa de email');$('#em-to').focus();return}
+  if(gmOn())return emSend(m,d,to);
   const from=($('#em-from')?$('#em-from').value:D.studio.gmail||'').trim();
   if(!from){toast('Completează contul Gmail al firmei',['Îl salvez și nu-l mai ceri data viitoare']);$('#em-from').focus();return}
   if(from!==D.studio.gmail)D.studio.gmail=from;
@@ -3162,16 +3184,10 @@ const A={
   const url=`https://mail.google.com/mail/?authuser=${enc(from)}&view=cm&fs=1&to=${enc(to)}&su=${enc(m.form.subject)}&body=${enc(m.form.body)}`;
   const w=window.open(url,'_blank');
   if(!w){toast('Browserul a blocat tab-ul Gmail',['Permite ferestrele pop-up pentru Allboard.html și încearcă din nou']);return}
-  const tp=D.tplEmails.find(x=>x.id===m.tpl);
-  D.emails.unshift({id:uid(),dealId:d?d.id:'',to,toName:d?(d.contact||d.company):to,subject:m.form.subject,tplName:tp?tp.name:'',at:new Date().toISOString()});
-  if(d)addTimeline(d,`Email: ${m.form.subject}`);
-  const af=m.after;
-  if(af&&af.type==='contract-sent'){const c=D.contracts.find(x=>x.id===af.id);if(c&&c.status==='ciorna'){c.status='trimis';c.sentAt=today()}if(d&&['lead','oferta'].includes(d.stage)){d.stage='negociere';d.stageAt=today();addTimeline(d,'Mutat în „Negociere” după trimiterea contractului')}}
-  if(af&&af.type==='event-confirm'){const e=D.events.find(x=>x.id===af.id);if(e)e.confirmSent=true}
-  if(af&&af.type==='crule-done'){const r=(D.customRules||[]).find(x=>x.id===af.id);if(r)r.done[af.key]=today()}
-  if(m.tpl==='e1'&&d&&d.stage==='lead'){d.stage='oferta';d.stageAt=today()}
+  emDone(m,d,to);
   closeModal();save();render();
   toast('Emailul s-a deschis în Gmail',[`Din contul ${from}`,m.attach?'Atașează PDF-ul contractului, apoi apasă Send':'Verifică textul și apasă Send','A fost salvat în istoricul clientului'])},
+ 'em-file-del':ds=>{const m=UI.modal;if(m&&m.files){m.files.splice(+ds.i,1);renderModal()}},
  'cal-noop':()=>{},
  rule:ds=>{D.rules[ds.id]=!D.rules[ds.id];save();render()},
  crule:ds=>{const r=D.customRules.find(x=>x.id===ds.id);if(r){r.on=!r.on;save();render()}},
@@ -3386,7 +3402,7 @@ document.addEventListener('click',e=>{
  const fn=A[el.dataset.a];if(fn){e.preventDefault();fn(el.dataset,el,e)}
 });
 document.addEventListener('keydown',e=>{
- if(e.key==='Escape'){if(UI.modal)closeModal();else if(UI.drawer){UI.drawer=null;renderDrawer()}}
+ if(e.key==='Escape'){if(UI.modal)A['close-modal']();else if(UI.drawer){UI.drawer=null;renderDrawer()}}
  if((e.key==='Enter'||e.key===' ')&&e.target.matches('article[data-a]')){e.preventDefault();e.target.click()}
  if(e.key==='Enter'&&e.target.id==='f-cui'){e.preventDefault();A['anaf-deal']()}
  if(e.key==='Enter'&&e.target.id==='note-in'){e.preventDefault();document.querySelector('[data-a="add-note"]')?.click()}
@@ -3395,6 +3411,7 @@ document.addEventListener('keydown',e=>{
 });
 document.addEventListener('change',e=>{
  const t=e.target;
+ if(t.id==='em-files'){emFiles(t);return}
  if(t.dataset&&t.dataset.modk){setModule(t.dataset.modk,t.checked);return}
  if(t.dataset&&t.dataset.av==='on'){pAvailInput(t);return}
  if(t.id==='fileIn'&&String(UI.fileMode||'').startsWith('logo:')){const f=t.files[0];t.value='';t.accept='.csv,.json,text/csv,application/json';const k=UI.fileMode.slice(5);UI.fileMode='';if(!f)return;readLogoFile(f).then(url=>{D.brand=brandOf();D.brand[k]=url;save();render();toast('Logo-ul a fost încărcat',['Îl vezi în bara din stânga și pe documente'])}).catch(err=>toast('Logo-ul nu a putut fi încărcat',[err.message]));return}
@@ -3887,7 +3904,7 @@ function clRefSec(x){
   ${mats.map(m=>`<div class="row" style="padding:6px 0"><span class="grow ti">${esc(m.t)}<span class="meta" style="display:block">${fmtStamp(m.at)}</span></span>${clVChip(clVerdict(b.msgs,m.id))}<a class="btn ghost sm" href="${esc((clLink(m.url)||{}).url||'#')}" target="_blank" rel="noopener noreferrer">Deschide</a><button class="icon-btn" data-a="cl-mat-del" data-ref="${x.id}" data-id="${esc(m.id)}" aria-label="Scoate materialul">${ic('x')}</button></div>`).join('')}
   ${d?`<div class="clp-x"><input type="text" id="cl-mat-t" maxlength="200" placeholder="Numele materialului, ${W('matPh')}" aria-label="Numele materialului"><div class="notebox"><input type="text" inputmode="url" id="cl-mat-u" placeholder="Link din Google Drive" aria-label="Link din Google Drive"><button class="btn sm" data-a="cl-mat-add" data-ref="${x.id}">Adaugă</button></div></div>
   <p class="note">În Drive, la Distribuie, alege „Oricine are linkul”. Altfel clientul nu vede previzualizarea.</p>`:''}
-  ${a&&a.auth?`${mats.length?`<div><button class="btn ghost sm" data-a="cl-tell" data-ref="${x.id}">${ic('copy')}Copiază anunțul pentru client</button></div>`:''}${clThread(a,x.id)}`:''}</div>`;
+  ${a&&a.auth?`${mats.length?`<div><button class="btn ghost sm" data-a="cl-tell" data-ref="${x.id}">${gmOn()?`${ic('send')}Trimite anunțul clientului`:`${ic('copy')}Copiază anunțul pentru client`}</button></div>`:''}${clThread(a,x.id)}`:''}</div>`;
 }
 /* secțiunea din fișa clientului */
 function clDealSec(d){
@@ -3934,7 +3951,7 @@ function clSame(d){const k=s=>norm(String(s||'')).trim();return D.deals.filter(x
 function mClAccess(m){
  const d=deal(m.dealId),a=clAccOf(d.id),on=a&&a.auth,head=`<div class="modal-h"><div><p class="eyebrow">Portalul clienților</p><h2>Acces pentru ${esc(d.company)}</h2></div><button class="icon-btn" data-a="close-modal" aria-label="Închide">${ic('x')}</button></div>`;
  if(m.done)return`${head}<div class="modal-b"><p>Trimite-i clientului datele de mai jos. Parola nu se mai afișează după ce închizi fereastra.</p><textarea id="cl-msg" readonly style="min-height:170px">${esc(m.msg)}</textarea></div>
- <div class="modal-f"><span></span><div class="actions"><button class="btn primary" data-a="copy-text" data-src="cl-msg">${ic('copy')}Copiază mesajul</button></div></div>`;
+ <div class="modal-f"><span></span><div class="actions">${gmOn()?`<button class="btn ghost" data-a="copy-text" data-src="cl-msg">${ic('copy')}Copiază</button><button class="btn primary" data-a="em-msg">${ic('send')}Trimite pe email</button>`:`<button class="btn primary" data-a="copy-text" data-src="cl-msg">${ic('copy')}Copiază mesajul</button>`}</div></div>`;
  const others=[...new Set([...clSame(d),...((a&&a.dealIds)||[]).map(deal).filter(x=>x&&x.id!==d.id)])];
  const join=!a?(D.clientAccounts||[]).filter(x=>x.auth):[];
  return`${head}<div class="modal-b">
@@ -3974,7 +3991,9 @@ const CLIENT_A={
   const t=$('#cl-mat-t').value.trim()||(l.kind==='folder'?'Folder cu materiale':'Material');x.materials=x.materials||[];x.materials.unshift({id:'x'+uid(),t,url:l.url,at:new Date().toISOString()});save();UI.drawer.keep=true;render();
   toast('Materialul e în portal',l.kind==='link'?['Nu e un link din Drive: clientul îl deschide într-o filă nouă']:['Clientul îl vede la Materiale și la Noutăți'])},
  'cl-mat-del':(ds,b)=>{const x=clRefObj(ds.ref);if(!x||!armBtn(b,'Apasă din nou ca să scoți materialul din portal. Fișierul din Drive rămâne.'))return;x.materials=(x.materials||[]).filter(m=>m.id!==ds.id);save();UI.drawer.keep=true;render()},
- 'cl-tell':async ds=>{await clNeedUrl();const x=clRefObj(ds.ref),a=clAccOf(x.dealId),m=(x.materials||[])[0],fn=String(a.name||'').split(' ')[0];A['copy-text']({text:`Salut${fn?` ${fn}`:''}! Ai un material nou de văzut: ${m.t}, la ${x.name}.\nÎl vezi și ne lași feedback aici: ${clUrl()}`})},
+ 'cl-tell':async ds=>{await clNeedUrl();const x=clRefObj(ds.ref),a=clAccOf(x.dealId),m=(x.materials||[])[0],fn=String(a.name||'').split(' ')[0];const txt=`Salut${fn?` ${fn}`:''}! Ai un material nou de văzut: ${m.t}, la ${x.name}.\nÎl vezi și ne lași feedback aici: ${clUrl()}`;
+  if(gmOn())return openEmail({free:true,dealId:x.dealId,title:'Anunță clientul',form:{to:a.login||'',subject:`Material nou: ${m.t}`,body:`${txt}\n\n${D.studio.nume||''}`.trim()}});
+  A['copy-text']({text:txt})},
  'cl-to':ds=>{UI.clTo={ref:ds.ref,mat:ds.mat};UI.drawer.keep=true;renderDrawer();const i=$('#cl-reply-in');if(i)i.focus()},
  'cl-reply':async ds=>{const t=$('#cl-reply-in').value.trim();if(!t){toast('Scrie mesajul');return}if(await clAct({acc:ds.acc,action:'reply',ref:ds.ref,mat:ds.mat,text:t},'Mesajul e în portalul clientului')){UI.clTo=null;renderDrawer()}},
  'cl-due':async ds=>{const p=proj(ds.ref);if(!p)return;const ok=!!ds.ok;if(!await clAct({acc:ds.acc,action:'due',ref:ds.ref,date:ds.date,ok}))return;
@@ -3992,6 +4011,77 @@ document.addEventListener('change',async e=>{
 });
 
 /* ---------- lead-urile din reclamele Facebook și Instagram (doar în cloud; serverul: cloud/meta_leads.py) ---------- */
+/* ---------- Gmail conectat: emailurile pleacă direct din contul firmei, doar în cloud. Regulile sunt în cloud/google_mail.py */
+const gmAvail=()=>!!FS.cloud&&!!FS.gmail;
+const gmOn=()=>gmAvail()&&modOn('email')&&!!(UI.gm&&UI.gm.ok);
+const GM_MAX=17*1024*1024;
+const GM_BACK={refuzat:'Nu ai terminat conectarea. Încearcă din nou și acceptă permisiunea de a trimite emailuri.',expirat:'A trecut prea mult timp de la pornirea conectării. Încearcă din nou.',eroare:'Google nu a răspuns cum trebuie. Încearcă din nou peste câteva minute.',drept:'Google nu a dat voie Allboard să trimită emailuri. Încearcă din nou și bifează permisiunea de trimitere.'};
+function gmReturn(){
+ if(!FS.cloud)return;const k=new URLSearchParams(location.search).get('gmail');if(!k)return;
+ history.replaceState(null,'',location.pathname);if(!gmAvail())return;
+ UI.view='setari';UI.setTab='gmail';UI.gmMsg=GM_BACK[k]||'';UI.gmOk=k==='conectat';
+}
+const gmDraw=()=>{if(UI.modal){if(UI.modal.kind==='email')renderModal()}else if((UI.view==='setari'&&UI.setTab==='gmail')||UI.view==='email')render()};
+/* starea contului din răspunsul serverului, fără câmpurile trimiterii */
+const gmState=j=>{if(j&&'ok' in j)UI.gm={on:j.on,email:j.email,ok:j.ok,err:j.err,sent:j.sent,lastSent:j.lastSent}};
+async function gmLoad(){
+ if(!gmAvail()||UI.gmLd)return;UI.gmLd=true;const old=JSON.stringify(UI.gm);
+ try{gmState(await api('/api/gmail'));UI.gmErr=''}catch(e){UI.gmErr=e.message}
+ UI.gmLd=false;
+ if(UI.gmOk&&UI.gm&&UI.gm.ok){UI.gmOk=false;toast('Gmail e conectat',[`Emailurile pleacă direct din ${UI.gm.email}`])}
+ if(UI.gmErr||JSON.stringify(UI.gm)!==old)gmDraw();
+}
+async function gmAct(body){
+ if(UI.gmBusy)return null;UI.gmBusy=body.action;gmDraw();let j=null;
+ try{j=await api('/api/gmail',{method:'POST',body:JSON.stringify(body)});UI.gmMsg='';gmState(j)}catch(e){UI.gmMsg=e.message}
+ UI.gmBusy='';gmDraw();return j;
+}
+function gmSettings(){
+ const g=UI.gm,busy=UI.gmBusy,dis=busy?'disabled':'';
+ const head=chip=>`<section class="panel"><div class="panel-h"><h2>Gmail</h2>${chip||''}</div>
+  <p class="muted small">Conectează contul Gmail al firmei și emailurile scrise în Allboard pleacă direct de aici, cu un clic: oferte, contracte, confirmări, accesul în portaluri. Apar în Trimise, iar răspunsurile vin în Gmail, ca de obicei.</p>
+  ${UI.gmMsg?`<div class="warnbox" role="alert">${esc(UI.gmMsg)}</div>`:''}`;
+ if(!g){if(!UI.gmErr&&!UI.gmLd)setTimeout(gmLoad,0);return`${head()}${UI.gmErr?`<div class="warnbox">${esc(UI.gmErr)}</div><div class="actions"><button class="btn" data-a="gm-retry">Încearcă din nou</button></div>`:'<p class="muted small">Se încarcă…</p>'}</section>`}
+ const safe='<p class="note">Allboard primește doar dreptul de a trimite emailuri. Nu citește, nu șterge și nu vede nimic din cutia ta de email.</p>';
+ const start=(t,pri)=>`<button class="btn ${pri?'primary':''}" data-a="gm-start" ${dis}>${busy==='start'?'Se deschide Google…':t}</button>`;
+ if(!g.email)return`${head()}${safe}<div class="actions">${start('Conectează Gmail',true)}</div></section>`;
+ const n=g.sent||0;
+ return`${head(g.ok?'<span class="chip ship">Conectat</span>':'<span class="chip rec">Deconectat de Google</span>')}
+  ${g.err?`<div class="warnbox">${esc(g.err)}</div>`:''}
+  <dl class="kv"><dt>Cont</dt><dd>${esc(g.email)}</dd><dt>Trimise din Allboard</dt><dd>${n===1?'1 email':`${n} ${n%100>=20||(n&&n%100===0)?'de ':''}emailuri`}</dd>${g.lastSent?`<dt>Ultimul</dt><dd>${fmtStamp(g.lastSent*1000)}</dd>`:''}</dl>
+  ${safe}
+  <div class="actions">${g.ok?start('Conectează alt cont'):start('Reconectează Gmail',true)}<button class="btn danger sm" data-a="gm-off" ${dis}>${busy==='deconecteaza'?'Se deconectează…':'Deconectează'}</button></div></section>`;
+}
+/* fișierele alese în fereastra de email, citite în base64; pleacă odată cu emailul */
+function emFiles(t){
+ const m=UI.modal,list=[...t.files];t.value='';if(!m||m.kind!=='email'||!list.length)return;
+ m.files=m.files||[];let total=m.files.reduce((a,f)=>a+f.size,0);
+ const ok=list.filter(f=>{if(total+f.size>GM_MAX)return false;total+=f.size;return true});
+ if(ok.length<list.length)toast('Atașamentele au peste 17 MB',['Pune fișierele mari în Drive și trimite linkul']);
+ Promise.all(ok.map(f=>new Promise(res=>{const r=new FileReader();r.onload=()=>res({name:f.name,type:f.type||'application/octet-stream',size:f.size,data:String(r.result).split(',')[1]||''});r.onerror=()=>res(null);r.readAsDataURL(f)})))
+  .then(fs=>{if(UI.modal!==m)return;m.files.push(...fs.filter(Boolean));renderModal()});
+}
+async function emSend(m,d,to){
+ if(m.busy)return;m.busy=true;renderModal();
+ try{
+  const j=await api('/api/gmail',{method:'POST',body:JSON.stringify({action:'trimite',to,subject:m.form.subject,body:m.form.body,name:D.studio.nume||'',files:(m.files||[]).map(f=>({name:f.name,type:f.type,data:f.data}))})});
+  gmState(j);const all=(j.to||[to]).join(', ');
+  emDone(m,d,all);closeModal();save();render();
+  toast('Emailul a plecat',[`Din ${j.sentFrom}, către ${all}`,d?'A fost salvat în istoricul clientului':'Îl găsești în Gmail, la Trimise']);
+ }catch(e){
+  m.busy=false;gmState(e.data);if(UI.modal===m)renderModal();
+  toast('Emailul nu a plecat',[e.message]);
+ }
+}
+Object.assign(A,{
+ 'gm-set':()=>{UI.modal=null;renderModal();UI.setTab='gmail';A.go({view:'setari'});gmLoad()},
+ 'gm-retry':()=>{UI.gmErr='';gmLoad()},
+ 'gm-start':async()=>{const j=await gmAct({action:'start'});if(j&&j.url)location.href=j.url},
+ 'gm-off':(ds,b)=>{if(armBtn(b,'Apasă din nou ca să deconectezi. Emailurile se vor deschide din nou în Gmail, gata scrise.'))gmAct({action:'deconecteaza'}).then(j=>{if(j)toast('Gmail e deconectat',['Am retras și accesul Allboard la contul tău Google'])})},
+ 'em-msg':()=>{const m=UI.modal,team=m.kind==='access',pm=team?person(m.pid):null,d=team?null:deal(m.dealId),a=d?clAccOf(d.id):null;
+  openEmail({free:true,back:m,dealId:d?d.id:'',title:team?`Acces pentru ${pm.name}`:`Acces pentru ${d.company}`,
+   form:{to:team?(pm.email||''):((a&&a.login)||d.email||''),subject:team?`Programul tău ${D.studio.nume} în Allboard`:`Portalul ${D.studio.nume} pentru ${d.company}`,body:m.msg}})},
+});
 const metaOn=()=>!!FS.cloud&&!!FS.meta&&modOn('crm');
 const metaNew=d=>!!(d.meta&&d.meta.seen===false);
 /* aceeași logică e și în put() din cloud/meta_leads.py */

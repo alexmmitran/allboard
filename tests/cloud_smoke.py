@@ -97,7 +97,7 @@ def start(db_path, setup=True, extra=None):
     for k in ("ALLBOARD_PUBLIC_URL", "ALLBOARD_TEAM_URL", "ALLBOARD_BOOK_URL", "ALLBOARD_CLIENT_URL",
               "ALLBOARD_MAIL_FROM", "ALLBOARD_MAIL_URL", "ALLBOARD_MAIL_KEY", "ALLBOARD_MAIL_WAIT", "ALLBOARD_MAIL_TICK"):
         env.pop(k, None)
-    for k in [k for k in env if k.startswith("ALLBOARD_META_")]:
+    for k in [k for k in env if k.startswith(("ALLBOARD_META_", "ALLBOARD_GOOGLE_"))]:
         env.pop(k)
     env.update(extra or {})
     if setup:
@@ -2392,6 +2392,238 @@ def test_meta_browser(tmp):
     check(not errs, "meta, browser: fără erori JavaScript" + (f" ({errs[:3]})" if errs else ""))
 
 
+class FakeGoogle:
+    """Ține locul Google: conectarea (OAuth), tokenurile și trimiterea prin Gmail API. `sent` = emailurile primite (MIME)."""
+    CLIENT, SECRET, KEY = "client-de-test.apps.googleusercontent.com", "secretul-clientului-google", "cheie-gmail-pentru-teste-0123456789abcdef"
+
+    def __init__(self):
+        self.accounts = {"cod-alfa": ("alfa@gmail.com", "111"), "cod-alt": ("alt@gmail.com", "222"), "cod-allboard": ("ro.allboard@gmail.com", "333")}
+        self.scope = "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/gmail.send"
+        self.sent, self.revoked, self.bad_access, self.refreshes, self.calls = [], set(), set(), 0, []
+        self.reply = None  # (cod, corp) pentru următoarea trimitere
+        outer = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def out(self, code, j):
+                b = json.dumps(j).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+
+            def do_GET(self):
+                u = urllib.parse.urlsplit(self.path)
+                q = dict(urllib.parse.parse_qsl(u.query))
+                outer.calls.append(("GET", u.path, q))
+                if u.path == "/auth":
+                    self.send_response(302)
+                    self.send_header("Location", q["redirect_uri"] + "?" + urllib.parse.urlencode({"code": "cod-alfa", "state": q["state"]}))
+                    self.send_header("Content-Length", "0")
+                    return self.end_headers()
+                self.out(404, {})
+
+            def do_POST(self):
+                u = urllib.parse.urlsplit(self.path)
+                raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                if u.path == "/upload/gmail/v1/users/me/messages/send":
+                    tok = (self.headers.get("Authorization") or "").removeprefix("Bearer ")
+                    outer.calls.append(("POST", u.path, {"uploadType": u.query, "type": self.headers.get("Content-Type")}))
+                    if not tok.startswith("ACCES-") or tok in outer.bad_access:
+                        return self.out(401, {"error": {"code": 401, "status": "UNAUTHENTICATED"}})
+                    if outer.reply:
+                        r, outer.reply = outer.reply, None
+                        return self.out(*r)
+                    outer.sent.append((tok, raw))
+                    return self.out(200, {"id": f"msg{len(outer.sent)}", "threadId": "t1", "labelIds": ["SENT"]})
+                q = dict(urllib.parse.parse_qsl(raw.decode()))
+                outer.calls.append(("POST", u.path, q))
+                if u.path == "/revoke":
+                    outer.revoked.add(q.get("token"))
+                    return self.out(200, {})
+                if u.path != "/token" or q.get("client_secret") != outer.SECRET or q.get("client_id") != outer.CLIENT:
+                    return self.out(401, {"error": "invalid_client"})
+                if q.get("grant_type") == "authorization_code":
+                    if q.get("code") not in outer.accounts:
+                        return self.out(400, {"error": "invalid_grant"})
+                    email, sub = outer.accounts[q["code"]]
+                    b64 = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")
+                    return self.out(200, {"access_token": f"ACCES-{sub}-0", "refresh_token": f"REFRESH-{sub}-{len(outer.calls)}", "expires_in": 3599,
+                                          "scope": outer.scope, "token_type": "Bearer", "id_token": "x." + b64({"email": email, "email_verified": True, "sub": sub}) + ".semn"})
+                if q.get("grant_type") == "refresh_token":
+                    if q.get("refresh_token") in outer.revoked:
+                        return self.out(400, {"error": "invalid_grant"})
+                    outer.refreshes += 1
+                    return self.out(200, {"access_token": "ACCES-" + q["refresh_token"].split("-")[1] + f"-{outer.refreshes}", "expires_in": 3599})
+                self.out(400, {"error": "unsupported_grant_type"})
+
+            def log_message(self, *a):
+                pass
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.url = f"http://127.0.0.1:{self.srv.server_port}"
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def env(self, **k):
+        return dict({"ALLBOARD_GOOGLE_CLIENT_ID": self.CLIENT, "ALLBOARD_GOOGLE_CLIENT_SECRET": self.SECRET, "ALLBOARD_GOOGLE_KEY": self.KEY,
+                     "ALLBOARD_GOOGLE_TEST_URL": self.url}, **k)
+
+    def mail(self, i=-1):
+        import email
+        from email import policy
+        return email.message_from_bytes(self.sent[i][1], policy=policy.default)
+
+
+def gmail_connect(c, path="/api/gmail", code="cod-alfa"):
+    """Pornește conectarea, ia `state` din adresa spre Google și se întoarce cu codul. Întoarce (Location, state, adresa spre Google)."""
+    url = c.req(path, "POST", {"action": "start"})[1]["url"]
+    state = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["state"][0]
+    return c.req(f"/integrations/google/intoarcere?code={code}&state={state}", app=False)[2]["Location"], state, url
+
+
+def test_gmail_rules():
+    """Regulile din google_mail.py: adresele, atașamentele, emailul MIME fără antete strecurate."""
+    sys.path[:0] = [os.path.join(ROOT, "app"), os.path.join(ROOT, "cloud")]
+    import google_mail as gm
+    import email
+    from email import policy
+    check(gm.addresses("A@x.ro, Ana <b@y.ro>; a@x.ro") == ["a@x.ro", "b@y.ro"] and gm.addresses("") == [] and gm.addresses("nu-e@adresa") is None
+          and gm.addresses("a@x.ro\nBcc: c@z.ro") is None, "gmail: adresele se citesc, dublurile și cele greșite nu trec")
+    raw = gm.build("alfa@gmail.com", "Studio Ță\nBcc: x@y.ro", ["c@x.ro"], "Ofertă ș ț\r\nBcc: spion@rau.ro", "Bună ziua,\n\nîți trimit oferta.", ["d@x.ro"],
+                   gm.files([{"name": "../ofertă.pdf", "type": "application/pdf", "data": base64.b64encode(b"%PDF-1").decode()}]))
+    m = email.message_from_bytes(raw, policy=policy.default)
+    att = list(m.iter_attachments())
+    check(m["Subject"] == "Ofertă ș ț Bcc: spion@rau.ro" and "Bcc" not in m and m["From"].addresses[0].addr_spec == "alfa@gmail.com"
+          and m["From"].addresses[0].display_name.startswith("Studio Ță") and m["Cc"] == "d@x.ro", "gmail: antetele rămân pe un rând, cu diacritice")
+    check(m.get_body(("plain",)).get_content().startswith("Bună ziua,") and len(att) == 1 and att[0].get_filename() == "ofertă.pdf" and att[0].get_content() == b"%PDF-1",
+          "gmail: textul și atașamentul ajung întregi")
+    for bad, what in (([{"name": "a", "data": "!!"}], "base64 stricat"), ([{"name": "a", "data": "QQ=="}] * 11, "prea multe"),
+                      ([{"name": "a", "data": base64.b64encode(b"x" * (gm.MAX_BYTES + 1)).decode()}], "prea mare")):
+        try:
+            gm.files(bad)
+            check(False, "gmail: atașament refuzat: " + what)
+        except ValueError:
+            check(True, "gmail: atașament refuzat: " + what)
+    box = gm.seal("k" * 40, "REFRESH-1", "firma")
+    try:
+        gm.unseal("k" * 40, box, "alta")
+        check(False, "gmail: tokenul nu se deschide pentru altă firmă")
+    except gm.GmailError as e:
+        check(e.kind == "token" and gm.unseal("k" * 40, box, "firma") == "REFRESH-1", "gmail: tokenul nu se deschide pentru altă firmă")
+
+
+def test_gmail(tmp):
+    db_path = os.path.join(tmp, "gmail.db")
+    fg, login = FakeGoogle(), {"email": "ana@alfa.ro", "parola": "parola-lunga-alfa"}
+    logs = ""
+    srv = start(db_path)
+    try:
+        a = Client()
+        a.req("/api/configurare", "POST", {"firma": "Alfa", "slug": "alfa", "nume": "Ana", **login})
+        check(a.req("/api/ping")[1]["gmail"] is False and a.req("/api/gmail")[0] == 404 and a.req("/api/gmail", "POST", {"action": "start"})[0] == 404,
+              "gmail: fără chei, funcția e oprită")
+    finally:
+        logs += stop(srv)
+    add_tenant(db_path, "beta", "bob@beta.ro", "parola-lunga-beta")
+    srv = start(db_path, setup=False, extra=fg.env(ALLBOARD_PLATFORM_ADMINS="ana@alfa.ro", ALLBOARD_PUBLIC_URL=BASE))
+    try:
+        a, b, anon = Client(), Client(), Client()
+        a.req("/api/intra", "POST", login)
+        b.req("/api/intra", "POST", {"email": "bob@beta.ro", "parola": "parola-lunga-beta"})
+        st = a.req("/api/gmail")[1]
+        check(a.req("/api/ping")[1]["gmail"] is True and st["on"] and not st["email"] and not st["ok"], "gmail: cu chei, firma vede că poate conecta Gmail")
+        check(anon.req("/api/gmail")[0] == 401 and a.req("/api/gmail", "POST", {"action": "start"}, app=False)[0] == 403, "gmail: setările cer login și antetul aplicației")
+        send = lambda c, **k: c.req("/api/gmail", "POST", dict({"action": "trimite", "to": "client@firma.ro", "subject": "Oferta", "body": "Bună ziua"}, **k))
+        check(send(a)[0] == 409 and not fg.sent, "gmail: fără cont conectat, nu pleacă nimic")
+
+        url = a.req("/api/gmail", "POST", {"action": "start"})[1]["url"]
+        qs = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+        check(url.startswith(fg.url + "/auth?") and qs["redirect_uri"] == [BASE + "/integrations/google/intoarcere"] and "https://www.googleapis.com/auth/gmail.send" in qs["scope"][0].split()
+              and "gmail.readonly" not in url and qs["access_type"] == ["offline"] and fg.SECRET not in url, "gmail: conectarea cere doar dreptul de trimitere")
+        state = qs["state"][0]
+        check(b.req(f"/integrations/google/intoarcere?code=cod-alt&state={state}", app=False)[2]["Location"] == "/?gmail=expirat", "gmail: altă firmă nu poate folosi conectarea pornită de prima")
+        check(a.req(f"/integrations/google/intoarcere?state={state}&error=access_denied", app=False)[2]["Location"] == "/?gmail=refuzat", "gmail: dacă refuzi la Google, nu se conectează nimic")
+        check(a.req(f"/integrations/google/intoarcere?code=cod-alfa&state={state}", app=False)[2]["Location"] == "/?gmail=expirat", "gmail: un link de întoarcere merge o singură dată")
+        loc, _, _ = gmail_connect(a)
+        st = a.req("/api/gmail")[1]
+        check(loc == "/?gmail=conectat" and st["email"] == "alfa@gmail.com" and st["ok"] and "REFRESH" not in json.dumps(st) and "ACCES" not in json.dumps(st),
+              "gmail: contul se conectează, iar aplicația vede doar adresa")
+        con = sqlite3.connect(db_path)
+        box = con.execute("SELECT token FROM gmail_links").fetchone()[0]
+        con.close()
+        check(box.startswith("v1.") and "REFRESH" not in box, "gmail: tokenul stă criptat în bază")
+        check(not b.req("/api/gmail")[1]["email"] and send(b)[0] == 409 and not fg.sent, "gmail: celelalte firme nu văd și nu folosesc contul primei firme")
+
+        pdf = base64.b64encode(b"%PDF-1.4 contract").decode()
+        code, j, _ = send(a, to="Client <Client@Firma.ro>, contabil@firma.ro", cc="sef@firma.ro", subject="Contractul SS-C-12 ș ț", body="Bună ziua,\n\nVă trimit contractul.",
+                          name="Alfa Studio", files=[{"name": "SS-C-12.pdf", "type": "application/pdf", "data": pdf}])
+        m = fg.mail()
+        check(code == 200 and j["trimis"] is True and j["sentFrom"] == "alfa@gmail.com" and j["to"] == ["client@firma.ro", "contabil@firma.ro", "sef@firma.ro"] and j["sent"] == 1,
+              "gmail: emailul pleacă direct din contul firmei")
+        check(m["From"].addresses[0].addr_spec == "alfa@gmail.com" and m["From"].addresses[0].display_name == "Alfa Studio" and m["Subject"] == "Contractul SS-C-12 ș ț"
+              and m["Cc"] == "sef@firma.ro" and [x.get_filename() for x in m.iter_attachments()] == ["SS-C-12.pdf"]
+              and next(m.iter_attachments()).get_content() == b"%PDF-1.4 contract", "gmail: Gmail primește expeditorul, subiectul cu diacritice și atașamentul")
+        check(fg.calls[-1][2] == {"uploadType": "uploadType=media", "type": "message/rfc822"}, "gmail: se trimite prin încărcarea MIME, care primește și atașamente mari")
+        check(send(a, to="nu-e-adresa")[0] == 400 and send(a, subject=" ")[0] == 400 and send(a, files=[{"name": "x", "data": "!!"}])[0] == 400
+              and send(a, to=",".join(f"x{i}@a.ro" for i in range(11)))[0] == 400 and len(fg.sent) == 1, "gmail: adresa, subiectul și atașamentele se verifică înainte")
+        n = fg.refreshes
+        fg.bad_access.add(fg.sent[-1][0])
+        check(send(a)[0] == 200 and fg.refreshes == n + 1 and len(fg.sent) == 2, "gmail: tokenul de acces expirat se înnoiește singur")
+        fg.reply = (429, {"error": {"code": 429, "errors": [{"reason": "rateLimitExceeded"}]}})
+        code, j, _ = send(a)
+        check(code == 429 and "limita" in j["error"] and a.req("/api/gmail")[1]["ok"], "gmail: la limita zilnică, emailul nu pleacă, dar contul rămâne conectat")
+
+        fg.revoked.add(next(c[2]["refresh_token"] for c in reversed(fg.calls) if c[1] == "/token" and c[2].get("refresh_token")))
+        fg.bad_access.update(t for t, _ in fg.sent)
+        code, j, _ = send(a)
+        st = a.req("/api/gmail")[1]
+        check(code == 409 and "Conectează-l din nou" in j["error"] and not st["ok"] and st["email"] == "alfa@gmail.com" and st["err"], "gmail: accesul retras din Google se vede, cu pasul de reconectare")
+        loc, _, _ = gmail_connect(a)
+        check(loc == "/?gmail=conectat" and a.req("/api/gmail")[1]["ok"] and send(a)[0] == 200, "gmail: după reconectare merge din nou")
+        with sync_playwright() as p:
+            br = p.chromium.launch()
+            ctx = br.new_context(viewport={"width": 390, "height": 844})
+            ctx.add_cookies([{"name": "ab_a", "value": a.cookies["ab_a"], "url": BASE}])
+            pg, errs = ctx.new_page(), []
+            pg.on("pageerror", lambda e: errs.append(str(e)))
+            pg.goto(BASE + "/?gmail=conectat")
+            pg.wait_for_selector("text=Gmail e conectat")
+            pg.evaluate("D.deals.unshift({id:'d1',company:'Client Test',contact:'Ion Pop',email:'ion@client.ro',deliverables:[],timeline:[],stage:'lead'});openEmail({tpl:'e1',dealId:'d1'})")
+            pg.set_input_files("#em-files", [{"name": "Ofertă.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4 oferta"}])
+            pg.wait_for_selector("text=Ofertă.pdf")
+            n = len(fg.sent)
+            pg.click("[data-a=send-email]")
+            pg.wait_for_selector("text=Emailul a plecat")
+            m = fg.mail()
+            check(len(fg.sent) == n + 1 and m["To"] == "ion@client.ro" and [x.get_filename() for x in m.iter_attachments()] == ["Ofertă.pdf"]
+                  and pg.evaluate("D.emails[0].to") == "ion@client.ro" and pg.evaluate("deal('d1').stage") == "oferta" and not pg.locator(".modal").count(),
+                  "gmail în browser: „Trimite” pleacă direct, cu atașament, și intră în istoricul clientului")
+            check(pg.evaluate("Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)") <= 390 and not errs, "gmail în browser: pe telefon, fără scroll orizontal și fără erori JavaScript")
+            br.close()
+        n = len(fg.revoked)
+        st = a.req("/api/gmail", "POST", {"action": "deconecteaza"})[1]
+        check(not st["email"] and len(fg.revoked) == n + 1 and send(a)[0] == 409, "gmail: deconectarea retrage accesul și la Google")
+
+        # dashboard: contul Allboard, separat de al firmei lui Alex
+        check(b.req("/api/dashboard/gmail")[0] == 404 and b.req("/api/dashboard/gmail", "POST", {"action": "start"})[0] == 404, "gmail: dashboard-ul nu există pentru alte firme")
+        loc, _, _ = gmail_connect(a, "/api/dashboard/gmail", "cod-allboard")
+        check(loc == "/dashboard?gmail=conectat#emailuri" and a.req("/api/dashboard/gmail")[1]["email"] == "ro.allboard@gmail.com" and not a.req("/api/gmail")[1]["email"],
+              "gmail: dashboard-ul își conectează contul Allboard, separat de al firmei")
+        con = sqlite3.connect(db_path)
+        con.execute("INSERT INTO plat_leads (id, at, last_at, name, email, token, updated) VALUES ('L1', 1, 1, 'Ion Pop', 'ion@pop.ro', 'tok-l1', 1)")
+        con.commit()
+        con.close()
+        code, j, _ = a.req("/api/dashboard/gmail", "POST", {"action": "trimite", "to": "ion@pop.ro", "subject": "Allboard", "body": "Salut, Ion!", "lead": "L1"})
+        lead = next(x for x in a.req("/api/dashboard/leaduri")[1]["leads"] if x["id"] == "L1")
+        m = fg.mail()
+        check(code == 200 and m["From"].addresses[0].addr_spec == "ro.allboard@gmail.com" and m["From"].addresses[0].display_name == "Allboard"
+              and lead["state"] == "contactat" and lead["mails"][0]["name"] == "Scris de tine", "gmail: emailul către un lead pleacă din contul Allboard și se notează la lead")
+        log = a.req("/api/dashboard/emailuri")[1]
+        check(log["log"][0]["rule"] == "scris" and log["log"][0]["who"] == "Ion Pop" and log["today"] == 0, "gmail: apare în ultimele emailuri, fără să intre în limita celor automate")
+    finally:
+        logs += stop(srv)
+    check(not re.search(r"REFRESH-|ACCES-|" + re.escape(fg.SECRET), logs), "gmail: jurnalul serverului nu are tokenuri")
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="allboard-cloud-") as tmp:
         test_api(tmp)
@@ -2408,6 +2640,8 @@ def main():
         test_meta_rules()
         test_meta(tmp)
         test_meta_browser(tmp)
+        test_gmail_rules()
+        test_gmail(tmp)
         test_platform_rules()
         test_platform(tmp)
         test_platform_browser(tmp)

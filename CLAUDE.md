@@ -22,6 +22,7 @@ cloud/                    Allboard în cloud (Railway): login, firme, Postgres
   client_portal.py        portalul clienților: ce vede, ce trimite, noutățile (fără bază de date, fără HTTP)
   client_mail.py          emailurile cu noutăți pentru clienți: textul și trimiterea
   meta_leads.py           lead-urile din reclamele Facebook și Instagram: semnături, criptare, mapare (fără bază de date)
+  google_mail.py          emailurile trimise direct din Gmail-ul firmei: conectarea Google, emailul MIME, erorile (fără bază de date)
   platform_rules.py       panoul /dashboard: prețuri, cifrele de la Financiar, emailurile automate (fără bază de date)
   dashboard.html          pagina /dashboard, cu cele patru secțiuni
   trimite_email.gs        Apps Script care trimite emailurile din ro.allboard@gmail.com
@@ -37,6 +38,7 @@ scripts/pachet_spacesheep.py  face dist/Allboard-SpaceSheep.zip pentru laptopul 
 studiu/formular_studiu_LinkedIn.gs  Google Apps Script care creează formularul de studiu de piață
 docs/                     specificații și pași:
   integrare-meta-lead-ads.md  formularele Meta Lead Ads direct în CRM (doar în cloud): cum merge și pașii lui Alex la Meta
+  integrare-gmail.md      emailurile trimise direct din Gmail (doar în cloud): cum merge și pașii lui Alex în Google Cloud
   site-prezentare.md      instrucțiunile inițiale pentru site-ul public (5 pagini); aspectul s-a schimbat între timp
   deploy-railway.md       cum se publică site-ul și demo-ul pe Railway (două servicii)
   versiune-cloud.md       versiunea cloud: decizii, adrese, pașii pentru SpaceSheep online
@@ -166,6 +168,7 @@ Utilizatorul nu le vede, dar datele și sesiunile existente depind de ele. Dacă
 - **Module (beta):** fiecare firmă bifează în Setări → Module ce folosește (`D.modules`, doar în cloud). Buton nou al unui modul → `MOD_ACTS`; secțiune nouă → `data-mod`. Pe server, `mod_on()` oprește rezervările fără Calendar și portalul fără Echipă. Detalii în `docs/versiune-cloud.md`.
 - **Portalul clienților** (`client.allboard.ro/<firma>` sau `/f/<firma>/client`, doar în cloud): regulile sunt în `cloud/client_portal.py`, iar `client_view()` e **granița de securitate** pentru clienți, ca `portal_view` pentru echipă. În aplicație, codul are prefixul `cl`/`CL`. `D.clientAccounts` îl scrie firma, `D.cportal` doar serverul. Noutățile pleacă și pe email (`cloud/client_mail.py`, coada `client_mail`), compuse doar din `client_view()`; textele din `describe()` sunt perechea lui `clNews` din aplicație. Detalii în `docs/versiune-cloud.md`.
 - **Lead-urile din Meta** (`ALLBOARD_META_*`, doar la serviciul `app`; fără chei, funcția nu există; doar pachetele Echipă și Agenție, și în beta: `META_PLANS`): regulile sunt în `cloud/meta_leads.py`, în aplicație codul are prefixul `meta`. `put()` din Python și `metaPut()` din aplicație sunt perechi. `D.metaN` și jurnalul `metaleads` fac ca un tab vechi să nu piardă lead-uri; nu le scoate din `save()`. Tokenurile stau criptate în `meta_pages` și nu au voie în `D`, în răspunsuri sau în jurnale. Detalii în `docs/integrare-meta-lead-ads.md`.
+- **Emailuri direct din Gmail** (`ALLBOARD_GOOGLE_*`, doar la serviciul `app`; fără chei, funcția nu există și emailul se deschide în Gmail, ca local): fiecare firmă își conectează contul din Setări → Gmail, Allboard cere doar `gmail.send`. Regulile sunt în `cloud/google_mail.py`, în aplicație codul are prefixul `gm`. Tokenul stă criptat în `gmail_links` și nu are voie în `D`, în răspunsuri sau în jurnale. Contul Allboard din /dashboard e pe rândul `platforma`. Detalii în `docs/integrare-gmail.md`.
 - **Panoul platformei** (`/dashboard`): secțiunile Conturi, Lead-uri (din reclamele Allboard, tabelul `plat_leads`), Emailuri (automatizări, `MAILS`) și Financiar (`payments`, `expenses`, `billing`). Rutele stau în `PLAT_GET`/`PLAT_POST`, ca să treacă toate prin `platform_admin()`. Pagina Allboard de Facebook e legată de rândul special `platforma` din `tenants`: orice listă de firme trebuie să-l sară, ca `firm_rows()`. Accesul se schimbă doar prin `account_set()`, iar plățile se scriu doar prin `payment_add()`, pregătită și pentru Stripe. Un fișier nou în `cloud/` se adaugă și în `Dockerfile.cloud`. Detalii în `docs/versiune-cloud.md`.
 - **La pornire,** `selftest()` încearcă toate operațiile pe bază și le anulează; dacă ceva nu merge în Postgres, deploy-ul pică înainte de date reale.
 

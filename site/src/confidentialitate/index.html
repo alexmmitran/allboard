@@ -1,6 +1,6 @@
 <!--
 titlu: Politica de confidențialitate · Allboard
-descriere: Ce date primește Allboard, inclusiv din formularele reclamelor de pe Facebook și Instagram, și cum le folosim.
+descriere: Ce date primește Allboard, inclusiv din formularele reclamelor de pe Facebook și Instagram și din contul Gmail conectat, și cum le folosim.
 cale: /confidentialitate/
 indexare: nu
 -->
@@ -42,6 +42,17 @@ indexare: nu
 <li>dacă ai completat un formular și vrei să ți se șteargă datele, scrie-i firmei căreia i-ai răspuns sau nouă, la <a href="mailto:{{EMAIL}}">{{EMAIL}}</a>.</li>
 </ul>
 
+<h2 id="gmail">Contul Gmail conectat</h2>
+<p>O firmă își poate conecta contul Gmail la Allboard, ca emailurile scrise în aplicație (oferte, contracte, confirmări, accesul în portaluri) să plece direct din contul ei. Conectarea se face doar cu acordul titularului contului, în fereastra Google.</p>
+<p>Cerem de la Google doar dreptul de a trimite emailuri în numele contului (permisiunea <code>gmail.send</code>) și adresa contului. Nu citim, nu modificăm și nu ștergem emailurile din cutia poștală și nu vedem lista de contacte.</p>
+<ul>
+<li>Păstrăm adresa contului, identificatorul lui de la Google, o cheie de acces criptată și câte emailuri au plecat din Allboard, cu data ultimului.</li>
+<li>Emailul scris în Allboard, cu atașamentele lui, trece prin serverul nostru doar cât să-l predăm lui Gmail. Nu păstrăm o copie; în istoricul clientului din aplicație rămân doar subiectul, destinatarul și data.</li>
+<li>Nu folosim datele primite de la Google pentru reclame, nu le vindem, nu le dăm altcuiva și nu le folosim ca să antrenăm modele de inteligență artificială.</li>
+</ul>
+<p>Folosirea și transferul informațiilor primite prin API-urile Google respectă <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, inclusiv cerințele de utilizare limitată (Limited Use). <span lang="en">Allboard's use and transfer of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements.</span></p>
+<p><strong>Cum oprești accesul:</strong> firma deconectează contul oricând, din Allboard, la Setări → Gmail, sau din contul Google, la myaccount.google.com/permissions. La deconectarea din Allboard, cheia de acces se șterge imediat și o retragem și la Google.</p>
+
 <h2 id="reclame">Dacă răspunzi la o reclamă Allboard</h2>
 <p>Când completezi formularul dintr-o reclamă Allboard de pe Facebook sau Instagram, primim prin Meta răspunsurile tale (de exemplu numele, firma, emailul și telefonul), data și reclama din care vin. Le vede doar echipa Allboard și le folosim ca să te contactăm despre Allboard.</p>
 <p>Îți putem trimite cel mult trei emailuri automate: o confirmare și două reamintiri, după 3 și după 7 zile. Fiecare are un link din care le oprești. Se opresc singure dacă îți faci cont.</p>
@@ -59,7 +70,7 @@ indexare: nu
 <h2>Unde ajung datele</h2>
 <ul>
 <li><strong>Railway</strong> găzduiește aplicația și baza de date, în Uniunea Europeană (Amsterdam, Țările de Jos).</li>
-<li><strong>Google</strong>: emailurile trimise de Allboard pleacă dintr-un cont Gmail. De la Google Fonts se încarcă fontul contractelor și fonturile pe care o firmă le alege pentru brandul ei.</li>
+<li><strong>Google</strong>: emailurile trimise de Allboard pleacă dintr-un cont Gmail, iar cele scrise de o firmă pleacă din contul Gmail conectat de ea. De la Google Fonts se încarcă fontul contractelor și fonturile pe care o firmă le alege pentru brandul ei.</li>
 <li><strong>Meta</strong>: de acolo primim lead-urile, dacă firma își conectează pagina de Facebook sau dacă tu răspunzi la o reclamă Allboard.</li>
 <li><strong>ANAF</strong>, doar când cauți o firmă după CUI: trimitem CUI-ul căutat.</li>
 </ul>

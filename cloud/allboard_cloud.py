@@ -41,8 +41,9 @@ import client_portal as cp  # noqa: E402  (regulile portalului de clienți)
 import client_mail as cm  # noqa: E402  (emailurile cu noutăți)
 import meta_leads as ml  # noqa: E402  (lead-urile din reclamele Facebook și Instagram)
 import platform_rules as pr  # noqa: E402  (panoul platformei: banii și emailurile automate)
+import google_mail as gm  # noqa: E402  (emailurile trimise direct din Gmail-ul firmei)
 
-BUILD = "cloud-2026-12-17-1"
+BUILD = "cloud-2026-12-18-1"
 PORT = int(os.environ.get("PORT", "8080"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 DB_URL = os.environ.get("DATABASE_URL") or ("sqlite:///" + os.path.join(HERE, "allboard-cloud.db"))
@@ -94,6 +95,17 @@ META_BODY = 1024 * 1024  # Meta trimite cel mult 1.000 de anunțuri odată
 _meta_test = _meta_env["TEST_URL"] if re.fullmatch(r"http://127\.0\.0\.1:\d+", _meta_env["TEST_URL"]) else ""
 META = ml.Graph(_meta_env["APP_ID"], _meta_env["APP_SECRET"], _meta_env["VERSION"] if re.fullmatch(r"v\d+\.\d+", _meta_env["VERSION"]) else ml.VERSION,
                 _meta_test or ml.GRAPH, _meta_test or ml.DIALOG) if META_ON else None
+# emailurile trimise direct din contul Gmail al firmei (cloud/google_mail.py, docs/integrare-gmail.md). Fără cele trei
+# chei, funcția nu există: aplicația deschide emailul în Gmail, ca până acum. TEST_URL ține locul Google în teste
+_google_env = {k: (os.environ.get("ALLBOARD_GOOGLE_" + k) or "").strip() for k in ("CLIENT_ID", "CLIENT_SECRET", "KEY", "TEST_URL")}
+GOOGLE_KEY = _google_env["KEY"]
+GOOGLE_ON = bool(_google_env["CLIENT_ID"] and _google_env["CLIENT_SECRET"] and len(GOOGLE_KEY) >= 32)
+_google_test = _google_env["TEST_URL"] if re.fullmatch(r"http://127\.0\.0\.1:\d+", _google_env["TEST_URL"]) else ""
+GOOGLE = (gm.Google(_google_env["CLIENT_ID"], _google_env["CLIENT_SECRET"], *((_google_test + "/auth", _google_test + "/token", _google_test + "/revoke", _google_test) if _google_test else ()))
+          if GOOGLE_ON else None)
+GMAIL_RULE = "scris"  # în plat_mail: emailurile scrise de Alex din /dashboard, trimise din Gmail; nu intră în limita automatelor
+GMAIL_PER_HOUR = 100  # emailuri pe oră de la o firmă; Gmail are și el limitele lui pe zi
+GMAIL_BODY = 25 * 1024 * 1024  # cererea cu atașamentele în base64
 SITE_URL = (os.environ.get("ALLBOARD_SITE_URL") or "https://allboard.ro").rstrip("/")
 PLANS = pr.PLANS
 META_PLANS = ("echipa", "agentie")  # pachetele cu lead-uri din Facebook și Instagram; valabil și în beta
@@ -258,6 +270,12 @@ SCHEMA = [
         method TEXT NOT NULL DEFAULT 'transfer', invoice TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'platit',
         provider TEXT NOT NULL DEFAULT '', provider_id TEXT NOT NULL DEFAULT '', created BIGINT NOT NULL, updated BIGINT NOT NULL)""",
     "CREATE UNIQUE INDEX IF NOT EXISTS payments_provider ON payments (provider, provider_id) WHERE provider_id <> ''",
+    # contul Gmail conectat de fiecare firmă (și de Allboard, pe rândul platforma), din care pleacă emailurile scrise în
+    # aplicație. token = tokenul de reîmprospătare, criptat (gol: Google a retras accesul, firma reconectează); err = de ce
+    """CREATE TABLE IF NOT EXISTS gmail_links (
+        tenant_id TEXT PRIMARY KEY REFERENCES tenants(id), email TEXT NOT NULL, sub TEXT NOT NULL DEFAULT '', token TEXT NOT NULL DEFAULT '',
+        err TEXT NOT NULL DEFAULT '', by_email TEXT NOT NULL DEFAULT '', sent INTEGER NOT NULL DEFAULT 0, last_sent BIGINT NOT NULL DEFAULT 0,
+        created BIGINT NOT NULL)""",
     # cheltuielile Allboard, trecute de mână; monthly = se repetă lunar până la stop (gol = încă merge)
     """CREATE TABLE IF NOT EXISTS expenses (
         id TEXT PRIMARY KEY, day TEXT NOT NULL, amount BIGINT NOT NULL, currency TEXT NOT NULL, rate BIGINT NOT NULL DEFAULT 10000, eur BIGINT NOT NULL,
@@ -456,6 +474,11 @@ def selftest():
             c.run("INSERT INTO meta_pick (tenant_id, fb_user, body, exp) VALUES (?, ?, ?, ?) ON CONFLICT (tenant_id) DO UPDATE SET "
                   "fb_user = excluded.fb_user, body = excluded.body, exp = excluded.exp", (tid, "1", "x", now_s()))
             plat_selftest(c, tid)
+            gmail_save(c, tid, "ă@x.ro", "1", "cutie", "eu")
+            gmail_save(c, tid, "b@x.ro", "2", "cutie2", "eu")
+            c.run("UPDATE gmail_links SET sent = sent + 1, last_sent = ? WHERE tenant_id = ? AND token = ?", (now_s(), tid, "cutie2"))
+            assert gmail_link(c, tid)["email"] == "b@x.ro" and gmail_state(c, tid)["sent"] == 1
+            c.run("DELETE FROM gmail_links WHERE tenant_id = ?", (tid,))
             for t in ("meta_pick", "meta_jobs", "meta_pages", "payments", "billing"):
                 c.run(f"DELETE FROM {t} WHERE tenant_id = ?", (tid,))
             c.run("DELETE FROM accounts WHERE tenant_id = ?", (tid,))
@@ -855,7 +878,8 @@ def plat_text(cfg, rule):
 
 def plat_sent_today(c):
     """Câte emailuri au plecat în ultimele 24 de ore. Un anunț către Alex despre mai multe lead-uri e un singur email."""
-    return int(c.one("SELECT COUNT(*) FROM (SELECT DISTINCT rule, addr, at FROM plat_mail WHERE state = 'trimis' AND at > ?) x", (now_s() - 86400,))[0])
+    return int(c.one("SELECT COUNT(*) FROM (SELECT DISTINCT rule, addr, at FROM plat_mail WHERE state = 'trimis' AND at > ? AND rule <> ?) x",
+                     (now_s() - 86400, GMAIL_RULE))[0])
 
 
 def plat_claim(c, mid, rule, ref):
@@ -1288,6 +1312,74 @@ def meta_view(c, tid):
         pick.append({"id": p["id"], "name": p["name"], "ok": p["ok"], "taken": bool(o and o["token"] and o["tenant_id"] != tid),
                      "mine": bool(mine.get(p["id"], {}).get("on"))})
     return dict(st, pick=pick)
+
+
+# ---------------------------------------------------------------- Gmail (regulile sunt în google_mail.py)
+GMAIL_COLS = "tenant_id, email, sub, token, err, by_email, sent, last_sent, created"
+_gm_access, _gm_lock = {}, threading.Lock()  # firma → (tokenul criptat, tokenul de acces, până când): doar în memorie
+
+
+def gmail_link(c, tid):
+    r = c.one(f"SELECT {GMAIL_COLS} FROM gmail_links WHERE tenant_id = ?", (tid,))
+    return dict(zip(GMAIL_COLS.split(", "), r)) if r else None
+
+
+def gmail_state(c, tid):
+    """Ce vede aplicația: adresa conectată, dacă merge și de ce nu. Fără tokenuri."""
+    g = gmail_link(c, tid)
+    if not g:
+        return {"on": GOOGLE_ON, "email": "", "ok": False, "err": "", "sent": 0, "lastSent": 0}
+    return {"on": GOOGLE_ON, "email": g["email"], "ok": bool(g["token"]) and not g["err"], "err": gm.text(g["err"]) if g["err"] else "",
+            "sent": int(g["sent"]), "lastSent": int(g["last_sent"])}
+
+
+def gmail_save(c, tid, email, sub, box, who):
+    c.run("INSERT INTO gmail_links (tenant_id, email, sub, token, err, by_email, created) VALUES (?, ?, ?, ?, '', ?, ?) ON CONFLICT (tenant_id) DO UPDATE SET "
+          "email = excluded.email, sub = excluded.sub, token = excluded.token, err = '', by_email = excluded.by_email, created = excluded.created",
+          (tid, email, sub, box, who, now_s()))
+    with _gm_lock:
+        _gm_access.pop(tid, None)
+
+
+def gmail_fail(tid, box, kind):
+    """Google a refuzat accesul (token, drept): tokenul se șterge și firma reconectează. Doar dacă e tot cel încercat."""
+    with _gm_lock:
+        _gm_access.pop(tid, None)
+    if kind in ("token", "drept"):
+        with db.tx() as c:
+            c.run("UPDATE gmail_links SET token = '', err = ? WHERE tenant_id = ? AND token = ?", (kind, tid, box))
+
+
+def gmail_send(tid, name, to, cc, subject, body, attach):
+    """Trimite din contul conectat al firmei. (adresa expeditorului, id-ul din Gmail), altfel GmailError."""
+    with db.tx() as c:
+        g = gmail_link(c, tid)
+    if not GOOGLE_ON or not g or not g["token"]:
+        raise gm.GmailError(g["err"] if g and g["err"] else "token")
+    box, raw = g["token"], gm.build(g["email"], name, to, subject, body, cc, attach)
+    for fresh in (False, True):
+        with _gm_lock:
+            hit = _gm_access.get(tid)
+        if fresh or not hit or hit[0] != box or hit[2] < time.time() + 60:
+            try:
+                tok, life = GOOGLE.access(gm.unseal(GOOGLE_KEY, box, tid))
+            except gm.GmailError as e:
+                gmail_fail(tid, box, e.kind)
+                raise
+            hit = (box, tok, time.time() + life)
+            with _gm_lock:
+                _gm_access[tid] = hit
+        try:
+            mid = GOOGLE.send(hit[1], raw)
+            break
+        except gm.GmailError as e:
+            if e.kind == "token" and not fresh:  # tokenul de acces a expirat mai devreme: încă o dată, cu unul nou
+                continue
+            gmail_fail(tid, box, e.kind)
+            raise
+    with db.tx() as c:
+        c.run("UPDATE gmail_links SET sent = sent + 1, last_sent = ? WHERE tenant_id = ? AND token = ?", (now_s(), tid, box))
+    return g["email"], mid
 
 
 META_PAGE = """<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -1765,6 +1857,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.portal_get(m.group(1), rest, f"/f/{m.group(1)}", "f")
         if path.startswith("/integrations/meta/"):
             return self.meta_public_get(path)
+        if path == "/integrations/google/intoarcere":
+            return self.gmail_back({k: v[0] for k, v in urllib.parse.parse_qs(self.path.partition("?")[2]).items()})
         if path == "/intra":
             if self.admin():
                 return self.redirect("/")
@@ -1867,6 +1961,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not a:
                 return
             return self.meta_firm(a)
+        if path == "/api/gmail":
+            a = self.api_admin()
+            if not a:
+                return
+            return self.gmail_act(a)
         if path in ("/api/tunnel/start", "/api/tunnel/stop"):  # în cloud linkul e mereu pornit
             if not self.api_admin():
                 return
@@ -2144,9 +2243,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     # ---------- panoul platformei: lead-urile Allboard, emailurile automate, banii. Rutele cer platform_admin()
     PLAT_GET = {"/api/dashboard/conturi": "platform_list", "/api/dashboard/leaduri": "plat_leads_get", "/api/dashboard/emailuri": "plat_mail_get",
-                "/api/dashboard/financiar": "plat_money_get", "/api/dashboard/plati.csv": "plat_csv"}
+                "/api/dashboard/financiar": "plat_money_get", "/api/dashboard/plati.csv": "plat_csv",
+                "/api/dashboard/gmail": "plat_gmail_get"}
     PLAT_POST = {"/api/dashboard/cont": "platform_update", "/api/dashboard/invitatie": "invite_update", "/api/dashboard/lead": "plat_lead_act",
-                 "/api/dashboard/meta": "plat_meta", "/api/dashboard/email": "plat_mail_act", "/api/dashboard/plata": "plat_pay", "/api/dashboard/cheltuiala": "plat_expense"}
+                 "/api/dashboard/meta": "plat_meta", "/api/dashboard/email": "plat_mail_act", "/api/dashboard/plata": "plat_pay", "/api/dashboard/cheltuiala": "plat_expense",
+                 "/api/dashboard/gmail": "plat_gmail"}
 
     def plat_req(self):
         """Corpul cererii, ca dicționar, sau None (răspunsul a plecat deja)."""
@@ -2169,6 +2270,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             for ref, rule, at in c.all("SELECT ref, rule, at FROM plat_mail WHERE state = 'trimis' ORDER BY at"):
                 if rule in pr.MAILS and pr.MAILS[rule]["who"] == pr.FOR_LEAD:
                     sent.setdefault(ref, []).append({"name": pr.MAILS[rule]["name"], "at": at})
+                elif rule == GMAIL_RULE:
+                    sent.setdefault(ref, []).append({"name": "Scris de tine", "at": at})
             meta = meta_view(c, PLATFORM) if META_ON else {"pages": [], "pick": []}
         for x in rows:
             x.pop("token"), x.pop("got_at")
@@ -2438,7 +2541,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with db.tx() as c:
                 has = bool(c.one("SELECT 1 FROM docs WHERE tenant_id = ? AND name = 'data'", (tid,)))
             return self.send_json(200, {"ok": True, "app": "allboard", "build": BUILD, "mode": "server", "cloud": True,
-                                        "folder": a["name"], "user": a["email"], "person": a["person"], "platform": a["platform"], "hasData": has, "meta": self.meta_for(a)})
+                                        "folder": a["name"], "user": a["email"], "person": a["person"], "platform": a["platform"], "hasData": has, "meta": self.meta_for(a),
+                                        "gmail": GOOGLE_ON})
         if path == "/api/data":
             with db.tx() as c:
                 d, _, ev = doc_get(c, tid, "data")
@@ -2459,6 +2563,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(200, {"cportal": (d or {}).get("cportal") or {}})
         if path == "/api/meta":
             return self.meta_reply(a) if self.meta_for(a) else self.not_found()
+        if path == "/api/gmail":
+            return self.gmail_reply(tid) if GOOGLE_ON else self.not_found()
         if path == "/api/meta/leaduri":  # ce a intrat de la numărul `dupa` încoace, ca aplicația deschisă să le arate
             after = (urllib.parse.parse_qs(self.path.partition("?")[2]).get("dupa") or ["0"])[0]
             with db.tx() as c:
@@ -2822,6 +2928,131 @@ class Handler(http.server.BaseHTTPRequestHandler):
         now = dt.datetime.now(dt.timezone.utc)
         return self.client_write(a["tid"], lambda d: cp.firm_act(d, self._req, now), lambda d: {"cportal": d.get("cportal") or {}}, now)
 
+    # ---------- Gmail (regulile sunt în google_mail.py, tabelul și trimiterea mai sus)
+    def gmail_redirect_uri(self):
+        return self.origin() + "/integrations/google/intoarcere"
+
+    def gmail_reply(self, tid, code=200, **extra):
+        with db.tx() as c:
+            st = gmail_state(c, tid)
+        return self.send_json(code, dict(st, **extra))
+
+    def gmail_act(self, a, tid=None, sent=None):
+        """Setări → Gmail din aplicație. Cu tid = PLATFORM, contul Allboard din /dashboard (ruta cere adminul platformei);
+        `sent(c, adrese, req)` notează acolo cui i s-a scris."""
+        own = tid == PLATFORM
+        tid = tid or a["tid"]
+        if not GOOGLE_ON:
+            return self.not_found()
+        try:
+            req = self.json_body(GMAIL_BODY)
+            action = str(req.get("action") or "")
+        except Exception:
+            return self.send_json(400, {"error": "Cerere invalidă"})
+        if action == "start":
+            with db.tx() as c:
+                if own:
+                    plat_tenant(c)
+                tok = sess_new(c, "gmail", tid, a["uid"], "")
+                c.run("UPDATE sessions SET exp = ? WHERE key = ?", (now_s() + 1800, sess_key(tok)))
+                g = gmail_link(c, tid)
+            return self.send_json(200, {"url": GOOGLE.login_url(self.gmail_redirect_uri(), tok, g["email"] if g else "")})
+        if action == "deconecteaza":
+            with db.tx() as c:
+                g = gmail_link(c, tid)
+                c.run("DELETE FROM gmail_links WHERE tenant_id = ?", (tid,))
+                if g:
+                    audit(c, tid, a["email"], "gmail:deconectare", self.ip())
+            with _gm_lock:
+                _gm_access.pop(tid, None)
+            if g and g["token"]:
+                try:
+                    GOOGLE.revoke(gm.unseal(GOOGLE_KEY, g["token"], tid))
+                except gm.GmailError:
+                    pass
+            return self.gmail_reply(tid)
+        if action != "trimite":
+            return self.send_json(400, {"error": "Acțiune necunoscută."})
+        to, cc = gm.addresses(req.get("to")), gm.addresses(req.get("cc"))
+        subject, body = gm.line(req.get("subject"), 300), req.get("body")
+        if not to or cc is None:
+            return self.send_json(400, {"error": "Verifică adresa destinatarului."})
+        if len(to) + len(cc) > gm.MAX_TO:
+            return self.send_json(400, {"error": f"Cel mult {gm.MAX_TO} destinatari pe email."})
+        if not subject:
+            return self.send_json(400, {"error": "Scrie subiectul emailului."})
+        if not isinstance(body, str) or len(body) > gm.MAX_TEXT:
+            return self.send_json(400, {"error": "Mesajul e prea lung." if isinstance(body, str) else "Cerere invalidă"})
+        try:
+            files = gm.files(req.get("files"))
+        except ValueError as e:
+            return self.send_json(400, {"error": str(e)})
+        if rate_hit("gmail:" + tid, GMAIL_PER_HOUR, 3600):
+            return self.send_json(429, {"error": "Ai trimis multe emailuri în ultima oră. Mai încearcă puțin mai târziu."})
+        name = "Allboard" if own else gm.line(req.get("name"), 100) or a["name"]
+        try:
+            frm, mid = gmail_send(tid, name, to, cc, subject, body, files)
+        except gm.GmailError as e:
+            print("Gmail: emailul nu a plecat, firma", tid, e, flush=True)
+            return self.gmail_reply(tid, {"limita": 429, "refuz": 400, "temp": 503}.get(e.kind, 409), error=gm.text(e.kind))
+        if sent:
+            with db.tx() as c:
+                sent(c, to + cc, req)
+        return self.gmail_reply(tid, trimis=True, id=mid, sentFrom=frm, to=to + cc)
+
+    def gmail_back(self, q):
+        """Întoarcerea de la Google. Merge doar în sesiunea care a pornit conectarea, o singură dată."""
+        a = self.admin()
+        if not a:
+            return self.redirect("/intra")
+        st = q.get("state", "")
+        with db.tx() as c:
+            s = sess_get(c, "gmail", st)
+            if s and s["tid"] in (a["tid"], PLATFORM) and s["subject"] == a["uid"]:
+                sess_drop(c, st)
+            else:
+                s = None
+        own = bool(s) and s["tid"] == PLATFORM  # conectarea pornită din /dashboard, pentru contul Allboard
+        if not GOOGLE_ON or not s or not (a["platform"] if own else a["ok"]):
+            return self.redirect("/?gmail=expirat")
+        tid, home = s["tid"], "/dashboard" if own else "/"
+        if not q.get("code"):
+            return self.redirect(home + "?gmail=refuzat")
+        try:
+            email, sub, refresh, access, life = GOOGLE.login(q["code"][:2000], self.gmail_redirect_uri())
+        except gm.GmailError as e:
+            print("Gmail: conectare nereușită, firma", tid, e, flush=True)
+            return self.redirect(home + ("?gmail=drept" if e.kind == "drept" else "?gmail=eroare"))
+        box = gm.seal(GOOGLE_KEY, refresh, tid)
+        with db.tx() as c:
+            old = gmail_link(c, tid)
+            gmail_save(c, tid, email, sub, box, a["email"])
+            audit(c, tid, a["email"], "gmail:conectare", self.ip())
+        with _gm_lock:
+            _gm_access[tid] = (box, access, time.time() + life)
+        if old and old["token"] and old["sub"] != sub:  # alt cont Google: cel vechi nu mai are de ce să ne dea acces
+            try:
+                GOOGLE.revoke(gm.unseal(GOOGLE_KEY, old["token"], tid))
+            except gm.GmailError:
+                pass
+        return self.redirect(home + "?gmail=conectat" + ("#emailuri" if own else ""))
+
+    def plat_gmail_get(self):
+        return self.gmail_reply(PLATFORM) if GOOGLE_ON else self.send_json(200, {"on": False})
+
+    def plat_gmail(self, a):
+        """Contul Gmail al lui Allboard: conectarea și emailurile scrise din dashboard către un lead sau o firmă."""
+        def sent(c, to, req):
+            lid, firm = str(req.get("lead") or "")[:60], str(req.get("firma") or "")[:60]
+            ref = lid if lid and c.one("SELECT 1 FROM plat_leads WHERE id = ?", (lid,)) else firm if firm and firm != PLATFORM and c.one("SELECT 1 FROM tenants WHERE id = ?", (firm,)) else ""
+            if not ref:
+                return
+            c.run("INSERT INTO plat_mail (id, rule, ref, addr, state, due, tries, at) VALUES (?, ?, ?, ?, 'trimis', 0, 1, ?)",
+                  (GMAIL_RULE + ":" + secrets.token_hex(8), GMAIL_RULE, ref, to[0], now_s()))
+            if ref == lid:
+                c.run("UPDATE plat_leads SET state = 'contactat', updated = ? WHERE id = ? AND state = 'nou'", (now_s(), lid))
+        return self.gmail_act(a, PLATFORM, sent)
+
     # ---------- lead-urile din reclamele Meta (regulile sunt în meta_leads.py)
     def meta_for(self, a):
         """Firma vede secțiunea. Pe Start vede doar că funcția e în alte pachete și poate deconecta o pagină rămasă."""
@@ -3100,7 +3331,7 @@ def main():
     if META_ON:
         threading.Thread(target=meta_loop, daemon=True).start()
     kind = "Postgres" if db.pg else "SQLite"
-    print(f"Allboard cloud {BUILD}: http://{HOST}:{PORT}/ ({kind}{', configurare deschisă' if SETUP_OPEN else ''}{', trimite emailuri' if MAIL_SENDS else ''}{', Meta Lead Ads' if META_ON else ''})", flush=True)
+    print(f"Allboard cloud {BUILD}: http://{HOST}:{PORT}/ ({kind}{', configurare deschisă' if SETUP_OPEN else ''}{', trimite emailuri' if MAIL_SENDS else ''}{', Meta Lead Ads' if META_ON else ''}{', Gmail' if GOOGLE_ON else ''})", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

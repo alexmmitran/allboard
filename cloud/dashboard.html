@@ -75,15 +75,31 @@ const soon=r=>r.ok&&r.until&&r.until<=addD(S.today,7),kpi=(a,b,c)=>`<div class="
 const tabs=(T,f,at)=>T.map(([k,l])=>`<button ${at}="${k}" aria-pressed="${f===k}">${l}</button>`).join(''),opts=(O,v)=>Object.entries(O).map(([k,l])=>`<option value="${k}" ${k===v?'selected':''}>${esc(Array.isArray(l)?l[0]:l)}</option>`).join('');
 function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('on'),2600)}
 async function api(path,body){let r;try{r=await fetch('/api/dashboard/'+path,body?{method:'POST',headers:{'Content-Type':'application/json','X-Cadru':'1'},body:JSON.stringify(body)}:{headers:{'X-Cadru':'1'},cache:'no-store'})}catch(e){throw Error('Nu există conexiune. Încearcă din nou.')}
-const j=await r.json().catch(()=>({}));if(r.status===401||!body&&r.status===404){location.href='/intra';throw Error('Sesiunea a expirat.')}if(!r.ok)throw Error(j.error||'Nu a mers. Încearcă din nou.');return j}
+const j=await r.json().catch(()=>({}));if(r.status===401||!body&&r.status===404){location.href='/intra';throw Error('Sesiunea a expirat.')}if(!r.ok)throw Object.assign(Error(j.error||'Nu a mers. Încearcă din nou.'),{data:j});return j}
 
 /* ---------- secțiunile */
 const SEC={conturi:loadC,leaduri:loadL,emailuri:loadE,financiar:loadF};
 async function go(){const s=SEC[location.hash.slice(1)]?location.hash.slice(1):'conturi';
 for(const k in SEC)$('s-'+k).hidden=k!==s;
 for(const a of $('sec').children)a.hash==='#'+s?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current');
-$('err').textContent='';try{if(!S.today&&s!=='conturi')await loadC();await SEC[s]()}catch(e){$('err').textContent=e.message}}
+$('err').textContent='';try{if(!gReady)await loadG();if(!S.today&&s!=='conturi')await loadC();await SEC[s]()}catch(e){$('err').textContent=e.message}}
 const badge=n=>{$('nl').hidden=!n;$('nl').textContent=n};
+
+/* ---------- emailurile scrise de tine, din contul Gmail Allboard (cloud/google_mail.py) */
+let G={on:false},gReady=false;
+const GM_MSG={refuzat:'Nu ai terminat conectarea la Google. Poți încerca din nou.',expirat:'A trecut prea mult timp de la pornirea conectării. Încearcă din nou.',eroare:'Google nu a răspuns cum trebuie. Încearcă din nou.',drept:'Google nu a dat voie să trimitem emailuri. Încearcă din nou și bifează permisiunea de trimitere.'};
+const gBack=new URLSearchParams(location.search).get('gmail');if(gBack)history.replaceState(null,'','/dashboard#emailuri');
+async function loadG(){try{G=await api('gmail')}catch(e){G={on:false}}gReady=true;if(gBack==='conectat'&&G.ok)toast('Gmail conectat: '+G.email);else if(gBack)G.msg=GM_MSG[gBack]||''}
+const first=n=>String(n||'').trim().split(/\s+/)[0];
+function compose(slot,o){slot.innerHTML=`<div class="pay"><h3>Email${o.name?' către '+esc(o.name):''}</h3><p>Pleacă din ${esc(G.email)} și apare în Trimise, în Gmail.</p><form class="form" novalidate>
+<label class="full">Către<input name="to" type="email" multiple maxlength="1000" value="${esc(o.to||'')}"></label><label class="full">Subiect<input name="subject" maxlength="300" value="${esc(o.subject||'')}"></label>
+<label class="full">Mesaj<textarea name="body" rows="9" maxlength="100000">${esc(o.body||'')}</textarea></label>
+<div class="err full" role="alert"></div><div class="foot acts"><button class="pri">Trimite</button><button type="button" data-x>Renunță</button></div></form></div>`;
+const f=slot.querySelector('form'),b=f.querySelector('.pri');f.querySelector('[data-x]').onclick=()=>slot.innerHTML='';
+f.onsubmit=async ev=>{ev.preventDefault();b.disabled=true;b.textContent='Se trimite…';f.querySelector('.err').textContent='';
+try{const j=await api('gmail',Object.assign(vals(f),{action:'trimite',lead:o.lead||'',firma:o.firma||''}));G=j;slot.innerHTML='';toast('Email trimis către '+j.to.join(', '));if(o.done)o.done()}
+catch(e){if(e.data&&'ok' in e.data)G=e.data;f.querySelector('.err').textContent=e.message;b.disabled=false;b.textContent='Trimite'}};
+slot.scrollIntoView({block:'nearest'});const el=o.to?o.subject?f.body:f.subject:f.to;el.focus({preventScroll:true});if(el.type!=="email")el.setSelectionRange(el.value.length,el.value.length)}
 
 /* ---------- conturi */
 const TABS=[['toate','Toate'],['asteapta','Așteaptă'],['beta','Beta'],['platit','Plătite'],['curand','Expiră în 7 zile'],['expirat','Expirate'],['suspendat','Suspendate']];
@@ -106,7 +122,7 @@ return `<article class="acc" data-id="${esc(r.id)}"><div class="top"><h2>${esc(r
 ${i.domeniu||i.oameni||tools||i.problema||i.mod?`<div class="more">${[!i.invitat&&i.mod&&('Vrea să înceapă '+(i.mod==='platit'?'cu abonament plătit':'în beta, gratuit')),i.domeniu,i.oameni&&('Oameni: '+i.oameni),tools&&('Lucrează cu: '+tools)].filter(Boolean).map(esc).join(' · ')}${i.problema?`<br>„${esc(i.problema)}”`:''}</div>`:''}
 <div class="acts">${r.status==='beta'&&!r.until&&r.state==='beta'?'':`<button class="ok" data-a="beta">Dă acces beta</button>`}
 <div class="grp"><button class="pri" data-a="luna">Plată pe o lună</button><button data-a="an">Plată pe 12 luni</button></div>
-<div class="grp"><select data-a="plan" aria-label="Pachet">${opts(S.plans,r.plan)}</select>${r.status==='suspendat'?'':'<button class="warn" data-a="suspenda">Suspendă</button>'}</div>
+<div class="grp"><select data-a="plan" aria-label="Pachet">${opts(S.plans,r.plan)}</select>${r.status==='suspendat'?'':'<button class="warn" data-a="suspenda">Suspendă</button>'}</div>${G.ok&&r.email?'<button data-a="scrie">Scrie email</button>':''}
 <details class="alt"><summary>Preț propriu și termen fără plată</summary>
 <div class="grp"><label for="p-${esc(r.id)}">Preț pe lună, în €</label><input id="p-${esc(r.id)}" inputmode="decimal" value="${r.custom>=0?edit(r.custom):''}" placeholder="din pachet"><button data-a="pret">Salvează prețul</button></div>
 <div class="grp"><label for="u-${esc(r.id)}">Plătit până pe</label><input type="date" id="u-${esc(r.id)}" value="${r.status==='platit'&&r.until?r.until:addD(addM(S.today,1),-1)}"><button data-a="platit">Schimbă doar data</button></div></details>
@@ -116,7 +132,7 @@ function invite(v){const open=v.state==='deschisa';
 const d=[S.plans[v.plan]?.[0],v.until?'acces până pe '+day(v.until):'acces fără termen','creată pe '+ts(v.created),open&&'link valabil până pe '+ts(v.exp),v.sent&&'trimisă pe email pe '+ts(v.sent),v.cont&&'cont: '+v.cont].filter(Boolean);
 return `<div class="ir" data-id="${esc(v.id)}"><div class="top"><b>${esc(v.firma||v.email||'Oricine are linkul')}</b>${v.firma&&v.email?`<span class="slug">${esc(v.email)}</span>`:''}<span class="badge b-${v.state}">${IST[v.state]}</span></div>
 <div class="more">${d.map(esc).join(' · ')}</div>${open?`<div class="lnk acts flat"><input readonly value="${esc(v.link)}" aria-label="Linkul invitației"><button class="pri" data-i="copiaza">Copiază linkul</button>
-${S.mail&&v.email?`<button data-i="trimite">${v.sent?'Trimite din nou':'Trimite pe email'}</button>`:''}<button class="warn" data-i="anuleaza">Anulează</button></div>`:''}</div>`}
+${S.mail&&v.email?`<button data-i="trimite">${v.sent?'Trimite din nou':'Trimite pe email'}</button>`:''}${G.ok?'<button data-i="scrie">Scrie email cu linkul</button>':''}<button class="warn" data-i="anuleaza">Anulează</button></div><div class="slot"></div>`:''}</div>`}
 function invites(){const I=S.invites||[],o=I.filter(v=>v.state==='deschisa'),x=I.filter(v=>v.state!=='deschisa'),was=$('io').querySelector('details')?.open;
 $('io').innerHTML=o.map(invite).join('')+(x.length?`<details ${was?'open':''}><summary>Invitații încheiate (${x.length})</summary>${x.map(invite).join('')}</details>`:'')}
 async function inv(body,msg){$('ix').textContent='';try{const j=await api('invitatie',body);S.invites=j.invites;invites();$('ix').textContent=j.warn||'';if(!j.warn)toast(msg);return true}catch(e){$('ix').textContent=e.message;return false}}
@@ -124,6 +140,8 @@ $('if').addEventListener('submit',async ev=>{ev.preventDefault();const b=$('ib')
 if(await inv({action:'creeaza',email:$('ie').value,firma:$('in').value,plan:$('ip').value,until:$('iu').value,trimite:send,lead:S.lead||''},send?'Invitație trimisă':'Invitație creată')){$('ie').value=$('in').value=$('iu').value='';$('it').checked=false;S.lead=null}b.disabled=false});
 $('io').addEventListener('click',async ev=>{const b=ev.target.closest('button[data-i]');if(!b)return;const w=b.closest('.ir'),id=w.dataset.id,f=w.querySelector('input');
 if(b.dataset.i==='copiaza'){try{await navigator.clipboard.writeText(f.value);toast('Link copiat')}catch(e){f.focus();f.select();toast('Linkul e selectat: copiază-l')}return}
+if(b.dataset.i==='scrie'){const v=S.invites.find(x=>x.id===id);compose(w.querySelector('.slot'),{to:v.email,name:v.firma||v.email,subject:'Invitație în Allboard',
+body:`Bună!\n\nTe invit să încerci Allboard în beta, gratuit${v.until?` până pe ${day(v.until)}`:''}. Îți faci contul din linkul de mai jos și intri direct, fără să mai aștepți aprobarea:\n${v.link}\n\nLinkul merge o singură dată și e valabil până pe ${ts(v.exp)}.\n\nO zi bună,\nAllboard`});return}
 if(b.dataset.i==='anuleaza'&&!confirm('Anulezi invitația? Linkul nu va mai merge.'))return;
 b.disabled=true;await inv({action:b.dataset.i,id},b.dataset.i==='trimite'?'Invitație trimisă':'Invitație anulată');b.disabled=false});
 const setRow=r=>{const i=S.rows.findIndex(x=>x.id===r.id);if(i>=0)S.rows[i]=r;render()};
@@ -135,7 +153,8 @@ case'pret':act(id,{action:'pret',price:a.querySelector('details input[inputmode]
 case'luna':case'an':{const n=b.dataset.a==='an'?12:1,from=r.status==='platit'&&r.ok?addD(r.until,1):S.today;
 payForm(a.querySelector('.slot'),{firm:id,day:S.today,eur:r.price*n,amount:r.price*n,currency:'EUR',from,to:addD(addM(from,n),-1),method:'transfer'},j=>{setRow(j.row);toast('Plată notată. Acces până pe '+day(j.row.until))});break}
 case'suspenda':if(confirm(`Suspenzi accesul pentru ${r.name}? Datele rămân, dar firma nu mai intră în aplicație, portal și rezervări.`))act(id,{action:'suspenda'},'Acces suspendat');break;
-case'nota':act(id,{action:'nota',note:a.querySelector('.note input').value},'Notă salvată');break}});
+case'nota':act(id,{action:'nota',note:a.querySelector('.note input').value},'Notă salvată');break;
+case'scrie':compose(a.querySelector('.slot'),{to:r.email,name:r.name,firma:id,body:`Bună${first(r.owner)?', '+first(r.owner):''}!\n\n`});break}});
 $('list').addEventListener('change',ev=>{const s=ev.target.closest('select[data-a=plan]');if(s)act(s.closest('.acc').dataset.id,{action:'plan',plan:s.value},'Pachet schimbat')});
 $('tabs').addEventListener('click',ev=>{const t=ev.target.closest('[data-f]');if(t){S.f=t.dataset.f;render()}});
 $('q').addEventListener('input',()=>{S.q=$('q').value;render()});
@@ -170,13 +189,14 @@ function leadCard(x){const from=[x.src.platform,x.src.form&&'formular: '+x.src.f
 return `<article class="acc" data-id="${esc(x.id)}"><div class="top"><h2>${esc(t)}</h2>${x.company&&x.company!==t?`<span class="slug">${esc(x.company)}</span>`:''}<span class="badge b-${x.state}">${esc(L.leadStates[x.state])}</span></div>
 <div class="meta"><div><small>Email</small>${x.email?`<a href="mailto:${esc(x.email)}">${esc(x.email)}</a>`:'—'}</div><div><small>Telefon</small>${x.phone?`<a href="tel:${esc(x.phone)}">${esc(x.phone)}</a>`:'—'}</div><div><small>Oraș</small>${esc(x.city||'—')}</div><div><small>A scris pe</small>${tsh(x.last_at)}</div></div>
 ${x.answers?`<div class="more pre">${esc(x.answers)}</div>`:''}<div class="more">${[from.join(' · '),x.cont&&'Cont: '+x.cont,x.mails.length&&'Emailuri trimise: '+x.mails.map(m=>m.name.toLowerCase()+' ('+ts(m.at)+')').join(', '),x.off&&'Nu mai vrea emailuri'].filter(Boolean).map(esc).join('<br>')}</div>
-<div class="acts">${x.state==='cont'?'':'<button class="pri" data-l="invita">Invită în beta</button>'}<select data-l="stare" aria-label="Starea lead-ului">${opts(L.leadStates,x.state)}</select><button class="warn" data-l="sterge">Șterge</button>
-<div class="note"><input value="${esc(x.note)}" maxlength="2000" placeholder="Notă (doar pentru tine)" aria-label="Notă"><button data-l="nota">Salvează nota</button></div></div></article>`}
+<div class="acts">${x.state==='cont'?'':'<button class="pri" data-l="invita">Invită în beta</button>'}${G.ok&&x.email?'<button data-l="scrie">Scrie email</button>':''}<select data-l="stare" aria-label="Starea lead-ului">${opts(L.leadStates,x.state)}</select><button class="warn" data-l="sterge">Șterge</button>
+<div class="note"><input value="${esc(x.note)}" maxlength="2000" placeholder="Notă (doar pentru tine)" aria-label="Notă"><button data-l="nota">Salvează nota</button></div></div><div class="slot"></div></article>`}
 async function lead(id,body,msg){try{Object.assign(L,await api('lead',Object.assign({id},body)));renderL();toast(msg)}catch(e){toast(e.message)}}
 $('ll').addEventListener('click',ev=>{const b=ev.target.closest('button[data-l]');if(!b)return;const a=b.closest('.acc'),id=a.dataset.id,x=L.leads.find(y=>y.id===id);
 switch(b.dataset.l){case'invita':S.lead=id;$('ie').value=x.email;$('in').value=x.company;$('it').checked=!!(S.mail&&x.email);location.hash='conturi';setTimeout(()=>{$('ih').scrollIntoView();toast('Verifică datele, apoi creează invitația')},50);break;
 case'sterge':if(confirm('Ștergi lead-ul cu tot cu datele lui? Nu se poate reface.'))lead(id,{action:'sterge'},'Lead șters');break;
-case'nota':lead(id,{action:'nota',note:a.querySelector('.note input').value},'Notă salvată')}});
+case'nota':lead(id,{action:'nota',note:a.querySelector('.note input').value},'Notă salvată');break;
+case'scrie':compose(a.querySelector('.slot'),{to:x.email,name:x.name||x.company,lead:id,body:`Bună${first(x.name)?', '+first(x.name):''}!\n\n`,done:loadL})}});
 $('ll').addEventListener('change',ev=>{const s=ev.target.closest('select[data-l]');if(s)lead(s.closest('.acc').dataset.id,{action:'stare',state:s.value},'Stare schimbată')});
 $('lt').addEventListener('click',ev=>{const t=ev.target.closest('[data-lf]');if(t){L.f=t.dataset.lf;renderL()}});
 $('lq').addEventListener('input',()=>{L.q=$('lq').value;renderL()});
@@ -212,14 +232,22 @@ ${r.who==='eu'?'':`<details data-r="${r.key}" ${was.has(r.key)?'open':''}><summa
 <div class="full more" style="margin:0">Începe singur cu „Bună, prenume!”, iar sub text are butonul „${esc(r.button)}”.${r.vars.length?' Se completează singure: '+r.vars.map(v=>'{'+v+'}').join(', ')+'.':''}</div>
 <div class="err full" role="alert"></div><div class="foot acts"><button class="pri" data-e="salveaza">Salvează textul</button><button data-e="previzualizare">Vezi cum arată</button><button data-e="proba">Trimite-mi o probă</button>${r.own?'<button data-e="standard">Revino la textul inițial</button>':''}</div></div><div class="pv"></div></details>`}</div>`;
 const ST={trimis:['Trimis','b-on'],nou:['Se încearcă','b-asteapta'],esuat:['Nu a plecat','b-rau'],sarit:['Nu mai era nevoie','']};
-$('s-emailuri').innerHTML=`${M.mailOn?'':'<div class="err">Emailurile nu sunt pornite pe acest server, deci nu poți porni nimic încă.</div>'}<div class="kpis k4">${kpi('Pornite',on+' din '+M.rules.length)+kpi('Trimise în 24 de ore',M.today,'limita e '+M.cap)+kpi('Trimise în 30 de zile',M.rules.reduce((a,r)=>a+r.sent,0))+kpi('Nu au plecat',M.log.filter(x=>x.state==='esuat').length,'din ultimele '+M.log.length)}</div>
+const gbox=G.on?`<section class="inv" style="margin:0 0 20px"><div class="top"><h2>Contul Gmail Allboard</h2><span class="badge ${G.ok?'b-on':G.email?'b-rau':''}">${G.ok?'Conectat':G.email?'Deconectat de Google':'Neconectat'}</span></div>
+<p>${G.ok?`Emailurile scrise de tine către lead-uri și firme pleacă direct din ${esc(G.email)} și apar în Trimise.${G.sent?' '+cnt(G.sent,'email trimis','emailuri trimise')+' din dashboard.':''} Butonul „Scrie email” e la fiecare lead, firmă și invitație.`:'Conectează ro.allboard@gmail.com și scrii lead-urilor și firmelor direct de aici, fără să copiezi nimic. Allboard primește doar dreptul de a trimite emailuri, nu și de a le citi.'}</p>
+${G.err?`<div class="err">${esc(G.err)}</div>`:''}<div class="err" id="gx" role="alert">${esc(G.msg||'')}</div>
+<div class="acts flat"><button class="${G.ok?'':'pri'}" data-g="start">${G.ok?'Conectează alt cont':G.email?'Reconectează Gmail':'Conectează Gmail'}</button>${G.email?'<button class="warn" data-g="deconecteaza">Deconectează</button>':''}</div></section>`:'';
+$('s-emailuri').innerHTML=`${gbox}${M.mailOn?'':'<div class="err">Emailurile automate nu sunt pornite pe acest server, deci nu poți porni nimic încă.</div>'}<div class="kpis k4">${kpi('Pornite',on+' din '+M.rules.length)+kpi('Trimise în 24 de ore',M.today,'limita e '+M.cap)+kpi('Trimise în 30 de zile',M.rules.reduce((a,r)=>a+r.sent,0))+kpi('Nu au plecat',M.log.filter(x=>x.state==='esuat').length,'din ultimele '+M.log.length)}</div>
 ${Object.entries(WHO).map(([w,[t,d]])=>`<section class="inv"><h2>${t}</h2><p>${d}</p>${w==='eu'?`<div class="acts flat"><label for="mt">Ajung la</label><input id="mt" type="email" maxlength="254" value="${esc(M.to)}"><button data-e="catre">Salvează adresa</button></div><div class="err" id="mx" role="alert"></div>`:''}<div style="margin-top:14px">${M.rules.filter(r=>r.who===w).sort((a,b)=>RO.indexOf(a.key)-RO.indexOf(b.key)).map(rule).join('')}</div></section>`).join('')}
-<section class="inv"><h2>Ultimele emailuri</h2>${M.log.length?M.log.map(x=>`<div class="ir"><div class="top"><b>${esc(x.who||'—')}</b><span class="slug">${esc(x.addr)}</span><span class="badge ${ST[x.state][1]}">${ST[x.state][0]}</span></div><div class="more">${esc(M.rules.find(r=>r.key===x.rule)?.name||x.rule)} · ${tsh(x.at)}</div></div>`).join(''):'<p>Încă nu a plecat niciunul.</p>'}</section>`}
+<section class="inv"><h2>Ultimele emailuri</h2>${M.log.length?M.log.map(x=>`<div class="ir"><div class="top"><b>${esc(x.who||'—')}</b><span class="slug">${esc(x.addr)}</span><span class="badge ${ST[x.state][1]}">${ST[x.state][0]}</span></div><div class="more">${esc(x.rule==='scris'?'Scris de tine':M.rules.find(r=>r.key===x.rule)?.name||x.rule)} · ${tsh(x.at)}</div></div>`).join(''):'<p>Încă nu a plecat niciunul.</p>'}</section>`}
 $('s-emailuri').addEventListener('click',async ev=>{const b=ev.target.closest('button[data-e]');if(!b)return;const e=b.dataset.e,w=b.closest('[data-r]'),rule=w?.dataset.r||b.closest('.ir')?.dataset.r,box=b.closest('details'),x=box?box.querySelector('.err'):$('mx');
 const body={action:e,rule};if(e==='catre')body.to=$('mt').value;else if(box){body.subject=box.querySelector('[name=s]').value;body.text=box.querySelector('[name=t]').value}
 b.disabled=true;if(x)x.textContent='';try{const j=await api('email',body);
 if(e==='previzualizare')box.querySelector('.pv').innerHTML=`<div class="mailprev"><b>${esc(j.subject)}</b>\n\n${esc(j.text)}</div>`;else if(e==='proba')toast('Probă trimisă la '+j.to);
 else{M=j;renderE();toast({porneste:'Pornit. Pleacă doar pentru ce se întâmplă de acum.',opreste:'Oprit',salveaza:'Text salvat',standard:'Text inițial',catre:'Adresă salvată'}[e])}}catch(er){box||e==='catre'?x.textContent=er.message:toast(er.message)}b.disabled=false});
+
+$('s-emailuri').addEventListener('click',async ev=>{const b=ev.target.closest('button[data-g]');if(!b)return;const g=b.dataset.g;
+if(g==='deconecteaza'&&!confirm('Deconectezi contul Gmail? Nu mai poți scrie din dashboard până îl conectezi din nou.'))return;
+b.disabled=true;G.msg='';try{const j=await api('gmail',{action:g});if(g==='start'){location.href=j.url;return}G=j;renderE();toast('Gmail deconectat')}catch(e){$('gx').textContent=e.message;b.disabled=false}});
 
 /* ---------- financiar */
 const LUNI=['ian','feb','mar','apr','mai','iun','iul','aug','sep','oct','nov','dec'],luna=m=>LUNI[+m.slice(5)-1]+' '+m.slice(0,4);
